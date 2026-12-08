@@ -1,0 +1,149 @@
+window.Jumper = window.Jumper || {};
+
+(() => {
+  const { MAX_JUMPS, POWER_MIN, BONUS_SPAWN_MIN_MS, TRAIL_DURATION, TRAIL_LENGTH, PURPLE_DURATION_MS, PURPLE_RADIUS_PX, WHITE_RADIUS_MULTIPLIER, ARCADE_MAX_BALLS, ARCADE_TOTAL_BALLS, ARCADE_BALL_RADIUS_MIN, ARCADE_BALL_SPEED_MIN, ARCADE_BLAST_CELLS_MIN, BLACK_PLATFORM_BLOCKS_MIN, BOX_GLOW_HITS } = Jumper.config;
+
+  // ============================================================
+  // СОСТОЯНИЕ
+  // ============================================================
+
+  // Размеры мира, камера и кэш фона.
+  // fieldRows задаётся один раз и больше не меняется:
+  // карта не перестраивается при изменении размера окна.
+  const world = {
+    canvasW: 0,
+    canvasH: 0,
+    fieldRows: 0,
+    mapW: 0,
+    mapCols: 0,
+    groundY: 0,
+    groundTopY: 0,
+    cameraY: 0,
+    cameraX: 0,
+    // Режим пустого фона (?blank): игра рисует только заливку. Нужен для
+    // сравнения: сколько кадра стоит сама игра, а сколько браузер.
+    blankMode: false,
+  };
+
+  // Блоки, ящики и счётчики разрушений.
+  const level = {
+    blocks: [],
+    boxes: [],
+    platforms: [],
+    islands: [],
+    // Паттерны, поставленные на текущем уровне (для отладки).
+    patterns: [],
+    number: 1,
+    blockCountsByCol: [],
+    totalBlocks: 0,
+    destroyedThisLevel: 0,
+    totalDestroyed: 0,
+    damagedThisLevel: 0,
+    blocksVersion: 0,
+  };
+
+  // Активные эффекты и режимы ящиков.
+  const fx = {
+    particles: [],
+    miniBalls: [],
+    miniBallsLeft: 0,
+    miniBallQueue: 0,
+    miniBallDirX: 0,
+    miniBallDirY: -1,
+    miniBallTimer: 0,
+    // Уровень прокачки активного устройства мини-шаров.
+    miniBallLevel: 1,
+    infection: null,
+    purpleActive: false,
+    purpleTimeLeft: 0,
+    purpleEnding: false,
+    // Длительность фиолетового режима всегда одинаковая, а радиус
+    // и высота прыжка от дна зависят от уровня ящика.
+    purpleDurationMs: PURPLE_DURATION_MS,
+    purpleRadiusPx: PURPLE_RADIUS_PX,
+    purpleLevel: 1,
+    arcadeActive: false,
+    arcadeBalls: [],
+    arcadeBallsLeft: 0,
+    arcadeTotalBalls: ARCADE_TOTAL_BALLS,
+    arcadeMaxBalls: ARCADE_MAX_BALLS,
+    // Размер, скорость и воронка арканоидных шариков зависят от уровня ящика.
+    arcadeBallRadius: ARCADE_BALL_RADIUS_MIN,
+    arcadeBallSpeed: ARCADE_BALL_SPEED_MIN,
+    arcadeBlastCells: ARCADE_BLAST_CELLS_MIN,
+    whiteActive: false,
+    whiteCharges: 0,
+    whiteImpact: null,
+    // Множитель радиуса взрыва белого режима зависит от уровня ящика.
+    whiteRadiusMultiplier: WHITE_RADIUS_MULTIPLIER,
+    lives: 0,
+    // Число блоков в платформе чёрного ящика зависит от уровня ящика.
+    blackPlatformBlocks: BLACK_PLATFORM_BLOCKS_MIN,
+    // Бомба: тикающий ящик, кольца взрыва и осколки.
+    bomb: null,
+    bombRings: [],
+    bombShards: [],
+    bombFlash: 0,
+    // Последний удар: дождь бомб перед экраном завершения уровня.
+    lastStrike: null,
+    ballStunned: false,
+    ballStunTime: 0,
+  };
+
+  // Состояние интерфейса, ввода и индикаторов.
+  const trail = [];
+  for (let i = 0; i < TRAIL_LENGTH; i++) trail.push({ x: 0, y: 0, born: 0 });
+
+  const ui = {
+    gameState: 'playing',
+    levelPercent: 0,
+    levelPercentTarget: 0,
+    activePointerId: null,
+    activeTapX: 0,
+    nowMs: 0,
+    lastFrameMs: performance.now(),
+    accumulator: 0,
+    trailLife: TRAIL_DURATION,
+    indicatorRadius: 0,
+    boxGlowHits: 0,
+    boxGlowMaxHits: BOX_GLOW_HITS,
+    boxGlowBars: [],
+    boxGlowDirty: true,
+    boxGlowFillStyle: null,
+    boxGlowFillStyleHits: -1,
+    // Прямоугольники кнопок «+»/«−» на экране завершения уровня.
+    boxLevelButtons: [],
+    // Прямоугольник панели прокачки на экране завершения уровня.
+    boxLevelPanel: null,
+    hudCanvas: null,
+    hudCtx: null,
+    hudKey: '',
+    trail,
+    trailCount: 0,
+    trailHead: 0,
+  };
+
+  // Положение, скорость и сила шарика.
+  const ball = {
+    x: 0,
+    y: 0,
+    radius: 22,
+    vx: 0,
+    vy: 0,
+    airborne: false,
+    jumpsLeft: MAX_JUMPS,
+    bouncesLeft: 0,
+    touchedGround: false,
+    power: POWER_MIN,
+    falling: false,
+  };
+
+  // Бонусы на карте и надетый бонус.
+  const bonuses = {
+    active: [],
+    on: null,
+    spawnTimer: BONUS_SPAWN_MIN_MS,
+  };
+
+  Jumper.state = { world, level, fx, ui, ball, bonuses };
+})();

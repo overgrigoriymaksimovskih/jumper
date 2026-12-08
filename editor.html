@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>Jumper: редактор паттернов</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="editor.css">
+</head>
+<body class="editor-body">
+  <div id="editor">
+    <header id="editor-head">
+      <h1>Паттерны Jumper</h1>
+      <div class="editor-head-actions">
+        <span id="editor-source" class="editor-note"></span>
+        <a class="editor-btn" href="index.html">в игру</a>
+      </div>
+    </header>
+
+    <main id="editor-main">
+      <section id="editor-left">
+        <div id="editor-toolbar">
+          <span class="editor-label">Кисть</span>
+          <div id="editor-brushes"></div>
+          <button id="editor-fill" class="editor-btn" type="button">Заливка</button>
+          <button id="editor-mirror-x" class="editor-btn" type="button">Отражение X</button>
+          <button id="editor-mirror-y" class="editor-btn" type="button">Отражение Y</button>
+          <button id="editor-clear" class="editor-btn" type="button">Очистить</button>
+        </div>
+        <div class="editor-drawing-head">
+          <span id="editor-drawing-label" class="editor-label">Рисунок: основной</span>
+        </div>
+        <canvas id="editor-grid" width="408" height="204"></canvas>
+
+        <div class="editor-field" id="editor-patterns-field">
+          <span class="editor-label">Паттерны</span>
+          <div class="editor-sort">
+            <label class="editor-label" for="editor-sort">Сортировка</label>
+            <select id="editor-sort">
+              <option value="order">как добавлены</option>
+              <option value="window-start">по началу окна</option>
+              <option value="window-end">по концу окна</option>
+              <option value="frequency">по частоте</option>
+              <option value="levels">по точечным уровням</option>
+              <option value="name">по названию</option>
+            </select>
+            <span id="editor-list-count" class="editor-note"></span>
+          </div>
+          <div class="editor-filter">
+            <span class="editor-label">Уровни</span>
+            <input id="editor-filter-from" type="number" min="1" max="50" placeholder="от">
+            <input id="editor-filter-to" type="number" min="1" max="50" placeholder="до">
+            <button id="editor-filter-reset" class="editor-btn small" type="button">сброс</button>
+          </div>
+          <div class="editor-ruler">
+            <canvas id="editor-ruler" width="720" height="16"></canvas>
+          </div>
+          <div id="editor-list"></div>
+        </div>
+      </section>
+
+      <section id="editor-right">
+        <div class="editor-field">
+          <label class="editor-label" for="editor-name">Название</label>
+          <input id="editor-name" type="text" maxlength="60" placeholder="Паттерн">
+          <div class="editor-actions">
+            <button id="editor-new" class="editor-btn primary" type="button">Новый</button>
+            <button id="editor-duplicate" class="editor-btn" type="button">Копия</button>
+            <button id="editor-delete" class="editor-btn" type="button">Удалить</button>
+          </div>
+        </div>
+
+        <div class="editor-field" id="editor-variants-field">
+          <span class="editor-label">Варианты рисунка</span>
+          <div class="editor-note">
+            Варианты нужны, чтобы копии паттерна не выглядели одинаково.
+            Если вариантов столько же, сколько частота, на уровне встанут
+            все варианты по одному разу. Если вариантов больше — выпадет
+            случайный набор. Если вариантов меньше — копии повторяются.
+          </div>
+          <div id="editor-variants" class="editor-variants"></div>
+          <div class="editor-actions">
+            <button id="editor-variants-add" class="editor-btn small" type="button">+ вариант</button>
+            <button id="editor-variants-delete" class="editor-btn small" type="button">удалить вариант</button>
+          </div>
+          <div id="editor-variants-note" class="editor-note"></div>
+        </div>
+
+        <div class="editor-field">
+          <span class="editor-label">Появление</span>
+          <div class="editor-note">
+            Настройки ниже относятся к выбранному паттерну. Те же окно,
+            точки и исключения правятся прямо на полоске под паттерном
+            в списке слева.
+          </div>
+
+          <div class="editor-scale-row">
+            <label class="editor-label" for="editor-window-from">Окно</label>
+            <input id="editor-window-from" type="number" min="1" max="50" placeholder="от">
+            <input id="editor-window-to" type="number" min="1" max="50" placeholder="до">
+            <button id="editor-window-none" class="editor-btn small" type="button">нет окна</button>
+          </div>
+
+          <div class="editor-scale-row">
+            <span class="editor-label">Пресеты</span>
+            <button class="editor-btn small" data-window-from="1" data-window-to="10" type="button">ранние 1–10</button>
+            <button class="editor-btn small" data-window-from="11" data-window-to="30" type="button">середина 11–30</button>
+            <button class="editor-btn small" data-window-from="31" data-window-to="50" type="button">поздние 31–50</button>
+            <button class="editor-btn small" data-window-from="1" data-window-to="50" type="button">все 1–50</button>
+          </div>
+
+          <div class="editor-scale-row">
+            <span class="editor-label">Частота</span>
+            <div class="editor-frequency">
+              <button id="editor-frequency-down" class="editor-btn" type="button">−</button>
+              <span id="editor-frequency-value">3</span>
+              <button id="editor-frequency-up" class="editor-btn" type="button">+</button>
+            </div>
+            <span id="editor-frequency-hint" class="editor-note"></span>
+          </div>
+          <div class="editor-note">
+            Частота — сколько копий паттерна встаёт на уровне: 1 — одна
+            копия, 10 — десять. Если места на карте не хватает, копии
+            достаются случайно, но чаще у паттернов с большей частотой.
+          </div>
+
+          <div class="editor-scale-row">
+            <label class="editor-label" for="editor-levels">Точечные уровни</label>
+            <input id="editor-levels" type="text" placeholder="4, 9, 14">
+          </div>
+          <div class="editor-note">
+            На точечных уровнях паттерн появляется гарантированно, ровно один раз.
+          </div>
+
+          <div class="editor-scale-row">
+            <label class="editor-label" for="editor-exclude">Исключения</label>
+            <input id="editor-exclude" type="text" placeholder="25, 35">
+          </div>
+          <div class="editor-note">
+            На исключённых уровнях паттерн не появляется вовсе — даже если
+            уровень попадает в окно.
+          </div>
+
+          <div class="editor-actions">
+            <button id="editor-apply-all" class="editor-btn" type="button">Применить окно и частоту ко всем</button>
+          </div>
+        </div>
+
+        <div class="editor-field">
+          <span class="editor-label">Начало в стене</span>
+          <div class="editor-anchor">
+            <button id="editor-anchor-top" class="editor-btn" type="button">сверху</button>
+            <button id="editor-anchor-bottom" class="editor-btn" type="button">снизу</button>
+            <button id="editor-anchor-random" class="editor-btn" type="button">рандомно</button>
+          </div>
+          <div class="editor-note">
+            Сверху — паттерн ложится на поверхность стены, снизу — уходит
+            вглубь, рандомно — где найдётся место. Паттерн занимает только
+            строки с дырами и прочными блоками: серые строки обрезаются,
+            поэтому «сверху» и «снизу» можно ставить в одни колонки.
+          </div>
+        </div>
+
+        <div class="editor-actions">
+          <button id="editor-save-file" class="editor-btn primary" type="button">Сохранить в data/patterns.js</button>
+          <button id="editor-save-draft" class="editor-btn" type="button">Сохранить черновик</button>
+          <button id="editor-export-js" class="editor-btn" type="button">Экспорт patterns.js</button>
+          <button id="editor-export-json" class="editor-btn" type="button">Экспорт JSON</button>
+          <button id="editor-import" class="editor-btn" type="button">Импорт</button>
+          <button id="editor-drop-draft" class="editor-btn" type="button">Сбросить черновик</button>
+          <input id="editor-import-file" type="file" accept=".js,.json,application/json,text/javascript" hidden>
+        </div>
+
+        <div id="editor-status" class="editor-note"></div>
+      </section>
+    </main>
+  </div>
+
+  <script src="src/config.js"></script>
+  <script src="src/state.js"></script>
+  <script src="data/patterns.js"></script>
+  <script src="src/pattern-api.js"></script>
+  <script src="src/editor.js"></script>
+</body>
+</html>

@@ -1,0 +1,786 @@
+window.Jumper = window.Jumper || {};
+
+(() => {
+  const { MAX_JUMPS, BLOCK_SIZE, DURABLE_HP_MAX, DURABLE_TEXT_SIZE, COLOR_DURABLE_TEXT, COLOR_DURABLE_TEXT_STROKE, BONUS_RADIUS, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_COLOR_FILL, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_WARN_MS, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_BLINK_SLOW_MS, BOX_BLINK_FAST_MS, BOX_BLINK_CURVE, BOX_LEVEL_MAX, COLOR_PURPLE, COLOR_PURPLE_RING_BG, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, COLOR_INFECTED, COLOR_BG, COLOR_BLOCK, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, TRAIL_SEGMENTS, TRAIL_SEGMENT_COLORS, COLOR_JUMP_DOT_ON, COLOR_JUMP_DOT_OFF, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_HEART, COLOR_ISLAND, COLOR_ISLAND_EDGE, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, durableColor } = Jumper.config;
+  const { world, level, fx, ui, ball, bonuses } = Jumper.state;
+  const { ctx } = Jumper;
+
+  // Штриховые узоры задаются константами, чтобы не создавать массивы каждый кадр.
+  const DASH_PATTERN = [8, 6];
+  const NO_DASH = [];
+
+  // Рисует фон.
+  function drawBackground() {
+    ctx.fillStyle = COLOR_BG;
+    ctx.fillRect(0, 0, world.canvasW, world.canvasH);
+  }
+
+  // Рисует значок взрыва вектором: эмодзи в системе может не быть,
+  // и его первая отрисовка упирается в подстановку шрифта (заминка в кадре).
+  function drawBurstIcon(g, x, y, r, color) {
+    g.strokeStyle = color;
+    g.lineWidth = 2;
+    g.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + 0.2;
+      g.moveTo(x + Math.cos(a) * (r + 1), y + Math.sin(a) * (r + 1));
+      g.lineTo(x + Math.cos(a) * (r + 5), y + Math.sin(a) * (r + 5));
+    }
+    g.stroke();
+
+    g.fillStyle = color;
+    g.beginPath();
+    g.arc(x, y, r, 0, Math.PI * 2);
+    g.fill();
+  }
+
+  // Рисует сердечко вектором — без зависимости от символов шрифта.
+  function drawHeartIcon(g, x, y, size, color) {
+    const w = size;
+    const h = size * 0.92;
+    g.fillStyle = color;
+    g.beginPath();
+    g.moveTo(x, y + h * 0.42);
+    g.bezierCurveTo(x - w * 0.62, y - h * 0.22, x - w * 0.28, y - h * 0.62, x, y - h * 0.18);
+    g.bezierCurveTo(x + w * 0.28, y - h * 0.62, x + w * 0.62, y - h * 0.22, x, y + h * 0.42);
+    g.fill();
+  }
+
+  // Перерисовывает HUD в закадровый канвас (текст с эмодзи дорого рисовать каждый кадр).
+  function renderHudCache() {
+    const cache = ui.hudCanvas;
+    const hctx = ui.hudCtx;
+    hctx.clearRect(0, 0, cache.width, cache.height);
+
+    hctx.textAlign = 'left';
+    hctx.textBaseline = 'top';
+    hctx.font = 'bold 15px Arial, sans-serif';
+    hctx.fillStyle = COLOR_HUD_MAIN;
+    drawBurstIcon(hctx, 20, 20, 5, COLOR_HUD_MAIN);
+    hctx.fillText(String(level.destroyedThisLevel), 33, 12);
+    hctx.font = '12px Arial, sans-serif';
+    hctx.fillStyle = COLOR_HUD_TOTAL;
+    hctx.fillText('всего: ' + level.totalDestroyed, 12, 32);
+
+    // Номер уровня: он же задан в адресной строке.
+    hctx.textAlign = 'right';
+    hctx.font = 'bold 13px Arial, sans-serif';
+    hctx.fillStyle = COLOR_HUD_MAIN;
+    hctx.fillText('ур. ' + level.number, 248, 12);
+    hctx.textAlign = 'left';
+
+    for (let i = 0; i < fx.lives; i++) {
+      drawHeartIcon(hctx, 21 + i * 20, 60, 16, COLOR_HEART);
+    }
+  }
+
+  // HUD: счётчик уничтоженных блоков (за уровень) и общий за всю игру
+  function drawHud() {
+    if (!ui.hudCanvas) {
+      ui.hudCanvas = document.createElement('canvas');
+      ui.hudCanvas.width = 260;
+      ui.hudCanvas.height = 80;
+      ui.hudCtx = ui.hudCanvas.getContext('2d');
+      ui.hudKey = '';
+    }
+
+    const key = level.destroyedThisLevel + '|' + level.totalDestroyed + '|' + fx.lives + '|' + level.number;
+    if (key !== ui.hudKey) {
+      ui.hudKey = key;
+      renderHudCache();
+    }
+
+    ctx.drawImage(ui.hudCanvas, 0, 0);
+  }
+
+  // Рисует неразрушаемые острова: сплошные колонны во всю высоту поля.
+  // Острова стоят в мире, поэтому рисуются со сдвигом камеры по вертикали,
+  // иначе они «плыли» бы относительно блоков.
+  function drawIslands(cam) {
+    for (const isl of level.islands) {
+      const y = isl.y + cam;
+      ctx.fillStyle = COLOR_ISLAND;
+      ctx.fillRect(isl.x, y, isl.width, isl.height);
+      // Светлая кромка делает остров заметным среди блоков.
+      ctx.fillStyle = COLOR_ISLAND_EDGE;
+      ctx.fillRect(isl.x, y, 2, isl.height);
+      ctx.fillRect(isl.x + isl.width - 2, y, 2, isl.height);
+    }
+  }
+
+  // Группы прочных блоков по текущей прочности: массивы переиспользуются,
+  // чтобы не создавать их каждый кадр.
+  const durableGroups = [];
+  for (let i = 0; i < DURABLE_HP_MAX - 1; i++) durableGroups.push([]);
+
+  // Кэш цифр прочности: цифра рисуется один раз, потом копируется.
+  const durableDigitSprites = new Map();
+  function durableDigitSprite(hp) {
+    let sprite = durableDigitSprites.get(hp);
+    if (sprite) return sprite;
+    const size = Math.max(8, Math.round(BLOCK_SIZE));
+    sprite = document.createElement('canvas');
+    sprite.width = size;
+    sprite.height = size;
+    const g = sprite.getContext('2d');
+    g.font = 'bold ' + DURABLE_TEXT_SIZE + 'px Arial, sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.lineWidth = 2;
+    g.strokeStyle = COLOR_DURABLE_TEXT_STROKE;
+    g.strokeText(String(hp), size / 2, size / 2 + 0.5);
+    g.fillStyle = COLOR_DURABLE_TEXT;
+    g.fillText(String(hp), size / 2, size / 2 + 0.5);
+    durableDigitSprites.set(hp, sprite);
+    return sprite;
+  }
+
+  // Рисует обычные и заражённые блоки одним заполнением на цвет.
+  function drawBlocks(cam) {
+    const infected = fx.infection ? fx.infection.infected : [];
+    const infectedSet = infected.length > 0 ? new Set(infected.map((e) => e.block)) : null;
+
+    // Карта может быть втрое шире экрана: блоки за кадром не рисуем.
+    const cell = Jumper.utils.cellSize();
+    const viewL = world.cameraX - cell;
+    const viewR = world.cameraX + world.canvasW + cell;
+
+    for (let i = 0; i < durableGroups.length; i++) durableGroups[i].length = 0;
+
+    // Обычные блоки — одним путём и одним заполнением, как раньше.
+    // Прочные блоки складываются в группы по своей прочности.
+    // Прочный блок, сбитый до единицы, рисуется как обычный серый.
+    ctx.beginPath();
+    for (const b of level.blocks) {
+      if (b.x + b.width < viewL || b.x > viewR) continue;
+      if (infectedSet && infectedSet.has(b)) continue;
+      const hp = b.hp === undefined ? 1 : b.hp;
+      if (hp > 1) {
+        // Группа по текущей прочности: цвет блока всегда совпадает
+        // с цифрой внутри него.
+        durableGroups[Math.min(durableGroups.length - 1, hp - 2)].push(b);
+        continue;
+      }
+      ctx.rect(b.x, b.y + cam, b.width, b.height);
+    }
+    ctx.fillStyle = COLOR_BLOCK;
+    ctx.fill();
+
+    // Прочные блоки: у каждой прочности свой цвет.
+    for (let i = 0; i < durableGroups.length; i++) {
+      const list = durableGroups[i];
+      if (list.length === 0) continue;
+      const hp = i + 2;
+
+      ctx.beginPath();
+      for (const b of list) ctx.rect(b.x, b.y + cam, b.width, b.height);
+      ctx.fillStyle = durableColor(hp);
+      ctx.fill();
+
+      // Только цифра оставшейся прочности: полосы урона больше нет.
+      for (const b of list) {
+        const cur = b.hp === undefined ? 1 : b.hp;
+        if (cur <= 0) continue;
+        ctx.drawImage(durableDigitSprite(cur), b.x, b.y + cam);
+      }
+    }
+
+    if (!infectedSet) return;
+
+    ctx.beginPath();
+    for (const b of level.blocks) {
+      if (b.x + b.width < viewL || b.x > viewR) continue;
+      if (!infectedSet.has(b)) continue;
+      ctx.rect(b.x, b.y + cam, b.width, b.height);
+    }
+    ctx.fillStyle = COLOR_INFECTED;
+    ctx.fill();
+  }
+
+  // Разбирает hex-цвет в каналы.
+  function parseColor(color) {
+    if (typeof color !== 'string' || color.charAt(0) !== '#') return null;
+    let hex = color.slice(1);
+    if (hex.length === 3) {
+      hex = hex[0] + hex[0] + hex[1] + hex[1] + hex[2] + hex[2];
+    }
+    if (hex.length !== 6) return null;
+    const num = parseInt(hex, 16);
+    if (!Number.isFinite(num)) return null;
+    return { r: (num >> 16) & 255, g: (num >> 8) & 255, b: num & 255 };
+  }
+
+  // Затемняет цвет без исключений: для фона и внутренней рамки ящика.
+  function darkenColor(color, factor) {
+    const rgb = parseColor(color);
+    if (!rgb) return color;
+    return 'rgb(' + Math.round(rgb.r * factor) + ',' + Math.round(rgb.g * factor) + ',' +
+      Math.round(rgb.b * factor) + ')';
+  }
+
+  // Цвет мигания: тёмный оттенок своего цвета, чтобы во время
+  // предупреждения тип ящика оставался узнаваемым. Совсем тёмные цвета
+  // (чёрный ящик) чуть поднимаются вверх — иначе мигание не видно.
+  function blinkColor(color, factor) {
+    const rgb = parseColor(color);
+    if (!rgb) return color;
+    const dark = {
+      r: rgb.r * factor,
+      g: rgb.g * factor,
+      b: rgb.b * factor,
+    };
+    const max = Math.max(dark.r, dark.g, dark.b);
+    if (max === 0) {
+      // Чистый чёрный: темнее некуда, поэтому чуть светлее.
+      const lift = 70;
+      return 'rgb(' + Math.min(255, Math.round(rgb.r + lift)) + ',' +
+        Math.min(255, Math.round(rgb.g + lift)) + ',' +
+        Math.min(255, Math.round(rgb.b + lift)) + ')';
+    }
+    // Слишком тёмный оттенок сливается с фоном ящика: поднимаем яркость
+    // до минимальной, сохраняя пропорции каналов, то есть тот же цвет.
+    if (max < 45) {
+      const scale = 45 / max;
+      dark.r *= scale;
+      dark.g *= scale;
+      dark.b *= scale;
+    }
+    return 'rgb(' + Math.round(dark.r) + ',' + Math.round(dark.g) + ',' +
+      Math.round(dark.b) + ')';
+  }
+
+  // Рисует техно-ящики.
+  function drawBoxes(cam) {
+    for (const box of level.boxes) {
+      // Взведённая бомба рисуется отдельно: с миганием и шкалой фитиля.
+      if (fx.bomb && fx.bomb.box === box) continue;
+
+      const x = box.x;
+      const y = box.y + cam;
+      const w = box.width;
+      const h = box.height;
+      const type = Jumper.boxes.types[box.type];
+      const ownColor = type ? type.color : BOX_COLOR_ACCENT;
+      let accent = ownColor;
+      let fill = BOX_COLOR_FILL;
+      let inner = BOX_COLOR_INNER;
+
+      // Приближается смена цвета: ящик мигает СВОИМ цветом (чуть темнее),
+      // поэтому во время предупреждения его тип остаётся узнаваемым.
+      // Мигание начинается редко и ускоряется к моменту смены типа.
+      const left = Jumper.boxes.timeToChange(box);
+      if (left !== null && left <= BOX_COLOR_WARN_MS) {
+        // Фон и внутренняя рамка всегда чуть темнее — видно, что ящик
+        // предупреждает о смене, даже когда не мигает.
+        fill = darkenColor(fill, BOX_DIM_FACTOR);
+        inner = darkenColor(inner, BOX_DIM_FACTOR);
+        // Период мигания сжимается к моменту смены цвета. Кривая
+        // нелинейная: в начале окна предупреждения мигание редкое,
+        // основное ускорение приходится на последние секунды.
+        const rest = Math.max(0, Math.min(1, left / BOX_COLOR_WARN_MS));
+        const period = BOX_BLINK_FAST_MS
+          + (BOX_BLINK_SLOW_MS - BOX_BLINK_FAST_MS) * Math.pow(rest, BOX_BLINK_CURVE);
+        // Мигает только акцент: свой цвет, но темнее. У каждого ящика своя
+        // фаза, поэтому они не мигают в унисон.
+        const phase = (ui.nowMs + (box.born % 1000)) % (period * 2);
+        if (phase < period) {
+          accent = blinkColor(ownColor, BOX_BLINK_FACTOR);
+        }
+      }
+
+      ctx.fillStyle = fill;
+      ctx.fillRect(x, y, w, h);
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = accent;
+      ctx.strokeRect(x + 1.5, y + 1.5, w - 3, h - 3);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = inner;
+      ctx.strokeRect(x + 6, y + 6, w - 12, h - 12);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = accent;
+      ctx.beginPath();
+      ctx.moveTo(x + 8, y + 8);
+      ctx.lineTo(x + w - 8, y + h - 8);
+      ctx.moveTo(x + w - 8, y + 8);
+      ctx.lineTo(x + 8, y + h - 8);
+      ctx.stroke();
+      ctx.fillStyle = accent;
+      const rivets = [
+        [x + 5, y + 5], [x + w - 5, y + 5],
+        [x + 5, y + h - 5], [x + w - 5, y + h - 5],
+      ];
+      for (const [rx, ry] of rivets) {
+        ctx.beginPath();
+        ctx.arc(rx, ry, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  // Рисует частицы открытия ящиков.
+  function drawParticles(cam) {
+    for (const p of fx.particles) {
+      const age = ui.nowMs - p.born;
+      const t = 1 - Math.max(0, Math.min(1, age / p.life));
+      ctx.globalAlpha = t;
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y + cam, p.size * (0.5 + t * 0.5), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // Рисует хвост шарика: отрезки сплошного цвета с нарастающей прозрачностью.
+  // Затухание ступенчатое вместо плавного: новый градиент на каждом кадре
+  // заставлял Chrome строить новый шейдер и стоил в разы дороже штрихов.
+  function drawTrail(cam) {
+    if (ui.trailCount < 2) return;
+
+    const len = ui.trail.length;
+    const head = ui.trailHead;
+    const count = ui.trailCount;
+    const lastIndex = TRAIL_SEGMENT_COLORS.length - 1;
+    const segs = Math.min(TRAIL_SEGMENTS, count - 1);
+
+    // Концы отрезков встык: скруглённые концы накладывались бы друг на
+    // друга и давали заметные «бусинки» на стыках.
+    ctx.lineCap = 'butt';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = ball.radius * 0.5;
+
+    for (let s = 0; s < segs; s++) {
+      const from = Math.floor((s * count) / segs);
+      const to = Math.min(count - 1, Math.floor(((s + 1) * count) / segs));
+      if (to <= from) continue;
+
+      // Прозрачность отрезка — по его началу: так ступеньки повторяют градиент.
+      const colorIndex = (segs === 1 || s === segs - 1)
+        ? lastIndex
+        : Math.round((s * lastIndex) / (segs - 1));
+
+      ctx.beginPath();
+      const first = ui.trail[(head + from) % len];
+      ctx.moveTo(first.x, first.y + cam);
+      for (let i = from + 1; i <= to; i++) {
+        const p = ui.trail[(head + i) % len];
+        ctx.lineTo(p.x, p.y + cam);
+      }
+      ctx.strokeStyle = TRAIL_SEGMENT_COLORS[colorIndex];
+      ctx.stroke();
+    }
+  }
+
+  // Рисует основной шарик.
+  function drawBall(cam) {
+    ctx.beginPath();
+    ctx.arc(ball.x, ball.y + cam, ball.radius, 0, Math.PI * 2);
+    ctx.fillStyle = COLOR_BALL_FILL;
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = COLOR_BALL_STROKE;
+    ctx.stroke();
+  }
+
+  // Рисует мини-шары.
+  function drawMiniBalls(cam) {
+    for (const mb of fx.miniBalls) {
+      ctx.beginPath();
+      ctx.arc(mb.x, mb.y + cam, mb.radius, 0, Math.PI * 2);
+      ctx.fillStyle = COLOR_MINI_BALL_FILL;
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = COLOR_MINI_BALL_STROKE;
+      ctx.stroke();
+    }
+  }
+
+  // Рисует арканоидные шарики.
+  function drawArcadeBalls(cam) {
+    for (const ab of fx.arcadeBalls) {
+      ctx.beginPath();
+      ctx.arc(ab.x, ab.y + cam, ab.radius, 0, Math.PI * 2);
+      ctx.fillStyle = COLOR_ARCADE_BALL;
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = COLOR_ARCADE_BALL_STROKE;
+      ctx.stroke();
+    }
+  }
+
+  // Рисует бонусы и подпись активного бонуса.
+  function drawBonuses(cam) {
+    for (const b of bonuses.active) {
+      const t = BONUS_TYPE_BY_ID.get(b.type);
+      ctx.beginPath();
+      ctx.arc(b.x, b.y + cam, BONUS_RADIUS, 0, Math.PI * 2);
+      ctx.fillStyle = COLOR_BONUS_BG;
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = t.color;
+      ctx.stroke();
+      ctx.fillStyle = t.color;
+      ctx.font = 'bold 11px Arial, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(BONUS_LABELS[b.multIndex] || 'x' + b.mult, b.x, b.y + cam);
+    }
+
+    if (bonuses.on) {
+      const t = BONUS_TYPE_BY_ID.get(bonuses.on.type);
+      ctx.fillStyle = t.color;
+      ctx.font = 'bold 12px Arial, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      ctx.fillText(
+        BONUS_LABELS[bonuses.on.multIndex] || 'x' + bonuses.on.mult,
+        ball.x,
+        ball.y + cam - ball.radius * 2 - 44
+      );
+    }
+  }
+
+  // Рисует индикатор оставшихся прыжков.
+  function drawJumpDots(cam) {
+    if (!ball.airborne || fx.purpleActive) return;
+    const spacing = 22;
+    const startX = ball.x - ((MAX_JUMPS - 1) / 2) * spacing;
+    const dotsY = ball.y + cam - ball.radius - 24;
+    for (let i = 0; i < MAX_JUMPS; i++) {
+      ctx.beginPath();
+      ctx.arc(startX + i * spacing, dotsY, 6, 0, Math.PI * 2);
+      ctx.fillStyle = i < ball.jumpsLeft ? COLOR_JUMP_DOT_ON : COLOR_JUMP_DOT_OFF;
+      ctx.fill();
+    }
+  }
+
+  // Рисует радиус разрушения вокруг шарика.
+  function drawPowerIndicator(cam) {
+    if (fx.purpleActive) return;
+    ctx.beginPath();
+    ctx.arc(ball.x, ball.y + cam, ui.indicatorRadius, 0, Math.PI * 2);
+    ctx.setLineDash(DASH_PATTERN);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = bonuses.on ? BONUS_TYPE_BY_ID.get(bonuses.on.type).color : COLOR_INDICATOR;
+    ctx.stroke();
+    ctx.setLineDash(NO_DASH);
+  }
+
+  // Рисует таймер фиолетового режима.
+  function drawPurpleIndicator(cam) {
+    if (!fx.purpleActive) return;
+    const cx = ball.x;
+    const cy = ball.y + cam;
+    const radius = fx.purpleRadiusPx;
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = COLOR_PURPLE_RING_BG;
+    ctx.stroke();
+
+    const frac = Math.max(0, fx.purpleTimeLeft / fx.purpleDurationMs);
+    ctx.beginPath();
+    if (frac >= 1) {
+      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    } else if (frac > 0) {
+      ctx.arc(cx, cy, radius, -Math.PI / 2, -Math.PI / 2 + frac * Math.PI * 2);
+    }
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = COLOR_PURPLE;
+    ctx.stroke();
+    ctx.lineCap = 'butt';
+  }
+
+  // Раскладка панели прокачки ящиков на экране завершения уровня.
+  function boxLevelPanelLayout(typeCount) {
+    const W = world.canvasW;
+    const H = world.canvasH;
+    const outer = Math.max(10, Math.min(24, Math.round(Math.min(W, H) * 0.04)));
+    const panelW = Math.min(560, Math.max(200, W - outer * 2));
+    const panelX = Math.round((W - panelW) / 2);
+
+    const titleH = 34;
+    const barH = 20;
+    const subtitleH = 26;
+    const footerH = 46;
+    const available = H - outer * 2 - titleH - barH - subtitleH - footerH;
+    const rowH = Math.max(24, Math.min(40, Math.floor(available / Math.max(1, typeCount))));
+    const panelH = titleH + barH + subtitleH + rowH * typeCount + footerH;
+    const panelY = Math.round(Math.max(outer, (H - panelH) / 2));
+    const pad = Math.max(10, Math.min(18, Math.round(panelW * 0.04)));
+
+    const btnSize = Math.max(24, Math.min(34, rowH - 8));
+    const levelW = Math.max(38, Math.round(btnSize * 1.5));
+    const incX = panelX + panelW - pad - btnSize;
+    const decX = incX - 8 - levelW - 8 - btnSize;
+
+    return {
+      x: panelX,
+      y: panelY,
+      w: panelW,
+      h: panelH,
+      pad,
+      rowH,
+      btnSize,
+      decX,
+      incX,
+      titleY: panelY + titleH / 2,
+      barY: panelY + titleH + 6,
+      subtitleY: panelY + titleH + barH + subtitleH / 2,
+      rowsTop: panelY + titleH + barH + subtitleH,
+      footerY: panelY + panelH - footerH / 2,
+    };
+  }
+  // Рисует кнопку панели.
+  function drawPanelButton(g, x, y, w, h, label) {
+    g.fillStyle = COLOR_BUTTON_BG;
+    g.fillRect(x, y, w, h);
+    g.lineWidth = 1;
+    g.strokeStyle = COLOR_BUTTON_BORDER;
+    g.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+    g.fillStyle = COLOR_BUTTON_TEXT;
+    g.font = 'bold 18px Arial, sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(label, x + w / 2, y + h / 2 + 1);
+  }
+
+  // Рисует панель прокачки ящиков в заданный контекст.
+  // Возвращает прямоугольники кнопок и рамку панели.
+  function renderLevelCompletePanel(g, types, layout) {
+    g.fillStyle = COLOR_PANEL_BG;
+    g.fillRect(layout.x, layout.y, layout.w, layout.h);
+    g.lineWidth = 1;
+    g.strokeStyle = COLOR_PANEL_BORDER;
+    g.strokeRect(layout.x + 0.5, layout.y + 0.5, layout.w - 1, layout.h - 1);
+
+    // Заголовок и процент разрушения.
+    g.textBaseline = 'middle';
+    g.textAlign = 'left';
+    g.font = 'bold 20px Arial, sans-serif';
+    g.fillStyle = COLOR_TEXT;
+    g.fillText('Уровень ' + level.number + ' завершён', layout.x + layout.pad, layout.titleY);
+    g.textAlign = 'right';
+    g.fillStyle = COLOR_INDICATOR;
+    g.fillText(Math.round(ui.levelPercent) + '%', layout.x + layout.w - layout.pad, layout.titleY);
+
+    // Полоса прогресса уровня.
+    const barW = layout.w - layout.pad * 2;
+    g.fillStyle = COLOR_RING_BG;
+    g.fillRect(layout.x + layout.pad, layout.barY, barW, 8);
+    const frac = Math.max(0, Math.min(1, ui.levelPercent / 100));
+    g.fillStyle = COLOR_INDICATOR;
+    g.fillRect(layout.x + layout.pad, layout.barY, barW * frac, 8);
+
+    // Подпись панели прокачки.
+    g.textAlign = 'left';
+    g.font = '13px Arial, sans-serif';
+    g.fillStyle = COLOR_HINT;
+    g.fillText('Уровни ящиков (тест)', layout.x + layout.pad, layout.subtitleY);
+
+    // Строки: тип ящика, его уровень и кнопки «−»/«+».
+    const buttons = [];
+    for (let i = 0; i < types.length; i++) {
+      const item = types[i];
+      const rowY = layout.rowsTop + i * layout.rowH;
+      const cy = rowY + layout.rowH / 2;
+
+      g.fillStyle = item.color;
+      g.fillRect(layout.x + layout.pad, cy - 7, 14, 14);
+      g.lineWidth = 1;
+      g.strokeStyle = COLOR_PANEL_BORDER;
+      g.strokeRect(layout.x + layout.pad + 0.5, cy - 6.5, 13, 13);
+
+      g.textAlign = 'left';
+      g.textBaseline = 'middle';
+      g.font = '14px Arial, sans-serif';
+      g.fillStyle = COLOR_TEXT;
+      g.fillText(item.label, layout.x + layout.pad + 22, cy);
+
+      if (!item.upgradable) {
+        g.textAlign = 'right';
+        g.font = '13px Arial, sans-serif';
+        g.fillStyle = COLOR_HINT;
+        g.fillText('без уровня', layout.x + layout.w - layout.pad, cy);
+        continue;
+      }
+
+      const btnY = cy - layout.btnSize / 2;
+      drawPanelButton(g, layout.decX, btnY, layout.btnSize, layout.btnSize, '−');
+      drawPanelButton(g, layout.incX, btnY, layout.btnSize, layout.btnSize, '+');
+      buttons.push({
+        type: item.id,
+        delta: -1,
+        x: layout.decX,
+        y: btnY,
+        w: layout.btnSize,
+        h: layout.btnSize,
+      });
+      buttons.push({
+        type: item.id,
+        delta: 1,
+        x: layout.incX,
+        y: btnY,
+        w: layout.btnSize,
+        h: layout.btnSize,
+      });
+
+      g.textAlign = 'center';
+      g.font = 'bold 15px Arial, sans-serif';
+      g.fillStyle = item.level >= BOX_LEVEL_MAX ? COLOR_INDICATOR : COLOR_TEXT;
+      g.fillText(
+        item.level + '/' + BOX_LEVEL_MAX,
+        (layout.decX + layout.btnSize + layout.incX) / 2,
+        cy
+      );
+    }
+    // Кнопка перехода к следующему уровню.
+    const contW = Math.min(180, layout.w - layout.pad * 2);
+    const contH = 28;
+    const contX = layout.x + (layout.w - contW) / 2;
+    const contY = layout.footerY - contH / 2;
+    drawPanelButton(g, contX, contY, contW, contH, 'Продолжить');
+    buttons.push({ action: 'continue', x: contX, y: contY, w: contW, h: contH });
+
+    // Подсказка под панелью: вне панели тоже можно продолжить.
+    const hintY = layout.y + layout.h + 18;
+    if (hintY < world.canvasH - 8) {
+      g.textAlign = 'center';
+      g.font = '13px Arial, sans-serif';
+      g.fillStyle = COLOR_HINT;
+      g.fillText(
+        'Нажмите вне панели, чтобы продолжить',
+        layout.x + layout.w / 2,
+        hintY
+      );
+    }
+
+    return {
+      buttons,
+      panel: { x: layout.x, y: layout.y, w: layout.w, h: layout.h },
+    };
+  }
+
+  // Кэш экрана завершения уровня: панель рисуется в закадровый канвас и
+  // перерисовывается только когда меняется её содержимое. Раньше панель
+  // со всеми надписями рисовалась заново на каждом кадре.
+  const levelPanelCache = {
+    canvas: null,
+    ctx: null,
+    key: '',
+    buttons: [],
+    panel: null,
+    offsetX: 0,
+    offsetY: 0,
+  };
+
+  // Ключ панели: размеры окна, номер уровня, процент и уровни ящиков.
+  function levelPanelKey() {
+    return [
+      world.canvasW,
+      world.canvasH,
+      level.number,
+      Math.round(ui.levelPercent),
+      Jumper.boxes.getBoxStateVersion(),
+    ].join('|');
+  }
+
+  // Готовит закадровый канвас с панелью, если её содержимое изменилось.
+  function ensureLevelPanel() {
+    const key = levelPanelKey();
+    if (levelPanelCache.key === key) return levelPanelCache;
+
+    const types = Jumper.boxes.getBoxTypeList();
+    const layout = boxLevelPanelLayout(types.length);
+    const hintBelow = layout.y + layout.h + 18 < world.canvasH - 8;
+    const width = Math.max(1, layout.w);
+    const height = Math.max(1, layout.h + (hintBelow ? 40 : 0));
+
+    if (!levelPanelCache.canvas) {
+      levelPanelCache.canvas = document.createElement('canvas');
+      levelPanelCache.ctx = levelPanelCache.canvas.getContext('2d');
+    }
+    if (levelPanelCache.canvas.width !== width) levelPanelCache.canvas.width = width;
+    if (levelPanelCache.canvas.height !== height) levelPanelCache.canvas.height = height;
+
+    const g = levelPanelCache.ctx;
+    g.clearRect(0, 0, width, height);
+    g.save();
+    g.translate(-layout.x, -layout.y);
+    const result = renderLevelCompletePanel(g, types, layout);
+    g.restore();
+
+    levelPanelCache.key = key;
+    levelPanelCache.buttons = result.buttons;
+    levelPanelCache.panel = result.panel;
+    levelPanelCache.offsetX = layout.x;
+    levelPanelCache.offsetY = layout.y;
+    return levelPanelCache;
+  }
+
+  // Рисует экран завершения уровня: процент и панель прокачки ящиков.
+  function drawLevelComplete() {
+    ctx.fillStyle = COLOR_OVERLAY;
+    ctx.fillRect(0, 0, world.canvasW, world.canvasH);
+
+    const cache = ensureLevelPanel();
+    ctx.drawImage(cache.canvas, cache.offsetX, cache.offsetY);
+    ui.boxLevelButtons = cache.buttons;
+    ui.boxLevelPanel = cache.panel;
+  }
+
+  // Собирает полный кадр игры.
+  function draw() {
+    const cam = Math.round(world.cameraY);
+    const camX = Math.round(world.cameraX);
+
+    drawBackground();
+
+    // Режим пустого фона: только заливка, без мира. Нужен для сравнения
+    // стоимости самой игры и стоимости браузера (см. ?blank).
+    if (world.blankMode) return;
+
+    drawHud();
+
+    // Мир сдвинут по горизонтали: карта шире экрана.
+    ctx.save();
+    ctx.translate(-camX, 0);
+
+    drawIslands(cam);
+    drawBlocks(cam);
+    drawBoxes(cam);
+    Jumper.boxes.bomb.drawBomb(cam);
+    drawParticles(cam);
+    Jumper.boxes.glow.drawBoxGlow();
+    Jumper.boxes.black.drawPlatforms(cam);
+    drawTrail(cam);
+    drawBall(cam);
+    drawMiniBalls(cam);
+    drawArcadeBalls(cam);
+    Jumper.boxes.bomb.drawRings(cam);
+    Jumper.boxes.bomb.drawShards(cam);
+    Jumper.boxes.last.drawBombs(cam);
+    drawBonuses(cam);
+    drawJumpDots(cam);
+    drawPurpleIndicator(cam);
+    drawPowerIndicator(cam);
+    Jumper.boxes.bomb.drawStun(cam);
+    Jumper.boxes.white.drawWhiteDot(cam);
+    Jumper.boxes.white.drawDrill(cam);
+
+    ctx.restore();
+
+    // Вспышка и экран завершения рисуются поверх кадра, без сдвига мира.
+    Jumper.boxes.bomb.drawFlash();
+
+    if (ui.gameState === 'levelComplete') {
+      drawLevelComplete();
+    } else {
+      ui.boxLevelButtons = [];
+    }
+  }
+
+  Jumper.render = { draw };
+})();

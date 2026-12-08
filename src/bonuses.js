@@ -1,0 +1,151 @@
+window.Jumper = window.Jumper || {};
+
+(() => {
+  const { POWER_REF_HEIGHT, BONUS_RADIUS, BONUS_ZONE_TOP_MARGIN, BONUS_ZONE_HEIGHT_FRACTION, BONUS_MIN_DIST_TO_BLOCKS, BONUS_MAX_ACTIVE, BONUS_SLOT_COUNT, BONUS_MIN_DIST_PX, BONUS_SPAWN_MIN_MS, BONUS_SPAWN_MAX_MS, BONUS_MULTIPLIERS, BONUS_SPAWN_POOL } = Jumper.config;
+  const { world, level, ball, bonuses } = Jumper.state;
+
+  // Общие объекты: переиспользуются, чтобы не мусорить в куче каждый кадр.
+  const multipliers = { rxMult: 1, ryMult: 1 };
+  const effective = { effW: 0, effH: 0 };
+
+  // Возвращает множители бонуса по осям.
+  function getBonusMultipliers() {
+    const b = bonuses.on;
+    if (!b) {
+      multipliers.rxMult = 1;
+      multipliers.ryMult = 1;
+      return multipliers;
+    }
+    if (b.type === 'both') {
+      multipliers.rxMult = b.mult;
+      multipliers.ryMult = b.mult;
+      return multipliers;
+    }
+    if (b.type === 'width') {
+      multipliers.rxMult = b.mult;
+      multipliers.ryMult = 1;
+      return multipliers;
+    }
+    multipliers.rxMult = 1;
+    multipliers.ryMult = b.mult;
+    return multipliers;
+  }
+
+  // Переводит силу удара с учётом бонуса.
+  function effectivePower(power) {
+    const m = getBonusMultipliers();
+    effective.effW = Math.round(power * m.rxMult);
+    effective.effH = Math.round(power * m.ryMult);
+    return effective;
+  }
+
+  // Бонус не должен попасть внутрь острова: туда шарик не достанет.
+  function isBlockedByIsland(x, y) {
+    for (const isl of level.islands) {
+      if (y + BONUS_RADIUS <= isl.y) continue;
+      if (x + BONUS_RADIUS <= isl.x || x - BONUS_RADIUS >= isl.x + isl.width) continue;
+      return true;
+    }
+    return false;
+  }
+
+  // Убирает усилители, ушедшие за край экрана: иначе они копятся вне поля
+  // зрения, а новые всё равно не появляются.
+  function pruneOffscreen() {
+    const left = world.cameraX - BONUS_RADIUS;
+    const right = world.cameraX + world.canvasW + BONUS_RADIUS;
+    for (let i = bonuses.active.length - 1; i >= 0; i--) {
+      const b = bonuses.active[i];
+      if (b.x < left || b.x > right || b.x < 0 || b.x > world.mapW) {
+        bonuses.active.splice(i, 1);
+      }
+    }
+  }
+
+  // Спавнит бонус в доступной верхней зоне.
+  function spawnBonus() {
+    pruneOffscreen();
+    if (bonuses.active.length >= BONUS_MAX_ACTIVE || bonuses.on) return;
+
+    let topBlockY = Infinity;
+    for (const b of level.blocks) {
+      if (b.y < topBlockY) topBlockY = b.y;
+    }
+
+    const viewTop = -world.cameraY;
+    const zoneBottom = viewTop + world.canvasH * BONUS_ZONE_HEIGHT_FRACTION;
+
+    const maxReachY = (ball.y - ball.radius) - POWER_REF_HEIGHT;
+
+    const minY = Math.max(viewTop + BONUS_ZONE_TOP_MARGIN + BONUS_RADIUS, maxReachY);
+    const maxY = Math.min(
+      zoneBottom - BONUS_RADIUS,
+      topBlockY - BONUS_MIN_DIST_TO_BLOCKS - BONUS_RADIUS,
+      world.groundTopY - BONUS_RADIUS
+    );
+    if (maxY < minY) return;
+
+    // По горизонтали бонус появляется только на карте: за её краем шарику
+    // добраться нельзя. Видимая часть карты режется на слоты, чтобы
+    // усилители не появлялись друг в друге и шли равномерно.
+    const viewLeft = Math.max(world.cameraX, 0);
+    const viewRight = Math.min(world.cameraX + world.canvasW, world.mapW);
+    if (viewRight - viewLeft < BONUS_RADIUS * 2) return;
+
+    const slots = [];
+    const slotWidth = (viewRight - viewLeft) / BONUS_SLOT_COUNT;
+    for (let i = 0; i < BONUS_SLOT_COUNT; i++) {
+      const left = viewLeft + slotWidth * i + BONUS_RADIUS;
+      const right = viewLeft + slotWidth * (i + 1) - BONUS_RADIUS;
+      if (right < left) continue;
+      slots.push({ left, right });
+    }
+    if (slots.length === 0) return;
+
+    // Сначала пробуем слоты, где ещё нет усилителя.
+    const freeSlots = slots.filter((slot) =>
+      !bonuses.active.some((b) => b.x >= slot.left && b.x <= slot.right)
+    );
+    const pool = freeSlots.length > 0 ? freeSlots : slots;
+
+    for (let attempt = 0; attempt < 12; attempt++) {
+      const slot = pool[Math.floor(Math.random() * pool.length)];
+      const x = slot.left + Math.random() * Math.max(0, slot.right - slot.left);
+      const y = minY + Math.random() * (maxY - minY);
+      if (isBlockedByIsland(x, y)) continue;
+
+      // Усилители не слипаются: между ними держится минимальная дистанция.
+      let tooClose = false;
+      for (const b of bonuses.active) {
+        const dx = b.x - x;
+        const dy = b.y - y;
+        if (dx * dx + dy * dy < BONUS_MIN_DIST_PX * BONUS_MIN_DIST_PX) {
+          tooClose = true;
+          break;
+        }
+      }
+      if (tooClose) continue;
+
+      const typeId = BONUS_SPAWN_POOL[Math.floor(Math.random() * BONUS_SPAWN_POOL.length)];
+      const multIndex = Math.floor(Math.random() * BONUS_MULTIPLIERS.length);
+      const mult = BONUS_MULTIPLIERS[multIndex];
+      bonuses.active.push({ x, y, type: typeId, mult, multIndex });
+      return;
+    }
+  }
+
+  // Подбирает бонус касанием шарика.
+  function pickBonus(b) {
+    const idx = bonuses.active.indexOf(b);
+    if (idx !== -1) bonuses.active.splice(idx, 1);
+    bonuses.on = { type: b.type, mult: b.mult, multIndex: b.multIndex };
+  }
+
+  // Назначает новую задержку появления бонуса.
+  function resetBonusTimer() {
+    bonuses.spawnTimer =
+      BONUS_SPAWN_MIN_MS + Math.random() * (BONUS_SPAWN_MAX_MS - BONUS_SPAWN_MIN_MS);
+  }
+
+  Jumper.bonuses = { getBonusMultipliers, effectivePower, spawnBonus, pickBonus, resetBonusTimer, pruneOffscreen };
+})();

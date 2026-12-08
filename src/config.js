@@ -1,0 +1,516 @@
+window.Jumper = window.Jumper || {};
+
+// Игровой canvas есть не на всех страницах (например, в редакторе
+// паттернов), поэтому контекст может отсутствовать.
+Jumper.canvas = document.getElementById('canvas');
+Jumper.ctx = Jumper.canvas ? Jumper.canvas.getContext('2d', { alpha: false }) : null;
+
+(() => {
+  // --- Размеры и физика ---
+  // GROUND_FRACTION — какую долю высоты окна занимает стена блоков.
+  // GROUND_EMPTY_ROWS — сколько пустых рядов остаётся под стеной.
+  const GROUND_FRACTION = 0.25;
+  const GROUND_EMPTY_ROWS = 4;
+  const BLOCK_SIZE = 15;
+  const BLOCK_GAP = 2;
+  const GRAVITY = 0.45;
+  const MAX_FALL_SPEED = 40;
+  const JUMP_VELOCITY = -18;
+  const MAX_AIR_SPEED = 8;
+  const AIR_CONTROL = 0.05;
+  const AIR_DAMPING = 0.98;
+  const MAX_JUMPS = 4;
+
+  // --- Отскоки от опоры: после каждого захода в воздух при касании пола/блока
+  const BOUNCE_COUNT = 2;
+  const BOUNCE_RESTITUTION = 0.4;
+  const BOUNCE_MIN_SPEED = 3;
+
+  // --- Накопленная сила (0..5): растёт по мере подъёма шарика и фиксируется
+  const POWER_MIN = 0;
+  const POWER_MAX = 5;
+  const POWER_REF_HEIGHT = (() => {
+    let h = 0;
+    for (let i = 0; i < MAX_JUMPS; i++) {
+      const strength = 1 - (0.2 * i) / (MAX_JUMPS - 1);
+      const v = -JUMP_VELOCITY * strength;
+      h += (v * v) / (2 * GRAVITY);
+    }
+    return h;
+  })();
+
+  // --- Кратер от удара: чем больше энергия — тем шире и глубже воронка.
+  const CRATER_RADIUS_BLOCKS = (power) => Math.max(0, power - 1);
+  const CRATER_DEPTH_BLOCKS = (power) => power;
+
+  const destructionRadiusPx = (power) =>
+    CRATER_RADIUS_BLOCKS(power) * (BLOCK_SIZE + BLOCK_GAP) + (BLOCK_SIZE + BLOCK_GAP) / 2;
+
+  // --- Игровой цикл: фиксированный шаг физики, независимый от частоты кадров.
+  const FIXED_STEP_MS = 1000 / 60;
+  const MAX_STEPS_PER_FRAME = 5;
+
+  // --- Камера: плавно следует за шариком по вертикали.
+  const CAMERA_LERP = 0.12;
+  const CAMERA_TOP_MARGIN = 50;
+  const CAMERA_SOFT_FOLLOW = 0.22;
+
+  // --- Камера по горизонтали: карта шире экрана, камера едет за шариком.
+  const CAMERA_X_LERP = 0.15;
+  const CAMERA_X_EDGE_MARGIN = 48;
+  // Запас камеры за краем карты: у края поля шарик не упирается в край
+  // экрана, поэтому рядом с ним можно поставить палец.
+  const CAMERA_X_MAP_MARGIN_RATIO = 0.12;
+  const CAMERA_X_MAP_MARGIN_MIN = 64;
+  const CAMERA_X_MAP_MARGIN_MAX = 160;
+
+  // --- Уровень и размер карты: ширина карты задаётся в клетках и не зависит
+  // от размера окна: 50 клеток на первом уровне и 300 на последнем.
+  // Рост равномерный: примерно пять клеток за уровень.
+  const LEVEL_MIN = 1;
+  const LEVEL_MAX = 50;
+  const MAP_COLS_MIN = 50;
+  const MAP_COLS_MAX = 300;
+
+  // Ширина карты в клетках для уровня: 50 на первом, 300 на последнем.
+  // Чистая функция: используется и при сборке уровня, и в редакторе
+  // (чтобы оценить, сколько паттернов влезет на уровень).
+  function mapColsForLevel(levelNumber) {
+    const span = LEVEL_MAX - LEVEL_MIN;
+    const n = Math.trunc(Number(levelNumber));
+    const level = Number.isFinite(n) ? n : LEVEL_MIN;
+    const t = span > 0 ? Math.min(1, Math.max(0, (level - LEVEL_MIN) / span)) : 0;
+    return Math.max(1, Math.round(MAP_COLS_MIN + (MAP_COLS_MAX - MAP_COLS_MIN) * t));
+  }
+
+  // --- Острова: неразрушаемые колонны во всю высоту области блоков.
+  // Ширина каждого острова выбирается случайно в диапазоне, чтобы острова
+  // не выглядели одинаковыми.
+  const ISLAND_WIDTH_MIN_CELLS = 6;
+  const ISLAND_WIDTH_MAX_CELLS = 8;
+  const ISLAND_EDGE_MARGIN_CELLS = 3;
+  const ISLAND_MIN_GAP_CELLS = 14;
+  // Вокруг острова остаются пустые колонки: иначе блоки вплотную к стене
+  // неудобно уничтожать — шарик туда не залезает.
+  const ISLAND_BLOCK_GAP_CELLS = 2;
+  // Остров на каждые ISLAND_CELLS_PER_ISLAND клеток карты, но не больше
+  // ISLAND_MAX_COUNT: на широкой карте островов больше, но не слишком много.
+  const ISLAND_CELLS_PER_ISLAND = 60;
+  const ISLAND_MAX_COUNT = 4;
+  const COLOR_ISLAND = '#3f4a57';
+  const COLOR_ISLAND_EDGE = '#6b7788';
+
+  // --- Бонусы-усиления кратера ---
+  const BONUS_RADIUS = 16;
+  const BONUS_ZONE_TOP_MARGIN = 40;
+  const BONUS_ZONE_HEIGHT_FRACTION = 0.35;
+  const BONUS_MIN_DIST_TO_BLOCKS = 60;
+  const BONUS_MAX_ACTIVE = 3;
+  // Бонусы раскидываются по слотам, чтобы не появляться друг в друге.
+  const BONUS_SLOT_COUNT = 3;
+  const BONUS_MIN_DIST_PX = 160;
+  const BONUS_SPAWN_MIN_MS = 4000;
+  const BONUS_SPAWN_MAX_MS = 8000;
+  const BONUS_MULTIPLIERS = [1.5, 2, 2.5];
+  const BONUS_TYPES = [
+    { id: 'both',   color: '#ffd34e', label: 'обе оси' },
+    { id: 'width',  color: '#5eb8ff', label: 'в ширину' },
+    { id: 'height', color: '#5effb8', label: 'в высоту' },
+  ];
+  const BONUS_SPAWN_POOL = ['both'];
+  const BONUS_LABELS = ['x2', 'x3', 'x4'];
+  const BONUS_TYPE_BY_ID = new Map(BONUS_TYPES.map((t) => [t.id, t]));
+
+  // --- Ящики: геометрия ---
+  const BOX_CELLS = 3;
+  // Минимальная дистанция между центрами ящиков — доля ширины карты:
+  // на узкой карте ящики стоят ближе друг к другу, на широкой — дальше.
+  const BOX_MIN_DIST_FRACTION = 0.08;
+  const BOX_MIN_DIST_MIN_CELLS = 6;
+  const BOX_EDGE_MARGIN_CELLS = 2;
+  // Число ящиков на уровне: один ящик на BOX_CELLS_PER_BOX клеток карты,
+  // но не меньше двух и не больше BOX_COUNT_MAX.
+  const BOX_CELLS_PER_BOX = 40;
+  const BOX_COUNT_MIN = 2;
+  const BOX_COUNT_MAX = 8;
+  // Насколько далеко от своей зоны ящик может встать, если в зоне нет места
+  // (например, её перекрыл остров).
+  const BOX_ZONE_SEARCH_CELLS = 15;
+  const BOX_COLOR_FILL = '#16233f';
+  const BOX_COLOR_BORDER = '#3b6fd4';
+  const BOX_COLOR_INNER = '#2c4a8c';
+  const BOX_COLOR_ACCENT = '#6fb1ff';
+
+  // --- Ящики: смена цвета, если ящик вовремя не взяли ---
+  // Через BOX_COLOR_CHANGE_MS ящик меняет цвет и тип, а за
+  // BOX_COLOR_WARN_MS до этого начинает мигать предупреждением.
+  // Смена цвета намеренно редкая: ящик должен дать время на размышление.
+  const BOX_COLOR_CHANGE_MS = 25000;
+  const BOX_COLOR_WARN_MS = 7000;
+  // Типы, в которые ящик может превратиться: бомба и «последний удар»
+  // не выпадают случайно.
+  const BOX_COLOR_CHANGE_POOL = [
+    'miniballs', 'glow', 'teleport', 'infection', 'purple', 'brown', 'white', 'black',
+  ];
+  // Мигание идёт собственным цветом ящика, просто чуть темнее.
+  const BOX_BLINK_FACTOR = 0.7;
+  // Фон и внутренняя рамка в фазе предупреждения чуть темнее обычных.
+  const BOX_DIM_FACTOR = 0.75;
+  // Период мигания: половина периода ящик показывает обычный цвет,
+  // половину — затемнённый. В начале окна предупреждения мигание редкое,
+  // к моменту смены типа период сжимается — мигание ускоряется.
+  const BOX_BLINK_SLOW_MS = 1400;
+  const BOX_BLINK_FAST_MS = 140;
+  // Насколько нелинейно ускоряется мигание: 2 — в начале окна ящик почти
+  // не мигает, основное ускорение приходится на последние секунды.
+  const BOX_BLINK_CURVE = 2;
+
+  // --- Прокачка ящиков: уровни от 1 до 10 (телепорт не прокачивается) ---
+  const BOX_LEVEL_MIN = 1;
+  const BOX_LEVEL_MAX = 10;
+  // Счётчики (число срабатываний, заражённых блоков, шариков) растут от
+  // уровня ящика целиком, а размеры и длительности — вдвое медленнее.
+  const BOX_LEVEL_POWER_STEP = 0.15;
+  // Множитель силы эффекта для уровня ящика: 1 на первом уровне,
+  // примерно 2.35 на десятом.
+  const boxLevelPower = (level) => {
+    const lv = Math.min(
+      BOX_LEVEL_MAX,
+      Math.max(BOX_LEVEL_MIN, Math.trunc(Number(level)) || BOX_LEVEL_MIN)
+    );
+    return 1 + (lv - BOX_LEVEL_MIN) * BOX_LEVEL_POWER_STEP;
+  };
+  // Множитель размеров и длительностей: растёт вдвое медленнее счётчиков.
+  const boxLevelSizeScale = (level) => 1 + (boxLevelPower(level) - 1) * 0.5;
+  // Доля прокачки: 0 на первом уровне, 1 на десятом.
+  // По ней считаются собственные кривые усиления отдельных ящиков.
+  const boxLevelProgress = (level) => {
+    const lv = Math.min(
+      BOX_LEVEL_MAX,
+      Math.max(BOX_LEVEL_MIN, Math.trunc(Number(level)) || BOX_LEVEL_MIN)
+    );
+    return (lv - BOX_LEVEL_MIN) / (BOX_LEVEL_MAX - BOX_LEVEL_MIN);
+  };
+
+  // --- Фиолетовый режим (ящик): на 20 секунд шарик становится «сквозным».
+  const PURPLE_DURATION_MS = 20000;
+  const PURPLE_RADIUS_CELLS = 3;
+  const PURPLE_RADIUS_PX = PURPLE_RADIUS_CELLS * (BLOCK_SIZE + BLOCK_GAP);
+  const COLOR_PURPLE = '#9c27b0';
+  const COLOR_PURPLE_RING_BG = 'rgba(255, 255, 255, 0.15)';
+  const PURPLE_BOUNCE_HEIGHT_JUMPS = 3.5;
+  // Прыжок от нижней границы в фиолетовом режиме: чем выше прокачка,
+  // тем ниже прыжок. На десятом уровне высота вдвое меньше, чем на первом.
+  const PURPLE_BOUNCE_HEIGHT_FACTOR_MIN = 0.5;
+  const purpleBounceHeightJumps = (level) =>
+    PURPLE_BOUNCE_HEIGHT_JUMPS *
+    (1 - (1 - PURPLE_BOUNCE_HEIGHT_FACTOR_MIN) * boxLevelProgress(level));
+  const purpleBounceVelocity = (level) =>
+    -Math.abs(JUMP_VELOCITY) * Math.sqrt(purpleBounceHeightJumps(level));
+
+  // --- Коричневый режим (ящик): на время уровня при каждом разрушающем ударе
+  const ARCADE_MAX_BALLS = 25;
+  const ARCADE_TOTAL_BALLS = 15;
+  // Шариков всегда ARCADE_TOTAL_BALLS: прокачка не добавляет шариков,
+  // а делает их крупнее, быстрее и разрушительнее.
+  const ARCADE_BALL_RADIUS_MIN = 8;
+  const ARCADE_BALL_RADIUS_MAX = 12;
+  const ARCADE_BALL_SPEED_MIN = 10;
+  const ARCADE_BALL_SPEED_MAX = 16;
+  // Радиус воронки от удара шарика (в клетках): на первом уровне шар
+  // ломает только блок, которого коснулся, на десятом — область вокруг.
+  const ARCADE_BLAST_CELLS_MIN = 0;
+  const ARCADE_BLAST_CELLS_MAX = 1.5;
+  const ARCADE_ANGLE_MIN_DEG = 75;
+  const ARCADE_ANGLE_MAX_DEG = 105;
+  const COLOR_BROWN = '#8d5524';
+  const COLOR_ARCADE_BALL = '#a0522d';
+  const COLOR_ARCADE_BALL_STROKE = '#5c3317';
+
+  // --- Белый режим (ящик): проникновение до половины радиуса перед взрывом.
+  const WHITE_MODE_CHARGES = 12;
+  const WHITE_RADIUS_MULTIPLIER = 1.25;
+  const WHITE_PENETRATION_RATIO = 0.5;
+  const WHITE_PENETRATION_EASING = 0.85;
+  const WHITE_PENETRATION_STOP_DISTANCE = 0.5;
+  const WHITE_DOT_RADIUS = 4;
+  const COLOR_WHITE = '#ffffff';
+
+  // --- Бурение белого режима: бур уничтожает блоки, через которые проходит шар.
+  const WHITE_DRILL_LEAD = 4;             // вылет бура вперёд от низа шарика (px)
+  const WHITE_DRILL_HALF_WIDTH = 7;       // половина ширины бура (px)
+  const WHITE_DRILL_MAX_STEP = 8;         // максимальный ход бура за шаг (px)
+  const WHITE_DRILL_SPARKS = 2;           // искр из бура за кадр
+  const WHITE_DRILL_SPARK_SPEED = 90;     // скорость разлёта искр (px/кадр)
+  const WHITE_DRILL_SPARK_LIFE = 320;     // время жизни искры (ms)
+  const WHITE_DRILL_GLOW_RADIUS = 16;     // радиус свечения на конце бура (px)
+
+  // --- Чёрный ящик: дополнительная жизнь и неразрушаемая платформа.
+  // Жизнь всегда одна, с прокачкой растёт только ширина платформы.
+  const BLACK_PLATFORM_BLOCKS_MIN = 3;
+  const BLACK_PLATFORM_BLOCKS_MAX = 13;
+  const BLACK_BOUNCE_VELOCITY = -20;
+  const COLOR_BLACK = '#000000';
+  const COLOR_HEART = '#ff4d6d';
+  const COLOR_PLATFORM = '#ffffff';
+  const COLOR_PLATFORM_COLUMN = 'rgba(255, 255, 255, 0.18)';
+
+  // --- Бомба (ящик): мигает 3 секунды, затем взрывается белыми кольцами.
+  const BOMB_FUSE_MS = 3000;
+  const BOMB_BLINK_MAX_MS = 420;       // период мигания в начале фитиля
+  const BOMB_BLINK_MIN_MS = 70;        // период мигания перед взрывом
+  const BOMB_RING_COUNT = 5;           // сколько кусков разлетается (и колец)
+  const BOMB_RING_INTERVAL_MS = 90;    // интервал между появлениями колец
+  const BOMB_RING_JITTER_MS = 45;      // разброс задержки между кусками
+  const BOMB_RING_LIFE_MS = 520;       // время жизни одного кольца
+  const BOMB_RING_RADIUS_RATIO = 0.4;  // радиус кольца от радиуса взрыва
+  const BOMB_RING_SIZE_MIN = 0.55;     // самый маленький кратер от базового радиуса
+  const BOMB_RING_SIZE_MAX = 1.15;     // самый большой кратер от базового радиуса
+  const BOMB_FRAGMENT_SPREAD_X_CELLS = 8; // разброс кусков по горизонтали (клетки)
+  const BOMB_FRAGMENT_SPREAD_Y_CELLS = 5; // разброс кусков по вертикали (клетки)
+  const BOMB_BLAST_RADIUS_RATIO = 0.34; // радиус взрыва от корня площади экрана
+  const BOMB_SHARD_COUNT = 7;          // осколков от одного куска (всего — куски × это)
+  const BOMB_SHARD_SPEED_MIN = 5;      // минимальная скорость в конце полёта
+  const BOMB_SHARD_SPEED_MAX = 8;      // максимальная скорость в конце полёта
+  const BOMB_SHARD_SPEED_BOOST_MIN = 4; // минимальный стартовый разгон
+  const BOMB_SHARD_SPEED_BOOST_MAX = 8; // максимальный стартовый разгон
+  const BOMB_SHARD_SPEED_RAMP_MS = 850; // за сколько ракета сбрасывает разгон
+  const BOMB_SHARD_CULL_MARGIN = 100;   // запас за краем экрана, прежде чем осколок пропадёт
+  const BOMB_SHARD_SPREAD_ANGLE = 1.45; // веер от вертикали к почти горизонтальным направлениям
+  const BOMB_SHARD_ANGLE_JITTER = 0.09; // случайный сдвиг направления ракеты (рад)
+  const BOMB_SHARD_SCATTER_RADIUS_RATIO = 1.25; // радиус разлёта от большей стороны экрана
+  const BOMB_SHARD_DESTRUCTION_RADIUS = 7; // радиус разрушения блоков вдоль полёта
+  const BOMB_SHARD_LIFE_MS = 30000;    // страховка: осколок живёт, пока не улетит за экран
+  const BOMB_SHARD_FADE_MS = 120;      // осколок проявляется после взрыва
+  const BOMB_SHARD_SIZE = 9;           // осколки заметные
+  const BOMB_FLASH_MS = 260;           // длительность белой вспышки взрыва
+  const BOMB_STUN_MS = 1200;           // сколько шарик лежит оглушённым
+  // Насколько сильнее бомба на максимальной прокачке: на 40%.
+  const BOMB_LEVEL_MAX_STRENGTH = 1.4;
+  const bombLevelStrength = (level) =>
+    1 + (BOMB_LEVEL_MAX_STRENGTH - 1) * boxLevelProgress(level);
+  const COLOR_BOMB = '#00f5d4';
+  const COLOR_BOMB_RING = '#ffffff';
+
+  // --- Последний удар (ящик): перед экраном завершения идёт дождь бомб.
+  const LAST_STRIKE_START_DELAY_MS = 150;        // пауза перед первым стеком
+  const LAST_STRIKE_SECTOR_CELLS = 28;            // сколько клеток карты приходится на один сектор (широкий шрам)
+  const LAST_STRIKE_COVERAGE = 0.58;              // доля ширины карты, которую съедают все секторы
+  const LAST_STRIKE_PAN_MS = 4000;                // за сколько камера проезжает карту во время дождя
+  const LAST_STRIKE_CELLS_PER_STACK = 5;          // сколько клеток приходится на один стек сектора
+  const LAST_STRIKE_STACK_HALF_WIDTH_MIN = 1.5;   // минимальная половина ширины стека (клетки)
+  const LAST_STRIKE_STACK_HALF_WIDTH_MAX = 4.0;   // максимальная половина ширины стека (клетки)
+  const LAST_STRIKE_BOMBS_PER_STACK = 12;         // сколько бомб в каждом стеке
+  const LAST_STRIKE_STACK_STEP_MIN_MS = 140;      // пауза между бомбами внутри стека
+  const LAST_STRIKE_STACK_STEP_MAX_MS = 210;      // максимальная пауза между бомбами стека
+  const LAST_STRIKE_STACK_SPREAD_MAX_MS = 800;    // разброс старта стеков
+  const LAST_STRIKE_STACK_MERGE = 0.9;            // насколько полосы стеков слипаются (1 — вплотную)
+  const LAST_STRIKE_BOMB_SPEED_MIN = 10;          // минимальная скорость падения (px/кадр)
+  const LAST_STRIKE_BOMB_SPEED_MAX = 18;          // максимальная скорость падения (px/кадр)
+  const LAST_STRIKE_BOMB_RADIUS = 11;             // радиус падающей бомбы
+  const LAST_STRIKE_EDGE_JITTER = 0.9;            // неровность краёв полосы (клетки)
+  const LAST_STRIKE_FUSE_MIN_MS = 320;           // минимальный фитиль бомбы
+  const LAST_STRIKE_FUSE_MAX_MS = 1600;          // максимальный фитиль бомбы
+  const LAST_STRIKE_BLAST_LIFE_MS = 220;         // время жизни вспышки взрыва
+  const COLOR_LAST_BOX = '#3f454e';             // цвет ящика «Последний удар»
+  const COLOR_LAST_BOMB = '#00f5d4';            // цвет падающих бомб
+
+  // --- Подсветка экрана после взятия ящика: колонки, где вся вертикаль
+  const BOX_GLOW_HITS = 12;
+  const BOX_GLOW_RED_COLOR = [255, 70, 70];
+  const BOX_GLOW_RED_MAX_ALPHA = 0.25;
+  const BOX_GLOW_RED_MIN_ALPHA = 0.10;
+
+  // --- Заражение (ящик-зараза): при открытии заражаются INFECTION_MAX
+  const INFECTION_MAX = 13;
+  const INFECTION_STEP_MIN_MS = 1000;
+  const INFECTION_STEP_MAX_MS = 3000;
+  const COLOR_INFECTED = '#ff1744';
+
+  // --- Частицы (эффекты при открытии ящиков и т.п.) ---
+  const PARTICLE_LIFE_MS = 700;
+  const PARTICLE_COLORS = ['#6fb1ff', '#3b6fd4', '#ffffff', '#ffd34e'];
+  const PARTICLE_GRAVITY = 0.25;
+  const PARTICLE_TIME_SCALE = 1 / 16.7;
+
+  // --- Мини-шары (девайс из ящика): при каждом прыжке основной шарик
+  const MINI_BALLS_ACTIVATIONS = 20;
+  const MINI_BALL_COUNT = 2;
+  const MINI_BALL_RADIUS = 8;
+  const MINI_BALL_BLAST_RADIUS_CELLS = 3.0;
+  const MINI_BALL_SPEEDS = [30, 18];
+  const MINI_BALL_SPAWN_STEP_MS = 50;
+
+  // --- Телепорт: вся перестановка блоков выполняется мгновенно, за один
+  // кадр. Все блоки карты собираются в один пул во всю высоту области
+  // блоков, с центром в колонке ящика.
+
+  // --- Хвост шарика в воздухе (векторная цепочка точек) ---
+  const TRAIL_LENGTH = 56;
+  const TRAIL_DURATION = 1200;
+  const TRAIL_FADE_ON_LAND = 4;
+
+  // --- Индикатор силы: декоративный сглаженный радиус (px), плавно догоняет
+  const INDICATOR_SMOOTHING = 0.08;
+
+  // --- Промежуточный экран между уровнями ---
+  const LEVEL_SCREEN_SMOOTHING = 0.05;
+
+  // --- Палитра ---
+  const COLOR_BG = '#101419';
+  const COLOR_BLOCK = '#7d858f';
+  const COLOR_BALL_FILL = '#ff3b3b';
+  const COLOR_BALL_STROKE = '#cc0000';
+  const COLOR_MINI_BALL_FILL = '#ff9f1c';
+  const COLOR_MINI_BALL_STROKE = '#cc6a00';
+  const COLOR_TRAIL = 'rgba(255, 90, 78, 0.55)';
+  const COLOR_TRAIL_FADE = 'rgba(255, 90, 78, 0)';
+  // Ступенчатое затухание хвоста: восемь отрезков сплошного цвета.
+  // Плавный градиент создавался заново на каждом кадре, и для каждого
+  // нового градиента Chrome строил новый шейдер — хвост стоил в разы
+  // дороже остальных штрихов. Прозрачность отрезков повторяет градиент:
+  // первый отрезок прозрачный, последний — основной цвет хвоста.
+  const TRAIL_SEGMENTS = 8;
+  const TRAIL_SEGMENT_COLORS = [
+    COLOR_TRAIL_FADE,
+    'rgba(255, 90, 78, 0.07)',
+    'rgba(255, 90, 78, 0.14)',
+    'rgba(255, 90, 78, 0.21)',
+    'rgba(255, 90, 78, 0.28)',
+    'rgba(255, 90, 78, 0.35)',
+    'rgba(255, 90, 78, 0.42)',
+    COLOR_TRAIL,
+  ];
+  const COLOR_JUMP_DOT_ON = '#ffd34e';
+  const COLOR_JUMP_DOT_OFF = '#3a3f47';
+  const COLOR_INDICATOR = '#ffd34e';
+  const COLOR_BONUS_BG = 'rgba(16, 20, 25, 0.85)';
+  const COLOR_OVERLAY = 'rgba(10, 13, 17, 0.72)';
+  const COLOR_RING_BG = 'rgba(255, 255, 255, 0.15)';
+  const COLOR_TEXT = '#ffffff';
+  const COLOR_HINT = 'rgba(255, 255, 255, 0.75)';
+  const COLOR_HUD_MAIN = 'rgba(255, 255, 255, 0.9)';
+  const COLOR_HUD_TOTAL = 'rgba(255, 255, 255, 0.5)';
+  // --- Панель настройки уровней ящиков на экране завершения уровня ---
+  const COLOR_PANEL_BG = 'rgba(13, 17, 24, 0.96)';
+  const COLOR_PANEL_BORDER = 'rgba(255, 255, 255, 0.18)';
+  const COLOR_BUTTON_BG = 'rgba(255, 255, 255, 0.08)';
+  const COLOR_BUTTON_BORDER = 'rgba(255, 255, 255, 0.3)';
+  const COLOR_BUTTON_TEXT = '#ffffff';
+
+  // --- Прочные блоки: прочность от 2 до 10 (у обычного блока прочность 1) ---
+  const DURABLE_HP_MIN = 2;
+  const DURABLE_HP_MAX = 10;
+  // Палитра прочности: индекс 0 — обычный блок, дальше по прочности 2..10.
+  const COLOR_DURABLE = [
+    '#7d858f',
+    '#9ccc65',
+    '#aed581',
+    '#d4e157',
+    '#ffd54f',
+    '#ffb74d',
+    '#ff8a65',
+    '#ef5350',
+    '#e53935',
+    '#8e24aa',
+  ];
+  // Цвет цифры прочности и её обводки.
+  const COLOR_DURABLE_TEXT = '#ffffff';
+  const COLOR_DURABLE_TEXT_STROKE = '#101419';
+  const DURABLE_TEXT_SIZE = 9;
+  // Цвета искр при повреждении прочного блока.
+  const DURABLE_SPARK_COUNT = 5;
+  const DURABLE_SPARK_LIFE_MS = 320;
+  const DURABLE_SPARK_SPEED_MIN = 40;
+  const DURABLE_SPARK_SPEED_MAX = 110;
+
+  // Цвет блока по его прочности: 1 — обычный серый, 2..10 — свои оттенки.
+  const durableColor = (hp) => {
+    const index = Math.min(COLOR_DURABLE.length - 1, Math.max(0, Math.trunc(Number(hp)) || 1) - 1);
+    return COLOR_DURABLE[index];
+  };
+
+  // --- Урон по прочным блокам ---
+  // Обычный удар снимает одну прочность: блок с прочностью N ломается
+  // с N-го попадания.
+  const DAMAGE_CRATER = 1;
+  const DAMAGE_DRILL = 1;
+  const DAMAGE_INFECTION = 1;
+  // Бомбы и «последний удар» ломают прочные блоки сразу.
+  const DAMAGE_INSTANT = Infinity;
+
+  // --- Паттерны: сетка и раскладка по уровням ---
+  const PATTERN_GRID_COLS = 12;
+  const PATTERN_GRID_ROWS = 6;
+  // Частота паттерна: сколько копий паттерна ставится на уровне, где
+  // он попадает в окно появления. 1 — одна копия, 10 — десять копий
+  // (сколько влезет по ширине карты).
+  const PATTERN_FREQUENCY_MIN = 1;
+  const PATTERN_FREQUENCY_MAX = 10;
+  const PATTERN_FREQUENCY_DEFAULT = 3;
+  // Варианты рисунка паттерна: сколько их может быть у одного паттерна.
+  // Варианты нужны, чтобы копии паттерна не выглядели одинаково.
+  const PATTERN_VARIANTS_MAX = 10;
+  // Зазор между копиями паттернов (в клетках) и потолок на один уровень.
+  const PATTERN_GAP_CELLS = 4;
+  const PATTERN_MAX_PER_LEVEL = 12;
+  // Якорь паттерна: с какого края стены он начинается.
+  //   top    — сверху: паттерн ложится на поверхность стены;
+  //   bottom — снизу: паттерн уходит вглубь стены;
+  //   random — где получится.
+  const PATTERN_ANCHOR_TOP = 'top';
+  const PATTERN_ANCHOR_BOTTOM = 'bottom';
+  const PATTERN_ANCHOR_RANDOM = 'random';
+  // Ключ черновика паттернов в localStorage.
+  const PATTERNS_DRAFT_KEY = 'jumper.patterns.draft';
+  const PATTERNS_FILE_NAME = 'patterns.js';
+
+  // --- Редактор паттернов ---
+  const EDITOR_CELL_SIZE = 34;
+  const EDITOR_GRID_BG = '#1b2129';
+  const EDITOR_GRID_LINE = '#2c3540';
+  const EDITOR_GRID_LINE_STRONG = '#3d4956';
+  const EDITOR_CANVAS_BG = '#0d1116';
+  // Клетка-дыра в редакторе: пустой фон и крестик.
+  const EDITOR_HOLE_BG = '#12161c';
+  const EDITOR_HOLE_MARK = '#59636f';
+  // Сортировка списка паттернов в редакторе:
+  //   order       — как добавлены (порядок файла);
+  //   window-start — по началу окна появления;
+  //   window-end  — по концу окна появления;
+  //   frequency   — по частоте;
+  //   levels      — по первому точечному уровню;
+  //   name        — по названию.
+  const EDITOR_SORT_ORDER = 'order';
+  const EDITOR_SORT_WINDOW_START = 'window-start';
+  const EDITOR_SORT_WINDOW_END = 'window-end';
+  const EDITOR_SORT_FREQUENCY = 'frequency';
+  const EDITOR_SORT_LEVELS = 'levels';
+  const EDITOR_SORT_NAME = 'name';
+  // Полоска активности паттерна в списке редактора — как таймлайн
+  // в After Effects: окно появления, точки и исключения.
+  const EDITOR_STRIPE_WIDTH = 720;
+  const EDITOR_STRIPE_HEIGHT = 28;
+  const EDITOR_STRIPE_PAD = 8;
+  // Высота полосы окна (верх) и дорожки точек/исключений (низ).
+  const EDITOR_STRIPE_BAR_H = 10;
+  const EDITOR_STRIPE_TRACK_H = 8;
+  const EDITOR_STRIPE_GAP = 4;
+  // Ширина захвата края окна при перетаскивании (в пикселях).
+  const EDITOR_STRIPE_EDGE = 7;
+  // Цвета полоски.
+  const EDITOR_STRIPE_BG = '#0d1116';
+  const EDITOR_STRIPE_TRACK = '#1b2129';
+  const EDITOR_STRIPE_TICK = '#3d4956';
+  const EDITOR_STRIPE_TICK_STRONG = '#6b7887';
+  const EDITOR_STRIPE_WINDOW_EDGE = '#ffd34e';
+  const EDITOR_STRIPE_LEVEL = '#6fb1ff';
+  const EDITOR_STRIPE_EXCLUDE = '#ff7b72';
+  const EDITOR_STRIPE_TEXT = 'rgba(255, 255, 255, 0.55)';
+  const EDITOR_STRIPE_BAR = 'rgba(255, 211, 78, 0.28)';
+  const EDITOR_STRIPE_BAR_ACTIVE = 'rgba(255, 211, 78, 0.5)';
+  // Высота линейки уровней над списком паттернов.
+  const EDITOR_STRIPE_RULER_H = 16;
+
+  Jumper.config = { FIXED_STEP_MS, MAX_STEPS_PER_FRAME, GROUND_FRACTION, GROUND_EMPTY_ROWS, BLOCK_SIZE, BLOCK_GAP, GRAVITY, MAX_FALL_SPEED, JUMP_VELOCITY, MAX_AIR_SPEED, AIR_CONTROL, AIR_DAMPING, MAX_JUMPS, BOUNCE_COUNT, BOUNCE_RESTITUTION, BOUNCE_MIN_SPEED, POWER_MIN, POWER_MAX, POWER_REF_HEIGHT, CRATER_RADIUS_BLOCKS, CRATER_DEPTH_BLOCKS, destructionRadiusPx, CAMERA_LERP, CAMERA_TOP_MARGIN, CAMERA_SOFT_FOLLOW, CAMERA_X_LERP, CAMERA_X_EDGE_MARGIN, CAMERA_X_MAP_MARGIN_RATIO, CAMERA_X_MAP_MARGIN_MIN, CAMERA_X_MAP_MARGIN_MAX, LEVEL_MIN, LEVEL_MAX, MAP_COLS_MIN, MAP_COLS_MAX, mapColsForLevel, ISLAND_WIDTH_MIN_CELLS, ISLAND_WIDTH_MAX_CELLS, ISLAND_EDGE_MARGIN_CELLS, ISLAND_MIN_GAP_CELLS, ISLAND_BLOCK_GAP_CELLS, ISLAND_CELLS_PER_ISLAND, ISLAND_MAX_COUNT, COLOR_ISLAND, COLOR_ISLAND_EDGE, BONUS_RADIUS, BONUS_ZONE_TOP_MARGIN, BONUS_ZONE_HEIGHT_FRACTION, BONUS_MIN_DIST_TO_BLOCKS, BONUS_MAX_ACTIVE, BONUS_SLOT_COUNT, BONUS_MIN_DIST_PX, BONUS_SPAWN_MIN_MS, BONUS_SPAWN_MAX_MS, BONUS_MULTIPLIERS, BONUS_TYPES, BONUS_SPAWN_POOL, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_CELLS, BOX_MIN_DIST_FRACTION, BOX_MIN_DIST_MIN_CELLS, BOX_EDGE_MARGIN_CELLS, BOX_CELLS_PER_BOX, BOX_COUNT_MIN, BOX_COUNT_MAX, BOX_ZONE_SEARCH_CELLS, BOX_COLOR_FILL, BOX_COLOR_BORDER, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_CHANGE_MS, BOX_COLOR_WARN_MS, BOX_COLOR_CHANGE_POOL, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_BLINK_SLOW_MS, BOX_BLINK_FAST_MS, BOX_BLINK_CURVE, BOX_LEVEL_MIN, BOX_LEVEL_MAX, BOX_LEVEL_POWER_STEP, boxLevelPower, boxLevelSizeScale, boxLevelProgress, PURPLE_DURATION_MS, PURPLE_RADIUS_CELLS, PURPLE_RADIUS_PX, COLOR_PURPLE, COLOR_PURPLE_RING_BG, PURPLE_BOUNCE_HEIGHT_JUMPS, PURPLE_BOUNCE_HEIGHT_FACTOR_MIN, purpleBounceHeightJumps, purpleBounceVelocity, ARCADE_MAX_BALLS, ARCADE_TOTAL_BALLS, ARCADE_BALL_RADIUS_MIN, ARCADE_BALL_RADIUS_MAX, ARCADE_BALL_SPEED_MIN, ARCADE_BALL_SPEED_MAX, ARCADE_BLAST_CELLS_MIN, ARCADE_BLAST_CELLS_MAX, ARCADE_ANGLE_MIN_DEG, ARCADE_ANGLE_MAX_DEG, COLOR_BROWN, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, WHITE_MODE_CHARGES, WHITE_RADIUS_MULTIPLIER, WHITE_PENETRATION_RATIO, WHITE_PENETRATION_EASING, WHITE_PENETRATION_STOP_DISTANCE, WHITE_DOT_RADIUS, COLOR_WHITE, WHITE_DRILL_LEAD, WHITE_DRILL_HALF_WIDTH, WHITE_DRILL_MAX_STEP, WHITE_DRILL_SPARKS, WHITE_DRILL_SPARK_SPEED, WHITE_DRILL_SPARK_LIFE, WHITE_DRILL_GLOW_RADIUS, BLACK_PLATFORM_BLOCKS_MIN, BLACK_PLATFORM_BLOCKS_MAX, BLACK_BOUNCE_VELOCITY, COLOR_BLACK, COLOR_HEART, COLOR_PLATFORM, COLOR_PLATFORM_COLUMN, BOMB_FUSE_MS, BOMB_BLINK_MAX_MS, BOMB_BLINK_MIN_MS, BOMB_RING_COUNT, BOMB_RING_INTERVAL_MS, BOMB_RING_JITTER_MS, BOMB_RING_LIFE_MS, BOMB_RING_RADIUS_RATIO, BOMB_RING_SIZE_MIN, BOMB_RING_SIZE_MAX, BOMB_FRAGMENT_SPREAD_X_CELLS, BOMB_FRAGMENT_SPREAD_Y_CELLS, BOMB_BLAST_RADIUS_RATIO, BOMB_SHARD_COUNT, BOMB_SHARD_SPEED_MIN, BOMB_SHARD_SPEED_MAX, BOMB_SHARD_SPEED_BOOST_MIN, BOMB_SHARD_SPEED_BOOST_MAX, BOMB_SHARD_SPEED_RAMP_MS, BOMB_SHARD_CULL_MARGIN, BOMB_SHARD_SPREAD_ANGLE, BOMB_SHARD_ANGLE_JITTER, BOMB_SHARD_SCATTER_RADIUS_RATIO, BOMB_SHARD_DESTRUCTION_RADIUS, BOMB_SHARD_LIFE_MS, BOMB_SHARD_FADE_MS, BOMB_SHARD_SIZE, BOMB_FLASH_MS, BOMB_STUN_MS, BOMB_LEVEL_MAX_STRENGTH, bombLevelStrength, COLOR_BOMB, COLOR_BOMB_RING, LAST_STRIKE_START_DELAY_MS, LAST_STRIKE_SECTOR_CELLS, LAST_STRIKE_COVERAGE, LAST_STRIKE_PAN_MS, LAST_STRIKE_CELLS_PER_STACK, LAST_STRIKE_BOMBS_PER_STACK, LAST_STRIKE_STACK_STEP_MIN_MS, LAST_STRIKE_STACK_STEP_MAX_MS, LAST_STRIKE_STACK_SPREAD_MAX_MS, LAST_STRIKE_STACK_MERGE, LAST_STRIKE_BOMB_SPEED_MIN, LAST_STRIKE_BOMB_SPEED_MAX, LAST_STRIKE_BOMB_RADIUS, LAST_STRIKE_STACK_HALF_WIDTH_MIN, LAST_STRIKE_STACK_HALF_WIDTH_MAX, LAST_STRIKE_EDGE_JITTER, LAST_STRIKE_FUSE_MIN_MS, LAST_STRIKE_FUSE_MAX_MS, LAST_STRIKE_BLAST_LIFE_MS, COLOR_LAST_BOX, COLOR_LAST_BOMB, BOX_GLOW_HITS, BOX_GLOW_RED_COLOR, BOX_GLOW_RED_MAX_ALPHA, BOX_GLOW_RED_MIN_ALPHA, INFECTION_MAX, INFECTION_STEP_MIN_MS, INFECTION_STEP_MAX_MS, COLOR_INFECTED, PARTICLE_LIFE_MS, PARTICLE_COLORS, PARTICLE_GRAVITY, PARTICLE_TIME_SCALE, MINI_BALLS_ACTIVATIONS, MINI_BALL_COUNT, MINI_BALL_RADIUS, MINI_BALL_BLAST_RADIUS_CELLS, MINI_BALL_SPEEDS, MINI_BALL_SPAWN_STEP_MS, TRAIL_LENGTH, TRAIL_DURATION, TRAIL_FADE_ON_LAND, TRAIL_SEGMENTS, TRAIL_SEGMENT_COLORS, INDICATOR_SMOOTHING, LEVEL_SCREEN_SMOOTHING, COLOR_BG, COLOR_BLOCK, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, COLOR_TRAIL, COLOR_TRAIL_FADE, COLOR_JUMP_DOT_ON, COLOR_JUMP_DOT_OFF, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, DURABLE_HP_MIN, DURABLE_HP_MAX, COLOR_DURABLE, COLOR_DURABLE_TEXT, COLOR_DURABLE_TEXT_STROKE, DURABLE_TEXT_SIZE, DURABLE_SPARK_COUNT, DURABLE_SPARK_LIFE_MS, DURABLE_SPARK_SPEED_MIN, DURABLE_SPARK_SPEED_MAX, durableColor, DAMAGE_CRATER, DAMAGE_DRILL, DAMAGE_INFECTION, DAMAGE_INSTANT, PATTERN_GRID_COLS, PATTERN_GRID_ROWS, PATTERN_FREQUENCY_MIN, PATTERN_FREQUENCY_MAX, PATTERN_FREQUENCY_DEFAULT, PATTERN_VARIANTS_MAX, PATTERN_GAP_CELLS, PATTERN_MAX_PER_LEVEL, PATTERN_ANCHOR_TOP, PATTERN_ANCHOR_BOTTOM, PATTERN_ANCHOR_RANDOM, PATTERNS_DRAFT_KEY, PATTERNS_FILE_NAME, EDITOR_CELL_SIZE, EDITOR_GRID_BG, EDITOR_GRID_LINE, EDITOR_GRID_LINE_STRONG, EDITOR_CANVAS_BG, EDITOR_HOLE_BG, EDITOR_HOLE_MARK, EDITOR_STRIPE_WIDTH, EDITOR_STRIPE_HEIGHT, EDITOR_STRIPE_PAD, EDITOR_STRIPE_BAR_H, EDITOR_STRIPE_TRACK_H, EDITOR_STRIPE_GAP, EDITOR_STRIPE_EDGE, EDITOR_STRIPE_BG, EDITOR_STRIPE_TRACK, EDITOR_STRIPE_TICK, EDITOR_STRIPE_TICK_STRONG, EDITOR_STRIPE_WINDOW_EDGE, EDITOR_STRIPE_LEVEL, EDITOR_STRIPE_EXCLUDE, EDITOR_STRIPE_TEXT, EDITOR_STRIPE_BAR, EDITOR_STRIPE_BAR_ACTIVE, EDITOR_STRIPE_RULER_H, EDITOR_SORT_ORDER, EDITOR_SORT_WINDOW_START, EDITOR_SORT_WINDOW_END, EDITOR_SORT_FREQUENCY, EDITOR_SORT_LEVELS, EDITOR_SORT_NAME };
+})();
