@@ -1,7 +1,7 @@
 window.Jumper = window.Jumper || {};
 
 (() => {
-  const { MAX_JUMPS, DURABLE_HP_MAX, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_COLOR_FILL, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_WARN_MS, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_BLINK_SLOW_MS, BOX_BLINK_FAST_MS, BOX_BLINK_CURVE, BOX_LEVEL_MAX, COLOR_PURPLE, COLOR_PURPLE_RING_BG, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, COLOR_INFECTED, COLOR_BG, COLOR_BLOCK, COLOR_MAP_EDGE, COLOR_MAP_EDGE_LINE, COLOR_STRIPE, STRIPE_BASE_HEIGHT_CELLS, STRIPE_HEIGHT_STEP_CELLS, STRIPE_MIN_HEIGHT_CELLS, STRIPE_BASE_GAP_CELLS, STRIPE_GAP_STEP_CELLS, STRIPE_PARALLAX, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, TRAIL_SEGMENTS, TRAIL_SEGMENT_COLORS, COLOR_JUMP_DOT_ON, COLOR_JUMP_DOT_OFF, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_HEART, COLOR_ISLAND, COLOR_ISLAND_EDGE, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, durableColor } = Jumper.config;
+  const { MAX_JUMPS, DURABLE_HP_MAX, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_COLOR_FILL, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_WARN_MS, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_BLINK_SLOW_MS, BOX_BLINK_FAST_MS, BOX_BLINK_CURVE, BOX_LEVEL_MAX, COLOR_PURPLE, COLOR_PURPLE_RING_BG, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, COLOR_INFECTED, COLOR_BG, COLOR_BLOCK, COLOR_MAP_EDGE, COLOR_MAP_EDGE_LINE, COLOR_STRIPE, STRIPE_BASE_HEIGHT_CELLS, STRIPE_HEIGHT_STEP_CELLS, STRIPE_MIN_HEIGHT_CELLS, STRIPE_BASE_GAP_CELLS, STRIPE_GAP_STEP_CELLS, STRIPE_PARALLAX, STRIPE_PARALLAX_RAMP, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, TRAIL_SEGMENTS, TRAIL_SEGMENT_COLORS, COLOR_JUMP_DOT_ON, COLOR_JUMP_DOT_OFF, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_HEART, COLOR_ISLAND, COLOR_ISLAND_EDGE, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, durableColor } = Jumper.config;
   const { world, level, fx, ui, ball, bonuses } = Jumper.state;
   const { ctx } = Jumper;
 
@@ -25,6 +25,8 @@ window.Jumper = window.Jumper || {};
     const cell = Jumper.utils.cellSize();
     // Камера дальнего плана: доля настоящего сдвига.
     const stripeCam = cam * STRIPE_PARALLAX;
+    // На столько полосы отстают от мира.
+    const lag = cam - stripeCam;
     // Нижняя граница видимой части полос в мире полосы.
     const viewTop = -stripeCam;
 
@@ -37,7 +39,13 @@ window.Jumper = window.Jumper || {};
         STRIPE_BASE_HEIGHT_CELLS - STRIPE_HEIGHT_STEP_CELLS * index
       ) * cell;
       const top = bottom - height;
-      ctx.fillRect(camX, top + stripeCam, world.canvasW, height);
+      // Отставание полос нарастает с высотой: нижняя полоса идёт вместе
+      // со стеной, а верхние отстают от мира полностью. Поэтому у земли
+      // всегда есть широкая полоса, а выше полосы расходятся — по этому
+      // расхождению и видно движение камеры.
+      const weight = Math.min(1, index / STRIPE_PARALLAX_RAMP);
+      const y = top + cam - lag * weight;
+      ctx.fillRect(camX, y, world.canvasW, height);
       const gap = (STRIPE_BASE_GAP_CELLS + STRIPE_GAP_STEP_CELLS * index) * cell;
       bottom = top - gap;
       index += 1;
@@ -766,8 +774,6 @@ window.Jumper = window.Jumper || {};
     // стоимости самой игры и стоимости браузера (см. ?blank).
     if (world.blankMode) return;
 
-    drawHud();
-
     // Мир сдвинут по горизонтали: карта шире экрана.
     // Масштаб кадра: мир всегда в эталонных пикселях, экран показывает его
     // целиком — крупнее (десктоп) или мельче (телефон).
@@ -801,6 +807,10 @@ window.Jumper = window.Jumper || {};
     Jumper.boxes.white.drawDrill(cam);
 
     ctx.restore();
+
+    // HUD рисуется поверх мира: иначе заливка края карты затирала бы
+    // счётчик в левом верхнем углу.
+    drawHud();
 
     // Вспышка и экран завершения рисуются поверх кадра, без сдвига мира.
     Jumper.boxes.bomb.drawFlash();
