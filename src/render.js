@@ -1,7 +1,7 @@
 window.Jumper = window.Jumper || {};
 
 (() => {
-  const { MAX_JUMPS, DURABLE_HP_MAX, COLOR_DURABLE_TEXT, COLOR_DURABLE_TEXT_STROKE, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_COLOR_FILL, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_WARN_MS, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_BLINK_SLOW_MS, BOX_BLINK_FAST_MS, BOX_BLINK_CURVE, BOX_LEVEL_MAX, COLOR_PURPLE, COLOR_PURPLE_RING_BG, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, COLOR_INFECTED, COLOR_BG, COLOR_BLOCK, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, TRAIL_SEGMENTS, TRAIL_SEGMENT_COLORS, COLOR_JUMP_DOT_ON, COLOR_JUMP_DOT_OFF, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_HEART, COLOR_ISLAND, COLOR_ISLAND_EDGE, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, durableColor } = Jumper.config;
+  const { MAX_JUMPS, DURABLE_HP_MAX, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_COLOR_FILL, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_WARN_MS, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_BLINK_SLOW_MS, BOX_BLINK_FAST_MS, BOX_BLINK_CURVE, BOX_LEVEL_MAX, COLOR_PURPLE, COLOR_PURPLE_RING_BG, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, COLOR_INFECTED, COLOR_BG, COLOR_BLOCK, COLOR_MAP_EDGE, COLOR_MAP_EDGE_LINE, COLOR_STRIPE, STRIPE_BASE_HEIGHT_CELLS, STRIPE_HEIGHT_STEP_CELLS, STRIPE_MIN_HEIGHT_CELLS, STRIPE_BASE_GAP_CELLS, STRIPE_GAP_STEP_CELLS, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, TRAIL_SEGMENTS, TRAIL_SEGMENT_COLORS, COLOR_JUMP_DOT_ON, COLOR_JUMP_DOT_OFF, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_HEART, COLOR_ISLAND, COLOR_ISLAND_EDGE, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, durableColor } = Jumper.config;
   const { world, level, fx, ui, ball, bonuses } = Jumper.state;
   const { ctx } = Jumper;
 
@@ -13,6 +13,48 @@ window.Jumper = window.Jumper || {};
   function drawBackground() {
     ctx.fillStyle = COLOR_BG;
     ctx.fillRect(0, 0, world.screenW, world.screenH);
+  }
+
+  // Фоновые полосы высоты: идут от верхушки стены вверх. Внизу одна
+  // широкая, выше — уже и промежутки между ними больше. Полосы стоят в
+  // мире, поэтому при подъёме камеры они уходят вниз: по ним видно, как
+  // меняется высота, когда на экране нет ничего, кроме шарика.
+  function drawHeightStripes(cam) {
+    const cell = Jumper.utils.cellSize();
+    const viewTop = -cam;
+
+    ctx.fillStyle = COLOR_STRIPE;
+    let bottom = world.groundTopY;
+    let index = 0;
+    while (bottom > viewTop) {
+      const height = Math.max(
+        STRIPE_MIN_HEIGHT_CELLS,
+        STRIPE_BASE_HEIGHT_CELLS - STRIPE_HEIGHT_STEP_CELLS * index
+      ) * cell;
+      const top = bottom - height;
+      ctx.fillRect(world.cameraX, top + cam, world.canvasW, height);
+      const gap = (STRIPE_BASE_GAP_CELLS + STRIPE_GAP_STEP_CELLS * index) * cell;
+      bottom = top - gap;
+      index += 1;
+    }
+  }
+
+  // Края карты: за ними шарик не летает. Видимая часть за краем красится
+  // чуть иначе, чтобы граница карты была видна.
+  function drawMapEdges(cam) {
+    const viewLeft = world.cameraX;
+    const viewRight = world.cameraX + world.canvasW;
+
+    ctx.fillStyle = COLOR_MAP_EDGE;
+    if (viewLeft < 0) ctx.fillRect(viewLeft, -cam, -viewLeft, world.canvasH);
+    if (viewRight > world.mapW) {
+      ctx.fillRect(world.mapW, -cam, viewRight - world.mapW, world.canvasH);
+    }
+
+    // Тонкая линия по самому краю карты.
+    ctx.fillStyle = COLOR_MAP_EDGE_LINE;
+    if (viewLeft < 0) ctx.fillRect(-2, -cam, 2, world.canvasH);
+    if (viewRight > world.mapW) ctx.fillRect(world.mapW, -cam, 2, world.canvasH);
   }
 
   // Рисует значок взрыва вектором: эмодзи в системе может не быть,
@@ -113,29 +155,6 @@ window.Jumper = window.Jumper || {};
   const durableGroups = [];
   for (let i = 0; i < DURABLE_HP_MAX - 1; i++) durableGroups.push([]);
 
-  // Кэш цифр прочности: цифра рисуется один раз, потом копируется.
-  const durableDigitSprites = new Map();
-  function durableDigitSprite(hp) {
-    let sprite = durableDigitSprites.get(hp);
-    if (sprite) return sprite;
-    const size = Math.max(8, Math.round(Jumper.utils.blockSize()));
-    sprite = document.createElement('canvas');
-    sprite.width = size;
-    sprite.height = size;
-    const g = sprite.getContext('2d');
-    // Цифра подстраивается под размер блока: иначе она не помещается.
-    g.font = 'bold ' + Math.max(7, Math.round(size * 0.8)) + 'px Arial, sans-serif';
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.lineWidth = Math.max(1, Math.round(size / 6));
-    g.strokeStyle = COLOR_DURABLE_TEXT_STROKE;
-    g.strokeText(String(hp), size / 2, size / 2 + 0.5);
-    g.fillStyle = COLOR_DURABLE_TEXT;
-    g.fillText(String(hp), size / 2, size / 2 + 0.5);
-    durableDigitSprites.set(hp, sprite);
-    return sprite;
-  }
-
   // Рисует обычные и заражённые блоки одним заполнением на цвет.
   function drawBlocks(cam) {
     const infected = fx.infection ? fx.infection.infected : [];
@@ -157,8 +176,7 @@ window.Jumper = window.Jumper || {};
       if (infectedSet && infectedSet.has(b)) continue;
       const hp = b.hp === undefined ? 1 : b.hp;
       if (hp > 1) {
-        // Группа по текущей прочности: цвет блока всегда совпадает
-        // с цифрой внутри него.
+        // Группа по текущей прочности: цвет блока показывает прочность.
         durableGroups[Math.min(durableGroups.length - 1, hp - 2)].push(b);
         continue;
       }
@@ -177,13 +195,6 @@ window.Jumper = window.Jumper || {};
       for (const b of list) ctx.rect(b.x, b.y + cam, b.width, b.height);
       ctx.fillStyle = durableColor(hp);
       ctx.fill();
-
-      // Только цифра оставшейся прочности: полосы урона больше нет.
-      for (const b of list) {
-        const cur = b.hp === undefined ? 1 : b.hp;
-        if (cur <= 0) continue;
-        ctx.drawImage(durableDigitSprite(cur), b.x, b.y + cam);
-      }
     }
 
     if (!infectedSet) return;
@@ -755,6 +766,8 @@ window.Jumper = window.Jumper || {};
     ctx.scale(world.viewScale, world.viewScale);
     ctx.translate(-camX, 0);
 
+    drawHeightStripes(cam);
+    drawMapEdges(cam);
     drawIslands(cam);
     drawBlocks(cam);
     drawBoxes(cam);

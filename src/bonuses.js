@@ -1,7 +1,7 @@
 window.Jumper = window.Jumper || {};
 
 (() => {
-  const { POWER_REF_HEIGHT, BONUS_ZONE_TOP_CELLS, BONUS_ZONE_BOTTOM_CELLS, BONUS_MIN_DIST_TO_BLOCKS, BONUS_MAX_ACTIVE, BONUS_SLOT_COUNT, BONUS_MIN_DIST_PX, BONUS_SPAWN_MIN_MS, BONUS_SPAWN_MAX_MS, BONUS_MULTIPLIERS, BONUS_SPAWN_POOL } = Jumper.config;
+  const { POWER_REF_HEIGHT, BONUS_ZONE_TOP_CELLS, BONUS_ZONE_BOTTOM_CELLS, BONUS_MIN_DIST_TO_BLOCKS, BONUS_MAX_ACTIVE, BONUS_SLOT_COUNT, BONUS_MIN_DIST_PX, BONUS_SPAWN_MIN_MS, BONUS_SPAWN_MAX_MS, BONUS_MULTIPLIERS, BONUS_MULTIPLIER_HEIGHT_SPREAD, BONUS_MULTIPLIER_HEIGHT_BASE, BONUS_MULTIPLIER_HEIGHT_RANGE, BONUS_SPAWN_POOL } = Jumper.config;
   const { world, level, ball, bonuses } = Jumper.state;
 
   // Общие объекты: переиспользуются, чтобы не мусорить в куче каждый кадр.
@@ -62,6 +62,36 @@ window.Jumper = window.Jumper || {};
         bonuses.active.splice(i, 1);
       }
     }
+  }
+
+  // Множитель выбирается по высоте появления: у каждого множителя своя
+  // «своя» высота в зоне, поэтому сильный множитель чаще появляется выше,
+  // а слабый — ниже. Индекс 0 — самый слабый множитель.
+  function pickMultiplierIndex(y, minY, maxY) {
+    const count = BONUS_MULTIPLIERS.length;
+    if (count <= 1) return 0;
+    const span = maxY - minY;
+    // 0 — низ зоны, 1 — верх.
+    const t = span > 0 ? Math.min(1, Math.max(0, (maxY - y) / span)) : 0;
+
+    // Центры предпочтений: слабый множитель тянется к низу зоны, сильный —
+    // к верху. В мире `y` растёт вниз, поэтому верх зоны — это `t` ближе к 1.
+    const inner = 1 - BONUS_MULTIPLIER_HEIGHT_RANGE;
+    const weights = [];
+    let total = 0;
+    for (let i = 0; i < count; i++) {
+      const center = inner / 2 + i / (count - 1) * BONUS_MULTIPLIER_HEIGHT_RANGE;
+      const d = (t - center) / BONUS_MULTIPLIER_HEIGHT_SPREAD;
+      const weight = BONUS_MULTIPLIER_HEIGHT_BASE + Math.exp(-d * d);
+      weights.push(weight);
+      total += weight;
+    }
+    let roll = Math.random() * total;
+    for (let i = 0; i < count; i++) {
+      roll -= weights[i];
+      if (roll <= 0) return i;
+    }
+    return count - 1;
   }
 
   // Спавнит бонус в доступной верхней зоне.
@@ -145,7 +175,7 @@ window.Jumper = window.Jumper || {};
       if (tooClose) continue;
 
       const typeId = BONUS_SPAWN_POOL[Math.floor(Math.random() * BONUS_SPAWN_POOL.length)];
-      const multIndex = Math.floor(Math.random() * BONUS_MULTIPLIERS.length);
+      const multIndex = pickMultiplierIndex(y, minY, maxY);
       const mult = BONUS_MULTIPLIERS[multIndex];
       bonuses.active.push({ x, y, type: typeId, mult, multIndex });
       return;

@@ -265,17 +265,17 @@ window.Jumper = window.Jumper || {};
         ball.y = topBlock.y - ball.radius;
         prepareImpact();
 
-        if (hitPower >= 1 || topBlock.type === 'bomb') {
-          if (topKind === 'box') {
-            Jumper.boxes.openBox(topBlock);
-          } else {
-            if (ui.boxGlowHits > 0) ui.boxGlowHits -= 1;
-            const cx = topBlock.x + topBlock.width / 2;
-            const cy = topBlock.y;
-            const { effW, effH } = Jumper.bonuses.effectivePower(hitPower);
-            Jumper.combat.destroyCrater(cx, cy, hitPower, effW, effH);
-            Jumper.boxes.arcade.spawnArcadeBall(cx, cy);
-          }
+        if (topKind === 'box') {
+          // Ящик открывается при любой силе удара: даже минимальный удар
+          // его разбивает.
+          Jumper.boxes.openBox(topBlock);
+        } else if (hitPower >= 1) {
+          if (ui.boxGlowHits > 0) ui.boxGlowHits -= 1;
+          const cx = topBlock.x + topBlock.width / 2;
+          const cy = topBlock.y;
+          const { effW, effH } = Jumper.bonuses.effectivePower(hitPower);
+          Jumper.combat.destroyCrater(cx, cy, hitPower, effW, effH);
+          Jumper.boxes.arcade.spawnArcadeBall(cx, cy);
         }
         bonuses.on = null;
 
