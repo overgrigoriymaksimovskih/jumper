@@ -39,8 +39,12 @@ window.Jumper = window.Jumper || {};
       if (bottom <= 0) break;
       // Полоса целиком ниже кадра: пропускаем её.
       if (top >= world.canvasH) continue;
+      // Прозрачность полосы своя у каждой: снизу наполовину прозрачная,
+      // к верхней полосе совсем непрозрачная.
+      ctx.globalAlpha = band.alpha;
       ctx.fillRect(camX, top, world.canvasW, band.height);
     }
+    ctx.globalAlpha = 1;
   }
 
   // Края карты: за ними шарик не летает. Видимая часть за краем красится
