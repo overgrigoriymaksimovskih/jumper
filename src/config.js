@@ -458,9 +458,12 @@ Jumper.ctx = Jumper.canvas ? Jumper.canvas.getContext('2d', { alpha: false }) : 
   const STRIPE_PARALLAX = 0.72;
   // Толщина полос шкалы: снизу самая толстая, сверху самая тонкая.
   // Задана в клетках мира, поэтому на любом устройстве выглядит одинаково.
-  const STRIPE_BOTTOM_HEIGHT_CELLS = 10;
-  const STRIPE_TOP_HEIGHT_CELLS = 0.5;
-  const STRIPE_COUNT = 14;
+  const STRIPE_BOTTOM_HEIGHT_CELLS = 8;
+  const STRIPE_TOP_HEIGHT_CELLS = 0.4;
+  // Полос столько, чтобы промежуток между ними получился вдвое больше
+  // прежнего, а шкала при этом уместилась в ту же высоту — до вершины
+  // пятого прыжка.
+  const STRIPE_COUNT = 11;
   // Высота пятого прыжка — вся цепочка прыжков (POWER_REF_HEIGHT). На этой
   // высоте камера стоит на CAM_PEAK: жёсткое ведение начинается раньше
   // мягкого, поэтому берём большее из двух.
