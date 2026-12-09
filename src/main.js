@@ -72,7 +72,7 @@ window.Jumper = window.Jumper || {};
         cell: world.cell,
         portrait: world.portrait,
         follow: world.portrait
-          ? Math.round(Jumper.config.cameraFollowFactorFor(world.cell) * 1000) / 1000
+          ? Jumper.config.CAMERA_PORTRAIT_FOLLOW
           : Jumper.config.CAMERA_SOFT_FOLLOW,
       },
       blank: world.blankMode,
