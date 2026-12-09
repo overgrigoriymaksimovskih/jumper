@@ -68,6 +68,13 @@ window.Jumper = window.Jumper || {};
         height: world.canvasH,
         dpr: Math.round((window.devicePixelRatio || 1) * 100) / 100,
       },
+      scale: {
+        cell: world.cell,
+        portrait: world.portrait,
+        follow: world.portrait
+          ? Math.round(Jumper.config.cameraFollowFactorFor(world.cell) * 1000) / 1000
+          : Jumper.config.CAMERA_SOFT_FOLLOW,
+      },
       blank: world.blankMode,
       objects: {
         particles: fx.particles.length,
@@ -121,6 +128,9 @@ window.Jumper = window.Jumper || {};
       perfRow('canvas', snap.canvas.width + '×' + snap.canvas.height
         + '  (DPR ' + snap.canvas.dpr + ')'
         + (snap.blank ? '  · пустой фон' : '')),
+      perfRow('масштаб', 'клетка ' + snap.scale.cell + ' px'
+        + '  (' + (snap.scale.portrait ? 'портрет' : 'альбом')
+        + ', камера ' + snap.scale.follow + ')'),
       '',
       'P — панель · C — отчёт в консоль',
     ].join('\n');
