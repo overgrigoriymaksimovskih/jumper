@@ -2,16 +2,23 @@ window.Jumper = window.Jumper || {};
 
 (() => {
   const {
-    BLOCK_SIZE,
-    BLOCK_GAP,
+    blockSizeFor,
+    blockGapFor,
+    bonusRadiusFor,
     CAMERA_X_MAP_MARGIN_RATIO,
     CAMERA_X_MAP_MARGIN_MIN,
     CAMERA_X_MAP_MARGIN_MAX,
   } = Jumper.config;
   const { world, level, fx, ui, ball } = Jumper.state;
 
-  // Размер клетки сетки блоков.
-  const cellSize = () => BLOCK_SIZE + BLOCK_GAP;
+  // Размер клетки сетки блоков: он считается от физики прыжков при
+  // построении мира и дальше не меняется.
+  const cellSize = () => world.cell;
+  // Размер блока и зазора внутри клетки.
+  const blockSize = () => blockSizeFor(world.cell);
+  const blockGap = () => blockGapFor(world.cell);
+  // Радиус бонуса-усилителя в пикселях.
+  const bonusRadius = () => bonusRadiusFor(world.cell);
 
   // Число колонок всей карты: карта шире экрана, в шарике блоков больше.
   const colsCount = () =>
@@ -163,5 +170,5 @@ window.Jumper = window.Jumper || {};
     return ui.trail[(ui.trailHead + ui.trailCount - 1) % ui.trail.length];
   }
 
-  Jumper.utils = { cellSize, colsCount, flightDirection, cameraMapMargin, cameraXBounds, removeBlocks, pushTrailPoint, trimTrail, lastTrailPoint };
+  Jumper.utils = { cellSize, blockSize, blockGap, bonusRadius, colsCount, flightDirection, cameraMapMargin, cameraXBounds, removeBlocks, pushTrailPoint, trimTrail, lastTrailPoint };
 })();

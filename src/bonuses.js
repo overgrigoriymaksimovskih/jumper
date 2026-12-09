@@ -1,7 +1,7 @@
 window.Jumper = window.Jumper || {};
 
 (() => {
-  const { POWER_REF_HEIGHT, BONUS_RADIUS, BONUS_ZONE_TOP_MARGIN, BONUS_ZONE_HEIGHT_FRACTION, BONUS_MIN_DIST_TO_BLOCKS, BONUS_MAX_ACTIVE, BONUS_SLOT_COUNT, BONUS_MIN_DIST_PX, BONUS_SPAWN_MIN_MS, BONUS_SPAWN_MAX_MS, BONUS_MULTIPLIERS, BONUS_SPAWN_POOL } = Jumper.config;
+  const { POWER_REF_HEIGHT, BONUS_ZONE_TOP_MARGIN, BONUS_ZONE_HEIGHT_FRACTION, BONUS_MIN_DIST_TO_BLOCKS, BONUS_MAX_ACTIVE, BONUS_SLOT_COUNT, BONUS_MIN_DIST_PX, BONUS_SPAWN_MIN_MS, BONUS_SPAWN_MAX_MS, BONUS_MULTIPLIERS, BONUS_SPAWN_POOL } = Jumper.config;
   const { world, level, ball, bonuses } = Jumper.state;
 
   // Общие объекты: переиспользуются, чтобы не мусорить в куче каждый кадр.
@@ -41,9 +41,10 @@ window.Jumper = window.Jumper || {};
 
   // Бонус не должен попасть внутрь острова: туда шарик не достанет.
   function isBlockedByIsland(x, y) {
+    const radius = Jumper.utils.bonusRadius();
     for (const isl of level.islands) {
-      if (y + BONUS_RADIUS <= isl.y) continue;
-      if (x + BONUS_RADIUS <= isl.x || x - BONUS_RADIUS >= isl.x + isl.width) continue;
+      if (y + radius <= isl.y) continue;
+      if (x + radius <= isl.x || x - radius >= isl.x + isl.width) continue;
       return true;
     }
     return false;
@@ -52,8 +53,9 @@ window.Jumper = window.Jumper || {};
   // Убирает усилители, ушедшие за край экрана: иначе они копятся вне поля
   // зрения, а новые всё равно не появляются.
   function pruneOffscreen() {
-    const left = world.cameraX - BONUS_RADIUS;
-    const right = world.cameraX + world.canvasW + BONUS_RADIUS;
+    const radius = Jumper.utils.bonusRadius();
+    const left = world.cameraX - radius;
+    const right = world.cameraX + world.canvasW + radius;
     for (let i = bonuses.active.length - 1; i >= 0; i--) {
       const b = bonuses.active[i];
       if (b.x < left || b.x > right || b.x < 0 || b.x > world.mapW) {
@@ -67,6 +69,8 @@ window.Jumper = window.Jumper || {};
     pruneOffscreen();
     if (bonuses.active.length >= BONUS_MAX_ACTIVE || bonuses.on) return;
 
+    const radius = Jumper.utils.bonusRadius();
+
     let topBlockY = Infinity;
     for (const b of level.blocks) {
       if (b.y < topBlockY) topBlockY = b.y;
@@ -77,11 +81,11 @@ window.Jumper = window.Jumper || {};
 
     const maxReachY = (ball.y - ball.radius) - POWER_REF_HEIGHT;
 
-    const minY = Math.max(viewTop + BONUS_ZONE_TOP_MARGIN + BONUS_RADIUS, maxReachY);
+    const minY = Math.max(viewTop + BONUS_ZONE_TOP_MARGIN + radius, maxReachY);
     const maxY = Math.min(
-      zoneBottom - BONUS_RADIUS,
-      topBlockY - BONUS_MIN_DIST_TO_BLOCKS - BONUS_RADIUS,
-      world.groundTopY - BONUS_RADIUS
+      zoneBottom - radius,
+      topBlockY - BONUS_MIN_DIST_TO_BLOCKS - radius,
+      world.groundTopY - radius
     );
     if (maxY < minY) return;
 
@@ -90,13 +94,13 @@ window.Jumper = window.Jumper || {};
     // усилители не появлялись друг в друге и шли равномерно.
     const viewLeft = Math.max(world.cameraX, 0);
     const viewRight = Math.min(world.cameraX + world.canvasW, world.mapW);
-    if (viewRight - viewLeft < BONUS_RADIUS * 2) return;
+    if (viewRight - viewLeft < radius * 2) return;
 
     const slots = [];
     const slotWidth = (viewRight - viewLeft) / BONUS_SLOT_COUNT;
     for (let i = 0; i < BONUS_SLOT_COUNT; i++) {
-      const left = viewLeft + slotWidth * i + BONUS_RADIUS;
-      const right = viewLeft + slotWidth * (i + 1) - BONUS_RADIUS;
+      const left = viewLeft + slotWidth * i + radius;
+      const right = viewLeft + slotWidth * (i + 1) - radius;
       if (right < left) continue;
       slots.push({ left, right });
     }

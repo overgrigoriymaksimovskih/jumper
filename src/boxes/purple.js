@@ -1,7 +1,7 @@
 window.Jumper = window.Jumper || {};
 
 (() => {
-  const { PURPLE_DURATION_MS, PURPLE_RADIUS_PX, DAMAGE_CRATER, boxLevelSizeScale, purpleBounceVelocity } = Jumper.config;
+  const { PURPLE_DURATION_MS, DAMAGE_CRATER, boxLevelSizeScale, purpleBounceVelocity, purpleRadiusFor } = Jumper.config;
   const { fx, ball } = Jumper.state;
 
   Jumper.boxes = Jumper.boxes || {};
@@ -12,7 +12,7 @@ window.Jumper = window.Jumper || {};
     const size = boxLevelSizeScale(level);
     // Время действия всегда одинаковое: прокачка не продлевает режим.
     fx.purpleDurationMs = PURPLE_DURATION_MS;
-    fx.purpleRadiusPx = PURPLE_RADIUS_PX * size;
+    fx.purpleRadiusPx = purpleRadiusFor(Jumper.utils.cellSize()) * size;
     fx.purpleLevel = level;
     fx.purpleActive = true;
     fx.purpleTimeLeft = fx.purpleDurationMs;

@@ -1,7 +1,7 @@
 window.Jumper = window.Jumper || {};
 
 (() => {
-  const { MAX_JUMPS, BLOCK_SIZE, DURABLE_HP_MAX, DURABLE_TEXT_SIZE, COLOR_DURABLE_TEXT, COLOR_DURABLE_TEXT_STROKE, BONUS_RADIUS, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_COLOR_FILL, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_WARN_MS, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_BLINK_SLOW_MS, BOX_BLINK_FAST_MS, BOX_BLINK_CURVE, BOX_LEVEL_MAX, COLOR_PURPLE, COLOR_PURPLE_RING_BG, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, COLOR_INFECTED, COLOR_BG, COLOR_BLOCK, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, TRAIL_SEGMENTS, TRAIL_SEGMENT_COLORS, COLOR_JUMP_DOT_ON, COLOR_JUMP_DOT_OFF, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_HEART, COLOR_ISLAND, COLOR_ISLAND_EDGE, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, durableColor } = Jumper.config;
+  const { MAX_JUMPS, DURABLE_HP_MAX, COLOR_DURABLE_TEXT, COLOR_DURABLE_TEXT_STROKE, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_COLOR_FILL, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_WARN_MS, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_BLINK_SLOW_MS, BOX_BLINK_FAST_MS, BOX_BLINK_CURVE, BOX_LEVEL_MAX, COLOR_PURPLE, COLOR_PURPLE_RING_BG, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, COLOR_INFECTED, COLOR_BG, COLOR_BLOCK, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, TRAIL_SEGMENTS, TRAIL_SEGMENT_COLORS, COLOR_JUMP_DOT_ON, COLOR_JUMP_DOT_OFF, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_HEART, COLOR_ISLAND, COLOR_ISLAND_EDGE, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, durableColor } = Jumper.config;
   const { world, level, fx, ui, ball, bonuses } = Jumper.state;
   const { ctx } = Jumper;
 
@@ -118,15 +118,16 @@ window.Jumper = window.Jumper || {};
   function durableDigitSprite(hp) {
     let sprite = durableDigitSprites.get(hp);
     if (sprite) return sprite;
-    const size = Math.max(8, Math.round(BLOCK_SIZE));
+    const size = Math.max(8, Math.round(Jumper.utils.blockSize()));
     sprite = document.createElement('canvas');
     sprite.width = size;
     sprite.height = size;
     const g = sprite.getContext('2d');
-    g.font = 'bold ' + DURABLE_TEXT_SIZE + 'px Arial, sans-serif';
+    // Цифра подстраивается под размер блока: иначе она не помещается.
+    g.font = 'bold ' + Math.max(7, Math.round(size * 0.8)) + 'px Arial, sans-serif';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.lineWidth = 2;
+    g.lineWidth = Math.max(1, Math.round(size / 6));
     g.strokeStyle = COLOR_DURABLE_TEXT_STROKE;
     g.strokeText(String(hp), size / 2, size / 2 + 0.5);
     g.fillStyle = COLOR_DURABLE_TEXT;
@@ -410,10 +411,11 @@ window.Jumper = window.Jumper || {};
 
   // Рисует бонусы и подпись активного бонуса.
   function drawBonuses(cam) {
+    const radius = Jumper.utils.bonusRadius();
     for (const b of bonuses.active) {
       const t = BONUS_TYPE_BY_ID.get(b.type);
       ctx.beginPath();
-      ctx.arc(b.x, b.y + cam, BONUS_RADIUS, 0, Math.PI * 2);
+      ctx.arc(b.x, b.y + cam, radius, 0, Math.PI * 2);
       ctx.fillStyle = COLOR_BONUS_BG;
       ctx.fill();
       ctx.lineWidth = 2;

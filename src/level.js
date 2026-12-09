@@ -1,7 +1,7 @@
 window.Jumper = window.Jumper || {};
 
 (() => {
-  const { GROUND_FRACTION, GROUND_EMPTY_ROWS, BLOCK_SIZE, BLOCK_GAP, MAX_JUMPS, BOUNCE_COUNT, POWER_MIN, CAMERA_TOP_MARGIN, BOX_CELLS, BOX_MIN_DIST_FRACTION, BOX_MIN_DIST_MIN_CELLS, BOX_CELLS_PER_BOX, BOX_EDGE_MARGIN_CELLS, BOX_COUNT_MIN, BOX_COUNT_MAX, BOX_ZONE_SEARCH_CELLS, TRAIL_DURATION, LEVEL_MIN, LEVEL_MAX, MAP_COLS_MIN, MAP_COLS_MAX, mapColsForLevel, ISLAND_WIDTH_MIN_CELLS, ISLAND_WIDTH_MAX_CELLS, ISLAND_EDGE_MARGIN_CELLS, ISLAND_MIN_GAP_CELLS, ISLAND_BLOCK_GAP_CELLS, ISLAND_CELLS_PER_ISLAND, ISLAND_MAX_COUNT, PURPLE_DURATION_MS, PURPLE_RADIUS_PX, WHITE_RADIUS_MULTIPLIER, ARCADE_MAX_BALLS, ARCADE_TOTAL_BALLS, ARCADE_BALL_RADIUS_MIN, ARCADE_BALL_SPEED_MIN, ARCADE_BLAST_CELLS_MIN, BLACK_PLATFORM_BLOCKS_MIN, BOX_GLOW_HITS } = Jumper.config;
+  const { GROUND_FRACTION, GROUND_EMPTY_ROWS, MAX_JUMPS, BOUNCE_COUNT, POWER_MIN, CAMERA_TOP_MARGIN, BOX_CELLS, BOX_MIN_DIST_FRACTION, BOX_MIN_DIST_MIN_CELLS, BOX_CELLS_PER_BOX, BOX_EDGE_MARGIN_CELLS, BOX_COUNT_MIN, BOX_COUNT_MAX, BOX_ZONE_SEARCH_CELLS, TRAIL_DURATION, LEVEL_MIN, LEVEL_MAX, MAP_COLS_MIN, MAP_COLS_MAX, mapColsForLevel, ISLAND_WIDTH_MIN_CELLS, ISLAND_WIDTH_MAX_CELLS, ISLAND_EDGE_MARGIN_CELLS, ISLAND_MIN_GAP_CELLS, ISLAND_BLOCK_GAP_CELLS, ISLAND_CELLS_PER_ISLAND, ISLAND_MAX_COUNT, PURPLE_DURATION_MS, WHITE_RADIUS_MULTIPLIER, ARCADE_MAX_BALLS, ARCADE_TOTAL_BALLS, ARCADE_BALL_SPEED_MIN, ARCADE_BLAST_CELLS_MIN, BLACK_PLATFORM_BLOCKS_MIN, BOX_GLOW_HITS, scaleCell, ballRadiusFor, purpleRadiusFor, arcadeBallRadiusFor } = Jumper.config;
   const { world, level, fx, ui, ball, bonuses } = Jumper.state;
   const { canvas } = Jumper;
 
@@ -73,7 +73,6 @@ window.Jumper = window.Jumper || {};
     // Реагировать имеет смысл только при реальном изменении размера.
     if (width === world.canvasW && height === world.canvasH) return;
 
-    const cell = Jumper.utils.cellSize();
     const oldTopY = world.groundTopY;
 
     world.canvasW = width;
@@ -84,8 +83,13 @@ window.Jumper = window.Jumper || {};
     // Размеры мира запоминаются один раз и больше не меняются.
     const firstRun = world.fieldRows === 0;
     if (firstRun) {
+      // Масштаб мира считается от физики прыжков: на пике третьего прыжка
+      // камера поднимается на CAMERA_RISE_BLOCKS клеток.
+      world.cell = scaleCell();
+      ball.radius = ballRadiusFor(world.cell);
       world.fieldRows = calcFieldRows();
     }
+    const cell = Jumper.utils.cellSize();
     updateMapSize();
 
     // Земля — низ экрана: стена блоков всегда стоит на ней.
@@ -209,6 +213,8 @@ window.Jumper = window.Jumper || {};
     // Буфер сетки блоков бомбы ссылается на блоки прошлой карты — чистим.
     if (Jumper.boxes.bomb) Jumper.boxes.bomb.resetBlockGrid();
     const cell = Jumper.utils.cellSize();
+    const block = Jumper.utils.blockSize();
+    const gap = Jumper.utils.blockGap();
     const cols = Jumper.utils.colsCount();
     const topY = world.groundTopY;
     // Высота поля задана один раз: карта не меняется при ресайзе окна.
@@ -257,8 +263,8 @@ window.Jumper = window.Jumper || {};
       level.boxes.push({
         x: col * cell,
         y: topY + row * cell,
-        width: BOX_CELLS * BLOCK_SIZE + (BOX_CELLS - 1) * BLOCK_GAP,
-        height: BOX_CELLS * BLOCK_SIZE + (BOX_CELLS - 1) * BLOCK_GAP,
+        width: BOX_CELLS * block + (BOX_CELLS - 1) * gap,
+        height: BOX_CELLS * block + (BOX_CELLS - 1) * gap,
         type: boxType,
         // Уровень прокачки этого типа ящика: он задаёт силу эффекта.
         level: Jumper.boxes.getBoxLevel(boxType),
@@ -347,8 +353,8 @@ window.Jumper = window.Jumper || {};
         level.blocks.push({
           x: c * cell,
           y: topY + r * cell,
-          width: BLOCK_SIZE,
-          height: BLOCK_SIZE,
+          width: block,
+          height: block,
           // Прочность блока: 1 — обычный, 2..10 — прочный.
           hp: 1,
           maxHp: 1,
@@ -437,14 +443,14 @@ window.Jumper = window.Jumper || {};
     fx.purpleTimeLeft = 0;
     fx.purpleEnding = false;
     fx.purpleDurationMs = PURPLE_DURATION_MS;
-    fx.purpleRadiusPx = PURPLE_RADIUS_PX;
+    fx.purpleRadiusPx = purpleRadiusFor(world.cell);
     fx.purpleLevel = 1;
     fx.arcadeActive = false;
     fx.arcadeBalls = [];
     fx.arcadeBallsLeft = 0;
     fx.arcadeTotalBalls = ARCADE_TOTAL_BALLS;
     fx.arcadeMaxBalls = ARCADE_MAX_BALLS;
-    fx.arcadeBallRadius = ARCADE_BALL_RADIUS_MIN;
+    fx.arcadeBallRadius = arcadeBallRadiusFor(world.cell, 0);
     fx.arcadeBallSpeed = ARCADE_BALL_SPEED_MIN;
     fx.arcadeBlastCells = ARCADE_BLAST_CELLS_MIN;
     fx.whiteActive = false;

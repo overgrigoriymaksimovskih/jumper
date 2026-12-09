@@ -1,7 +1,7 @@
 window.Jumper = window.Jumper || {};
 
 (() => {
-  const { MAX_JUMPS, POWER_MIN, BONUS_SPAWN_MIN_MS, TRAIL_DURATION, TRAIL_LENGTH, PURPLE_DURATION_MS, PURPLE_RADIUS_PX, WHITE_RADIUS_MULTIPLIER, ARCADE_MAX_BALLS, ARCADE_TOTAL_BALLS, ARCADE_BALL_RADIUS_MIN, ARCADE_BALL_SPEED_MIN, ARCADE_BLAST_CELLS_MIN, BLACK_PLATFORM_BLOCKS_MIN, BOX_GLOW_HITS } = Jumper.config;
+  const { MAX_JUMPS, POWER_MIN, BONUS_SPAWN_MIN_MS, TRAIL_DURATION, TRAIL_LENGTH, PURPLE_DURATION_MS, PURPLE_RADIUS_CELLS, BASE_CELL, BALL_RADIUS_CELLS, WHITE_RADIUS_MULTIPLIER, ARCADE_MAX_BALLS, ARCADE_TOTAL_BALLS, ARCADE_BALL_RADIUS_CELLS_MIN, ARCADE_BALL_SPEED_MIN, ARCADE_BLAST_CELLS_MIN, BLACK_PLATFORM_BLOCKS_MIN, BOX_GLOW_HITS } = Jumper.config;
 
   // ============================================================
   // СОСТОЯНИЕ
@@ -13,6 +13,9 @@ window.Jumper = window.Jumper || {};
   const world = {
     canvasW: 0,
     canvasH: 0,
+    // Размер клетки сетки блоков в пикселях. Считается от физики
+    // прыжков при первом построении мира (см. level.resize).
+    cell: BASE_CELL,
     fieldRows: 0,
     mapW: 0,
     mapCols: 0,
@@ -60,7 +63,7 @@ window.Jumper = window.Jumper || {};
     // Длительность фиолетового режима всегда одинаковая, а радиус
     // и высота прыжка от дна зависят от уровня ящика.
     purpleDurationMs: PURPLE_DURATION_MS,
-    purpleRadiusPx: PURPLE_RADIUS_PX,
+    purpleRadiusPx: PURPLE_RADIUS_CELLS * BASE_CELL,
     purpleLevel: 1,
     arcadeActive: false,
     arcadeBalls: [],
@@ -68,7 +71,7 @@ window.Jumper = window.Jumper || {};
     arcadeTotalBalls: ARCADE_TOTAL_BALLS,
     arcadeMaxBalls: ARCADE_MAX_BALLS,
     // Размер, скорость и воронка арканоидных шариков зависят от уровня ящика.
-    arcadeBallRadius: ARCADE_BALL_RADIUS_MIN,
+    arcadeBallRadius: ARCADE_BALL_RADIUS_CELLS_MIN * BASE_CELL,
     arcadeBallSpeed: ARCADE_BALL_SPEED_MIN,
     arcadeBlastCells: ARCADE_BLAST_CELLS_MIN,
     whiteActive: false,
@@ -127,7 +130,7 @@ window.Jumper = window.Jumper || {};
   const ball = {
     x: 0,
     y: 0,
-    radius: 22,
+    radius: BALL_RADIUS_CELLS * BASE_CELL,
     vx: 0,
     vy: 0,
     airborne: false,

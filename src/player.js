@@ -1,7 +1,7 @@
 window.Jumper = window.Jumper || {};
 
 (() => {
-  const { GRAVITY, MAX_FALL_SPEED, MAX_AIR_SPEED, AIR_CONTROL, AIR_DAMPING, MAX_JUMPS, BOUNCE_COUNT, BOUNCE_RESTITUTION, BOUNCE_MIN_SPEED, POWER_MIN, POWER_MAX, POWER_REF_HEIGHT, CRATER_DEPTH_BLOCKS, destructionRadiusPx, CAMERA_LERP, CAMERA_TOP_MARGIN, CAMERA_SOFT_FOLLOW, CAMERA_X_LERP, CAMERA_X_EDGE_MARGIN, BONUS_RADIUS, BLACK_BOUNCE_VELOCITY, PARTICLE_GRAVITY, PARTICLE_TIME_SCALE, TRAIL_DURATION, TRAIL_FADE_ON_LAND, INDICATOR_SMOOTHING, LEVEL_SCREEN_SMOOTHING, FIXED_STEP_MS } = Jumper.config;
+  const { GRAVITY, MAX_FALL_SPEED, MAX_AIR_SPEED, AIR_CONTROL, AIR_DAMPING, MAX_JUMPS, BOUNCE_COUNT, BOUNCE_RESTITUTION, BOUNCE_MIN_SPEED, POWER_MIN, POWER_MAX, POWER_REF_HEIGHT, CRATER_DEPTH_BLOCKS, destructionRadiusPx, CAMERA_LERP, CAMERA_TOP_MARGIN, cameraFollowFactorFor, CAMERA_X_LERP, CAMERA_X_EDGE_MARGIN, BLACK_BOUNCE_VELOCITY, PARTICLE_GRAVITY, PARTICLE_TIME_SCALE, TRAIL_DURATION, TRAIL_FADE_ON_LAND, INDICATOR_SMOOTHING, LEVEL_SCREEN_SMOOTHING, FIXED_STEP_MS } = Jumper.config;
   const { world, level, fx, ui, ball, bonuses } = Jumper.state;
 
   // Плавно доводит процент на экране завершения.
@@ -185,7 +185,7 @@ window.Jumper = window.Jumper || {};
         const b = bonuses.active[i];
         const dx = ball.x - b.x;
         const dy = ball.y - b.y;
-        const rr = ball.radius + BONUS_RADIUS;
+        const rr = ball.radius + Jumper.utils.bonusRadius();
         if (dx * dx + dy * dy <= rr * rr) {
           Jumper.bonuses.pickBonus(b);
         }
@@ -327,7 +327,7 @@ window.Jumper = window.Jumper || {};
   function updateIndicator() {
     const { effW, effH } = Jumper.bonuses.effectivePower(ball.power);
     const targetRadius = Math.max(
-      destructionRadiusPx(effW),
+      destructionRadiusPx(effW, Jumper.utils.cellSize()),
       CRATER_DEPTH_BLOCKS(effH) * Jumper.utils.cellSize()
     );
     ui.indicatorRadius += (targetRadius - ui.indicatorRadius) * INDICATOR_SMOOTHING;
@@ -367,7 +367,9 @@ window.Jumper = window.Jumper || {};
     const groundTop = world.groundTopY - ball.radius * 2;
     const rise = Math.max(0, groundTop - ballTop);
 
-    const softTarget = rise * CAMERA_SOFT_FOLLOW;
+    // Камера идёт за шариком настолько, чтобы на пике третьего прыжка
+    // нижняя граница экрана поднялась на CAMERA_RISE_BLOCKS клеток.
+    const softTarget = rise * cameraFollowFactorFor(Jumper.utils.cellSize());
     const hardTarget = Math.max(0, CAMERA_TOP_MARGIN - ballTop);
 
     const camTarget = Math.max(softTarget, hardTarget);

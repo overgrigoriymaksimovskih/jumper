@@ -4,8 +4,6 @@ window.Jumper = window.Jumper || {};
   const {
     ARCADE_MAX_BALLS,
     ARCADE_TOTAL_BALLS,
-    ARCADE_BALL_RADIUS_MIN,
-    ARCADE_BALL_RADIUS_MAX,
     ARCADE_BALL_SPEED_MIN,
     ARCADE_BALL_SPEED_MAX,
     ARCADE_BLAST_CELLS_MIN,
@@ -13,6 +11,7 @@ window.Jumper = window.Jumper || {};
     ARCADE_ANGLE_MIN_DEG,
     ARCADE_ANGLE_MAX_DEG,
     boxLevelProgress,
+    arcadeBallRadiusFor,
   } = Jumper.config;
   const { world, level, fx, ball } = Jumper.state;
 
@@ -27,8 +26,7 @@ window.Jumper = window.Jumper || {};
     fx.arcadeTotalBalls = ARCADE_TOTAL_BALLS;
     fx.arcadeMaxBalls = ARCADE_MAX_BALLS;
     fx.arcadeBallsLeft = fx.arcadeTotalBalls;
-    fx.arcadeBallRadius =
-      ARCADE_BALL_RADIUS_MIN + (ARCADE_BALL_RADIUS_MAX - ARCADE_BALL_RADIUS_MIN) * progress;
+    fx.arcadeBallRadius = arcadeBallRadiusFor(Jumper.utils.cellSize(), progress);
     fx.arcadeBallSpeed =
       ARCADE_BALL_SPEED_MIN + (ARCADE_BALL_SPEED_MAX - ARCADE_BALL_SPEED_MIN) * progress;
     fx.arcadeBlastCells =

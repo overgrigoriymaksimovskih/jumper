@@ -48,9 +48,10 @@ window.Jumper = window.Jumper || {};
 
   // Возвращает увеличенный радиус текущего кратера с учётом бонуса.
   function damageRadius(effW, effH) {
+    const cell = Jumper.utils.cellSize();
     const radius = Math.max(
-      destructionRadiusPx(effW),
-      CRATER_DEPTH_BLOCKS(effH) * Jumper.utils.cellSize()
+      destructionRadiusPx(effW, cell),
+      CRATER_DEPTH_BLOCKS(effH) * cell
     );
     return radius * fx.whiteRadiusMultiplier;
   }

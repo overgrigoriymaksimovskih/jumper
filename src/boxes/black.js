@@ -5,7 +5,6 @@ window.Jumper = window.Jumper || {};
     BLACK_PLATFORM_BLOCKS_MIN,
     BLACK_PLATFORM_BLOCKS_MAX,
     GROUND_EMPTY_ROWS,
-    BLOCK_SIZE,
     COLOR_PLATFORM,
     COLOR_PLATFORM_COLUMN,
     boxLevelProgress,
@@ -44,7 +43,7 @@ window.Jumper = window.Jumper || {};
       x: startCol * cell,
       y: topY + rows * cell,
       width: count * cell,
-      height: BLOCK_SIZE,
+      height: Jumper.utils.blockSize(),
       count,
     };
     level.platforms.push(platform);
@@ -77,10 +76,11 @@ window.Jumper = window.Jumper || {};
       ctx.restore();
 
       // shadowBlur на каждом блоке слишком сильно снижает FPS.
+      const block = Jumper.utils.blockSize();
       for (let i = 0; i < p.count; i++) {
         const x = p.x + i * cell;
         ctx.fillStyle = COLOR_PLATFORM;
-        ctx.fillRect(x, p.y + cam, BLOCK_SIZE, BLOCK_SIZE);
+        ctx.fillRect(x, p.y + cam, block, block);
       }
     }
   }
