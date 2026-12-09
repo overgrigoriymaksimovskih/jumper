@@ -1,7 +1,7 @@
 window.Jumper = window.Jumper || {};
 
 (() => {
-  const { MAX_JUMPS, DURABLE_HP_MAX, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_COLOR_FILL, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_WARN_MS, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_BLINK_SLOW_MS, BOX_BLINK_FAST_MS, BOX_BLINK_CURVE, BOX_LEVEL_MAX, COLOR_PURPLE, COLOR_PURPLE_RING_BG, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, COLOR_INFECTED, COLOR_BG, COLOR_BLOCK, COLOR_MAP_EDGE, COLOR_MAP_EDGE_LINE, COLOR_STRIPE, STRIPE_BASE_HEIGHT_CELLS, STRIPE_HEIGHT_STEP_CELLS, STRIPE_MIN_HEIGHT_CELLS, STRIPE_BASE_GAP_CELLS, STRIPE_GAP_STEP_CELLS, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, TRAIL_SEGMENTS, TRAIL_SEGMENT_COLORS, COLOR_JUMP_DOT_ON, COLOR_JUMP_DOT_OFF, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_HEART, COLOR_ISLAND, COLOR_ISLAND_EDGE, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, durableColor } = Jumper.config;
+  const { MAX_JUMPS, DURABLE_HP_MAX, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_COLOR_FILL, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_WARN_MS, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_BLINK_SLOW_MS, BOX_BLINK_FAST_MS, BOX_BLINK_CURVE, BOX_LEVEL_MAX, COLOR_PURPLE, COLOR_PURPLE_RING_BG, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, COLOR_INFECTED, COLOR_BG, COLOR_BLOCK, COLOR_MAP_EDGE, COLOR_MAP_EDGE_LINE, COLOR_STRIPE, STRIPE_BASE_HEIGHT_CELLS, STRIPE_HEIGHT_STEP_CELLS, STRIPE_MIN_HEIGHT_CELLS, STRIPE_BASE_GAP_CELLS, STRIPE_GAP_STEP_CELLS, STRIPE_PARALLAX, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, TRAIL_SEGMENTS, TRAIL_SEGMENT_COLORS, COLOR_JUMP_DOT_ON, COLOR_JUMP_DOT_OFF, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_HEART, COLOR_ISLAND, COLOR_ISLAND_EDGE, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, durableColor } = Jumper.config;
   const { world, level, fx, ui, ball, bonuses } = Jumper.state;
   const { ctx } = Jumper;
 
@@ -16,12 +16,17 @@ window.Jumper = window.Jumper || {};
   }
 
   // Фоновые полосы высоты: идут от верхушки стены вверх. Внизу одна
-  // широкая, выше — уже и промежутки между ними больше. Полосы стоят в
-  // мире, поэтому при подъёме камеры они уходят вниз: по ним видно, как
-  // меняется высота, когда на экране нет ничего, кроме шарика.
-  function drawHeightStripes(cam) {
+  // широкая, выше — уже и промежутки между ними больше.
+  // Полосы — дальний план, поэтому у них своя камера: она едет за
+  // настоящей, но медленнее (STRIPE_PARALLAX). Мир уходит вниз быстрее
+  // полос, и по этому расхождению видно, как меняется высота, когда на
+  // экране нет ничего, кроме шарика.
+  function drawHeightStripes(cam, camX) {
     const cell = Jumper.utils.cellSize();
-    const viewTop = -cam;
+    // Камера дальнего плана: доля настоящего сдвига.
+    const stripeCam = cam * STRIPE_PARALLAX;
+    // Нижняя граница видимой части полос в мире полосы.
+    const viewTop = -stripeCam;
 
     ctx.fillStyle = COLOR_STRIPE;
     let bottom = world.groundTopY;
@@ -32,7 +37,7 @@ window.Jumper = window.Jumper || {};
         STRIPE_BASE_HEIGHT_CELLS - STRIPE_HEIGHT_STEP_CELLS * index
       ) * cell;
       const top = bottom - height;
-      ctx.fillRect(world.cameraX, top + cam, world.canvasW, height);
+      ctx.fillRect(camX, top + stripeCam, world.canvasW, height);
       const gap = (STRIPE_BASE_GAP_CELLS + STRIPE_GAP_STEP_CELLS * index) * cell;
       bottom = top - gap;
       index += 1;
@@ -41,20 +46,25 @@ window.Jumper = window.Jumper || {};
 
   // Края карты: за ними шарик не летает. Видимая часть за краем красится
   // чуть иначе, чтобы граница карты была видна.
-  function drawMapEdges(cam) {
-    const viewLeft = world.cameraX;
-    const viewRight = world.cameraX + world.canvasW;
+  // По вертикали заливка всегда идёт от края кадра до края: сдвиг камеры
+  // по вертикали в ctx не входит, а мир рисуется со сдвигом вручную.
+  // Если сдвигать заливку вместе с миром, её низ отрывался бы от низа
+  // экрана и граница карты «скакала» по вертикали.
+  function drawMapEdges(camX) {
+    // По горизонтали ctx уже сдвинут на camX, поэтому координаты остаются
+    // мировыми: левый край кадра — это camX, правый — camX + canvasW.
+    const viewRight = camX + world.canvasW;
 
     ctx.fillStyle = COLOR_MAP_EDGE;
-    if (viewLeft < 0) ctx.fillRect(viewLeft, -cam, -viewLeft, world.canvasH);
+    if (camX < 0) ctx.fillRect(camX, 0, -camX, world.canvasH);
     if (viewRight > world.mapW) {
-      ctx.fillRect(world.mapW, -cam, viewRight - world.mapW, world.canvasH);
+      ctx.fillRect(world.mapW, 0, viewRight - world.mapW, world.canvasH);
     }
 
     // Тонкая линия по самому краю карты.
     ctx.fillStyle = COLOR_MAP_EDGE_LINE;
-    if (viewLeft < 0) ctx.fillRect(-2, -cam, 2, world.canvasH);
-    if (viewRight > world.mapW) ctx.fillRect(world.mapW, -cam, 2, world.canvasH);
+    if (camX < 0) ctx.fillRect(-2, 0, 2, world.canvasH);
+    if (viewRight > world.mapW) ctx.fillRect(world.mapW, 0, 2, world.canvasH);
   }
 
   // Рисует значок взрыва вектором: эмодзи в системе может не быть,
@@ -766,8 +776,8 @@ window.Jumper = window.Jumper || {};
     ctx.scale(world.viewScale, world.viewScale);
     ctx.translate(-camX, 0);
 
-    drawHeightStripes(cam);
-    drawMapEdges(cam);
+    drawHeightStripes(cam, camX);
+    drawMapEdges(camX);
     drawIslands(cam);
     drawBlocks(cam);
     drawBoxes(cam);
