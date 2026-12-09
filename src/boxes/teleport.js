@@ -1,7 +1,7 @@
 window.Jumper = window.Jumper || {};
 
 (() => {
-  const { GROUND_EMPTY_ROWS, BOX_CELLS, ISLAND_BLOCK_GAP_CELLS } = Jumper.config;
+  const { BOX_CELLS, ISLAND_BLOCK_GAP_CELLS } = Jumper.config;
   const { world, level, ui, ball } = Jumper.state;
 
   Jumper.boxes = Jumper.boxes || {};
@@ -31,7 +31,7 @@ window.Jumper = window.Jumper || {};
     const cell = Jumper.utils.cellSize();
     const cols = Jumper.utils.colsCount();
     const topY = world.groundTopY;
-    const rows = Math.ceil((world.canvasH - topY) / cell) - GROUND_EMPTY_ROWS;
+    const rows = world.fieldRows;
     const blocks = level.blocks;
     const total = blocks.length;
     if (total === 0 || rows <= 0) return;

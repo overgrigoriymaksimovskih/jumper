@@ -15,7 +15,7 @@ window.Jumper = window.Jumper || {};
     BOMB_RING_SIZE_MAX,
     BOMB_FRAGMENT_SPREAD_X_CELLS,
     BOMB_FRAGMENT_SPREAD_Y_CELLS,
-    BOMB_BLAST_RADIUS_RATIO,
+    BOMB_BLAST_RADIUS_CELLS,
     BOMB_SHARD_COUNT,
     BOMB_SHARD_SPEED_MIN,
     BOMB_SHARD_SPEED_MAX,
@@ -39,6 +39,7 @@ window.Jumper = window.Jumper || {};
     PARTICLE_TIME_SCALE,
     POWER_REF_HEIGHT,
     CAMERA_TOP_MARGIN,
+    GROUND_EMPTY_ROWS,
     bombLevelStrength,
   } = Jumper.config;
   const { world, level, fx, ui, ball } = Jumper.state;
@@ -55,19 +56,19 @@ window.Jumper = window.Jumper || {};
     return 1 - (1 - t) * (1 - t);
   }
 
-  // Радиус взрыва: круг площадью примерно в сорок процентов экрана.
-  // Уровень ящика увеличивает радиус.
+  // Радиус взрыва: круг задан в клетках мира, поэтому одинаков на любом
+  // устройстве. Уровень ящика увеличивает радиус.
   function blastRadius(bomb) {
-    const ratio = bomb && bomb.blastRadiusRatio
-      ? bomb.blastRadiusRatio
-      : BOMB_BLAST_RADIUS_RATIO;
-    return ratio * Math.sqrt(world.canvasW * world.canvasH);
+    const cells = bomb && bomb.blastRadiusCells
+      ? bomb.blastRadiusCells
+      : BOMB_BLAST_RADIUS_CELLS;
+    return cells * Jumper.utils.cellSize();
   }
 
-  // Осколки разлетаются дальше большей стороны карты, поэтому веер
-  // проходит через всю ширину уровня.
+  // Осколки разлетаются дальше ширины карты, поэтому веер проходит через
+  // всю ширину уровня. Размер окна на это не влияет.
   function shardScatterRadius() {
-    return Math.max(world.mapW, world.canvasH) * BOMB_SHARD_SCATTER_RADIUS_RATIO;
+    return world.mapW * BOMB_SHARD_SCATTER_RADIUS_RATIO;
   }
 
   // Запускает фитиль бомбы на месте открытого ящика.
@@ -82,7 +83,7 @@ window.Jumper = window.Jumper || {};
       elapsed: 0,
       blinkPhase: 0,
       blinkOn: true,
-      blastRadiusRatio: BOMB_BLAST_RADIUS_RATIO * strength,
+      blastRadiusCells: BOMB_BLAST_RADIUS_CELLS * strength,
       ringCount: Math.max(1, Math.round(BOMB_RING_COUNT * strength)),
     };
   }
@@ -336,7 +337,9 @@ window.Jumper = window.Jumper || {};
   function buildBlockGrid() {
     const cell = Jumper.utils.cellSize();
     const cols = Jumper.utils.colsCount();
-    const rows = Math.max(1, Math.ceil((world.canvasH - world.groundTopY) / cell));
+    // Сетка покрывает стену блоков и пустые ряды под ней: их число
+    // одинаково на любом устройстве.
+    const rows = Math.max(1, world.fieldRows + GROUND_EMPTY_ROWS);
 
     // Занятые клетки прошлого шага освобождаем, буфер переиспользуем.
     for (let i = 0; i < gridUsed.length; i++) gridBuffer[gridUsed[i]] = null;
@@ -631,7 +634,7 @@ window.Jumper = window.Jumper || {};
     if (fx.bombFlash <= 0) return;
     ctx.globalAlpha = (fx.bombFlash / BOMB_FLASH_MS) * 0.55;
     ctx.fillStyle = COLOR_BOMB_RING;
-    ctx.fillRect(0, 0, world.canvasW, world.canvasH);
+    ctx.fillRect(0, 0, world.screenW, world.screenH);
     ctx.globalAlpha = 1;
   }
 

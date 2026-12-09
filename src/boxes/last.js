@@ -22,7 +22,6 @@ window.Jumper = window.Jumper || {};
     LAST_STRIKE_FUSE_MIN_MS,
     LAST_STRIKE_FUSE_MAX_MS,
     LAST_STRIKE_BLAST_LIFE_MS,
-    GROUND_EMPTY_ROWS,
     COLOR_LAST_BOMB,
     COLOR_BOMB_RING,
     COLOR_BG,
@@ -42,12 +41,7 @@ window.Jumper = window.Jumper || {};
 
   // Нижняя граница поля: ниже неё блоков уже нет.
   function fieldFloorY() {
-    const cell = Jumper.utils.cellSize();
-    const rows = Math.max(
-      0,
-      Math.ceil((world.canvasH - world.groundTopY) / cell) - GROUND_EMPTY_ROWS
-    );
-    return world.groundTopY + rows * cell;
+    return world.groundY;
   }
 
   // Идёт ли сейчас дождь бомб.

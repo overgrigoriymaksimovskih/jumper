@@ -1,7 +1,7 @@
 window.Jumper = window.Jumper || {};
 
 (() => {
-  const { POWER_REF_HEIGHT, BONUS_ZONE_TOP_MARGIN, BONUS_ZONE_HEIGHT_FRACTION, BONUS_MIN_DIST_TO_BLOCKS, BONUS_MAX_ACTIVE, BONUS_SLOT_COUNT, BONUS_MIN_DIST_PX, BONUS_SPAWN_MIN_MS, BONUS_SPAWN_MAX_MS, BONUS_MULTIPLIERS, BONUS_SPAWN_POOL } = Jumper.config;
+  const { POWER_REF_HEIGHT, BONUS_ZONE_TOP_CELLS, BONUS_ZONE_BOTTOM_CELLS, BONUS_MIN_DIST_TO_BLOCKS, BONUS_MAX_ACTIVE, BONUS_SLOT_COUNT, BONUS_MIN_DIST_PX, BONUS_SPAWN_MIN_MS, BONUS_SPAWN_MAX_MS, BONUS_MULTIPLIERS, BONUS_SPAWN_POOL } = Jumper.config;
   const { world, level, ball, bonuses } = Jumper.state;
 
   // Общие объекты: переиспользуются, чтобы не мусорить в куче каждый кадр.
@@ -76,14 +76,28 @@ window.Jumper = window.Jumper || {};
       if (b.y < topBlockY) topBlockY = b.y;
     }
 
+    // Зона появления — фиксированная полоса над стеной блоков (в клетках):
+    // на любом устройстве бонус появляется на одной и той же высоте.
+    const cell = Jumper.utils.cellSize();
     const viewTop = -world.cameraY;
-    const zoneBottom = viewTop + world.canvasH * BONUS_ZONE_HEIGHT_FRACTION;
+    const viewBottom = viewTop + world.canvasH;
+
+    let zoneTop = world.groundTopY - BONUS_ZONE_TOP_CELLS * cell;
+    let zoneBottom = world.groundTopY - BONUS_ZONE_BOTTOM_CELLS * cell;
+
+    // Полоса должна попадать в кадр: если она ушла выше, бонус появляется
+    // у верхнего края кадра.
+    if (zoneBottom < viewTop) {
+      zoneTop = viewTop;
+      zoneBottom = viewTop + BONUS_ZONE_BOTTOM_CELLS * cell;
+    }
 
     const maxReachY = (ball.y - ball.radius) - POWER_REF_HEIGHT;
 
-    const minY = Math.max(viewTop + BONUS_ZONE_TOP_MARGIN + radius, maxReachY);
+    const minY = Math.max(zoneTop + radius, viewTop + radius, maxReachY);
     const maxY = Math.min(
       zoneBottom - radius,
+      viewBottom - radius,
       topBlockY - BONUS_MIN_DIST_TO_BLOCKS - radius,
       world.groundTopY - radius
     );

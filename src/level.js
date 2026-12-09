@@ -1,7 +1,7 @@
 window.Jumper = window.Jumper || {};
 
 (() => {
-  const { GROUND_FRACTION, GROUND_EMPTY_ROWS, MAX_JUMPS, BOUNCE_COUNT, POWER_MIN, CAMERA_TOP_MARGIN, BOX_CELLS, BOX_MIN_DIST_FRACTION, BOX_MIN_DIST_MIN_CELLS, BOX_CELLS_PER_BOX, BOX_EDGE_MARGIN_CELLS, BOX_COUNT_MIN, BOX_COUNT_MAX, BOX_ZONE_SEARCH_CELLS, TRAIL_DURATION, LEVEL_MIN, LEVEL_MAX, MAP_COLS_MIN, MAP_COLS_MAX, mapColsForLevel, ISLAND_WIDTH_MIN_CELLS, ISLAND_WIDTH_MAX_CELLS, ISLAND_EDGE_MARGIN_CELLS, ISLAND_MIN_GAP_CELLS, ISLAND_BLOCK_GAP_CELLS, ISLAND_CELLS_PER_ISLAND, ISLAND_MAX_COUNT, PURPLE_DURATION_MS, WHITE_RADIUS_MULTIPLIER, ARCADE_MAX_BALLS, ARCADE_TOTAL_BALLS, ARCADE_BALL_SPEED_MIN, ARCADE_BLAST_CELLS_MIN, BLACK_PLATFORM_BLOCKS_MIN, BOX_GLOW_HITS, scaleCellFor, ballRadiusFor, purpleRadiusFor, arcadeBallRadiusFor } = Jumper.config;
+  const { FIELD_ROWS, GROUND_EMPTY_ROWS, MAX_JUMPS, BOUNCE_COUNT, POWER_MIN, CAMERA_TOP_MARGIN, BOX_CELLS, BOX_MIN_DIST_FRACTION, BOX_MIN_DIST_MIN_CELLS, BOX_CELLS_PER_BOX, BOX_EDGE_MARGIN_CELLS, BOX_COUNT_MIN, BOX_COUNT_MAX, BOX_ZONE_SEARCH_CELLS, TRAIL_DURATION, LEVEL_MIN, LEVEL_MAX, MAP_COLS_MIN, MAP_COLS_MAX, mapColsForLevel, ISLAND_WIDTH_MIN_CELLS, ISLAND_WIDTH_MAX_CELLS, ISLAND_EDGE_MARGIN_CELLS, ISLAND_MIN_GAP_CELLS, ISLAND_BLOCK_GAP_CELLS, ISLAND_CELLS_PER_ISLAND, ISLAND_MAX_COUNT, PURPLE_DURATION_MS, WHITE_RADIUS_MULTIPLIER, ARCADE_MAX_BALLS, ARCADE_TOTAL_BALLS, ARCADE_BALL_SPEED_MIN, ARCADE_BLAST_CELLS_MIN, BLACK_PLATFORM_BLOCKS_MIN, BOX_GLOW_HITS, viewScaleFor, ballRadiusFor, purpleRadiusFor, arcadeBallRadiusFor } = Jumper.config;
   const { world, level, fx, ui, ball, bonuses } = Jumper.state;
   const { canvas } = Jumper;
 
@@ -58,38 +58,41 @@ window.Jumper = window.Jumper || {};
     return Math.max(bounds.min, Math.min(bounds.max, x));
   }
 
-  // Сколько рядов блоков помещается в поле при текущей высоте окна.
+  // Сколько рядов блоков в стене. Задано числом, а не долей экрана:
+  // иначе на вертикальном экране стена была бы выше и уровень отличался бы
+  // от десктопного. Теперь уровень одинаков на всех устройствах.
   function calcFieldRows() {
-    const cell = Jumper.utils.cellSize();
-    return Math.max(1, Math.ceil(GROUND_FRACTION * world.canvasH / cell));
+    return FIELD_ROWS;
   }
 
-  // Подгоняет canvas под окно. Карта при этом не меняется: меняется только
-  // видимая область. Земля — это низ экрана, поэтому стена блоков стоит на
-  // ней и сдвигается вместе с ней, но её высота и содержимое прежние.
+  // Подгоняет canvas под окно. Мир при этом не меняется: меняется только
+  // кадр — насколько мелко он показывает тот же мир. Земля — это низ экрана,
+  // поэтому стена блоков стоит на ней и сдвигается вместе с ней, но её
+  // высота и содержимое прежние.
   function resize() {
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
     // Реагировать имеет смысл только при реальном изменении размера.
-    if (width === world.canvasW && height === world.canvasH) return;
+    if (width === world.screenW && height === world.screenH) return;
 
     const oldTopY = world.groundTopY;
 
-    world.canvasW = width;
-    world.canvasH = height;
-    canvas.width = world.canvasW;
-    canvas.height = world.canvasH;
-
-    // Размеры мира запоминаются один раз и меняются только при повороте
-    // экрана, если из-за пропорций изменилась клетка.
-    const firstRun = world.fieldRows === 0;
-    // Масштаб зависит от пропорций экрана: на вертикальном экране клетка
-    // мельче, на альбомном — как раньше.
-    const nextCell = scaleCellFor(width, height);
-    const cellChanged = nextCell !== world.cell;
+    world.screenW = width;
+    world.screenH = height;
+    // Масштаб кадра: на вертикальном экране телефон кадр отдалён, на
+    // альбомном — 1:1. Мир от этого не меняется.
+    world.viewScale = viewScaleFor(width, height);
     world.portrait = height > width;
-    if (firstRun || cellChanged) {
-      world.cell = nextCell;
+    // Видимая область мира в эталонных пикселях.
+    world.canvasW = width / world.viewScale;
+    world.canvasH = height / world.viewScale;
+    canvas.width = width;
+    canvas.height = height;
+
+    // Размеры мира запоминаются один раз и больше не меняются.
+    const firstRun = world.fieldRows === 0;
+    if (firstRun) {
+      world.cell = Jumper.utils.cellSize();
       ball.radius = ballRadiusFor(world.cell);
       world.fieldRows = calcFieldRows();
     }
@@ -106,12 +109,6 @@ window.Jumper = window.Jumper || {};
       ball.y = world.groundTopY - ball.radius;
       world.cameraX = clampCameraX(ball.x - world.canvasW / 2);
       buildLevel();
-      return;
-    }
-
-    // Поворот экрана сменил масштаб: стена строится заново.
-    if (cellChanged) {
-      startNewLevel({ advance: false });
       return;
     }
 

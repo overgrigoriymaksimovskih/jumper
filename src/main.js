@@ -64,16 +64,19 @@ window.Jumper = window.Jumper || {};
         blocks: level.blocks.length,
       },
       canvas: {
-        width: world.canvasW,
-        height: world.canvasH,
+        width: world.screenW,
+        height: world.screenH,
         dpr: Math.round((window.devicePixelRatio || 1) * 100) / 100,
+      },
+      world: {
+        width: Math.round(world.canvasW),
+        height: Math.round(world.canvasH),
       },
       scale: {
         cell: world.cell,
+        viewScale: Math.round(world.viewScale * 1000) / 1000,
         portrait: world.portrait,
-        follow: world.portrait
-          ? Jumper.config.CAMERA_PORTRAIT_FOLLOW
-          : Jumper.config.CAMERA_SOFT_FOLLOW,
+        follow: Jumper.config.CAMERA_SOFT_FOLLOW,
       },
       blank: world.blankMode,
       objects: {
@@ -125,10 +128,12 @@ window.Jumper = window.Jumper || {};
         + ' · бомб ' + (o.bombRings + o.bombShards)
         + ' · зараж. ' + o.infected
         + ' · бонусов ' + o.bonuses),
-      perfRow('canvas', snap.canvas.width + '×' + snap.canvas.height
+      perfRow('экран', snap.canvas.width + '×' + snap.canvas.height
         + '  (DPR ' + snap.canvas.dpr + ')'
         + (snap.blank ? '  · пустой фон' : '')),
-      perfRow('масштаб', 'клетка ' + snap.scale.cell + ' px'
+      perfRow('мир', snap.world.width + '×' + snap.world.height
+        + '  (клетка ' + snap.scale.cell + ' px)'),
+      perfRow('масштаб', snap.scale.viewScale + '×'
         + '  (' + (snap.scale.portrait ? 'портрет' : 'альбом')
         + ', камера ' + snap.scale.follow + ')'),
       '',

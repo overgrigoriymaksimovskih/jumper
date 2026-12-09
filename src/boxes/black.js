@@ -4,7 +4,6 @@ window.Jumper = window.Jumper || {};
   const {
     BLACK_PLATFORM_BLOCKS_MIN,
     BLACK_PLATFORM_BLOCKS_MAX,
-    GROUND_EMPTY_ROWS,
     COLOR_PLATFORM,
     COLOR_PLATFORM_COLUMN,
     boxLevelProgress,
@@ -38,7 +37,7 @@ window.Jumper = window.Jumper || {};
 
     // Платформа занимает первую свободную строку под блоками.
     const topY = world.groundTopY;
-    const rows = Math.ceil((world.canvasH - topY) / cell) - GROUND_EMPTY_ROWS;
+    const rows = world.fieldRows;
     const platform = {
       x: startCol * cell,
       y: topY + rows * cell,

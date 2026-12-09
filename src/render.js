@@ -9,10 +9,10 @@ window.Jumper = window.Jumper || {};
   const DASH_PATTERN = [8, 6];
   const NO_DASH = [];
 
-  // Рисует фон.
+  // Рисует фон. Фон заливает весь экран, поэтому в экранных координатах.
   function drawBackground() {
     ctx.fillStyle = COLOR_BG;
-    ctx.fillRect(0, 0, world.canvasW, world.canvasH);
+    ctx.fillRect(0, 0, world.screenW, world.screenH);
   }
 
   // Рисует значок взрыва вектором: эмодзи в системе может не быть,
@@ -496,9 +496,10 @@ window.Jumper = window.Jumper || {};
   }
 
   // Раскладка панели прокачки ящиков на экране завершения уровня.
+  // Панель — элемент интерфейса, поэтому она в экранных координатах.
   function boxLevelPanelLayout(typeCount) {
-    const W = world.canvasW;
-    const H = world.canvasH;
+    const W = world.screenW;
+    const H = world.screenH;
     const outer = Math.max(10, Math.min(24, Math.round(Math.min(W, H) * 0.04)));
     const panelW = Math.min(560, Math.max(200, W - outer * 2));
     const panelX = Math.round((W - panelW) / 2);
@@ -648,7 +649,7 @@ window.Jumper = window.Jumper || {};
 
     // Подсказка под панелью: вне панели тоже можно продолжить.
     const hintY = layout.y + layout.h + 18;
-    if (hintY < world.canvasH - 8) {
+    if (hintY < world.screenH - 8) {
       g.textAlign = 'center';
       g.font = '13px Arial, sans-serif';
       g.fillStyle = COLOR_HINT;
@@ -681,8 +682,8 @@ window.Jumper = window.Jumper || {};
   // Ключ панели: размеры окна, номер уровня, процент и уровни ящиков.
   function levelPanelKey() {
     return [
-      world.canvasW,
-      world.canvasH,
+      world.screenW,
+      world.screenH,
       level.number,
       Math.round(ui.levelPercent),
       Jumper.boxes.getBoxStateVersion(),
@@ -696,7 +697,7 @@ window.Jumper = window.Jumper || {};
 
     const types = Jumper.boxes.getBoxTypeList();
     const layout = boxLevelPanelLayout(types.length);
-    const hintBelow = layout.y + layout.h + 18 < world.canvasH - 8;
+    const hintBelow = layout.y + layout.h + 18 < world.screenH - 8;
     const width = Math.max(1, layout.w);
     const height = Math.max(1, layout.h + (hintBelow ? 40 : 0));
 
@@ -725,7 +726,7 @@ window.Jumper = window.Jumper || {};
   // Рисует экран завершения уровня: процент и панель прокачки ящиков.
   function drawLevelComplete() {
     ctx.fillStyle = COLOR_OVERLAY;
-    ctx.fillRect(0, 0, world.canvasW, world.canvasH);
+    ctx.fillRect(0, 0, world.screenW, world.screenH);
 
     const cache = ensureLevelPanel();
     ctx.drawImage(cache.canvas, cache.offsetX, cache.offsetY);
@@ -747,7 +748,11 @@ window.Jumper = window.Jumper || {};
     drawHud();
 
     // Мир сдвинут по горизонтали: карта шире экрана.
+    // Масштаб кадра: мир всегда в эталонных пикселях, экран показывает его
+    // целиком — крупнее (десктоп) или мельче (телефон).
+    // Сдвиг камеры задаётся после масштаба, поэтому в мировых пикселях.
     ctx.save();
+    ctx.scale(world.viewScale, world.viewScale);
     ctx.translate(-camX, 0);
 
     drawIslands(cam);
