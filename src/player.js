@@ -1,7 +1,7 @@
 window.Jumper = window.Jumper || {};
 
 (() => {
-  const { GRAVITY, MAX_FALL_SPEED, MAX_AIR_SPEED, AIR_CONTROL, AIR_DAMPING, MAX_JUMPS, BOUNCE_COUNT, BOUNCE_RESTITUTION, BOUNCE_MIN_SPEED, POWER_MIN, POWER_MAX, POWER_REF_HEIGHT, CRATER_DEPTH_BLOCKS, destructionRadiusPx, CAMERA_LERP, CAMERA_TOP_MARGIN, CAMERA_SOFT_FOLLOW, CAMERA_X_LERP, CAMERA_X_EDGE_MARGIN, BLACK_BOUNCE_VELOCITY, PARTICLE_GRAVITY, PARTICLE_TIME_SCALE, TRAIL_DURATION, TRAIL_FADE_ON_LAND, INDICATOR_SMOOTHING, LEVEL_SCREEN_SMOOTHING, FIXED_STEP_MS } = Jumper.config;
+  const { GRAVITY, MAX_FALL_SPEED, MAX_AIR_SPEED, AIR_CONTROL, AIR_DAMPING, MAX_JUMPS, BOUNCE_COUNT, BOUNCE_RESTITUTION, BOUNCE_MIN_SPEED, POWER_MIN, POWER_MAX, POWER_REF_HEIGHT, CRATER_DEPTH_BLOCKS, destructionRadiusPx, CAMERA_LERP, CAMERA_SOFT_FOLLOW, CAMERA_X_LERP, CAMERA_X_EDGE_MARGIN, BLACK_BOUNCE_VELOCITY, PARTICLE_GRAVITY, PARTICLE_TIME_SCALE, TRAIL_DURATION, TRAIL_FADE_ON_LAND, INDICATOR_SMOOTHING, LEVEL_SCREEN_SMOOTHING, FIXED_STEP_MS } = Jumper.config;
   const { world, level, fx, ui, ball, bonuses } = Jumper.state;
 
   // Плавно доводит процент на экране завершения.
@@ -372,7 +372,11 @@ window.Jumper = window.Jumper || {};
     // устройстве (различается только масштаб кадра).
     const follow = CAMERA_SOFT_FOLLOW;
     const softTarget = rise * follow;
-    const hardTarget = Math.max(0, CAMERA_TOP_MARGIN - ballTop);
+    // Жёсткое ведение отсчитывается от земли, а не от нуля мира: ноль мира
+    // стоит на разной высоте над полем в зависимости от высоты экрана.
+    // Благодаря этому прокрутка камеры одинакова на всех устройствах и
+    // нижние блоки уходят с экрана на одном и том же прыжке.
+    const hardTarget = Math.max(0, rise - Jumper.utils.cameraHeadroom());
 
     const camTarget = Math.max(softTarget, hardTarget);
 

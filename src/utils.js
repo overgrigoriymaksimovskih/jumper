@@ -5,6 +5,8 @@ window.Jumper = window.Jumper || {};
     blockSizeFor,
     blockGapFor,
     bonusRadiusFor,
+    CAMERA_HEADROOM,
+    CAMERA_TOP_MARGIN,
     CAMERA_X_MAP_MARGIN_RATIO,
     CAMERA_X_MAP_MARGIN_MIN,
     CAMERA_X_MAP_MARGIN_MAX,
@@ -41,6 +43,18 @@ window.Jumper = window.Jumper || {};
       Math.min(CAMERA_X_MAP_MARGIN_MAX, world.canvasW * CAMERA_X_MAP_MARGIN_RATIO)
     );
   };
+
+  // Запас до жёсткого ведения камерой: сколько шарик может подняться над
+  // землёй, прежде чем камера начнёт вести его к верхнему краю кадра.
+  // Запас одинаков на всех устройствах — поведение камеры задаётся от
+  // земли, а не от нуля мира, который стоит на разной высоте над полем.
+  // На низких экранах шарик не должен уходить за верхний край кадра,
+  // поэтому там запас меньше.
+  const cameraHeadroom = () =>
+    Math.min(
+      CAMERA_HEADROOM,
+      world.groundTopY - ball.radius * 2 - CAMERA_TOP_MARGIN
+    );
 
   // Границы горизонтальной камеры: карта плюс запас за краями.
   const cameraXBounds = () => {
@@ -171,5 +185,5 @@ window.Jumper = window.Jumper || {};
     return ui.trail[(ui.trailHead + ui.trailCount - 1) % ui.trail.length];
   }
 
-  Jumper.utils = { cellSize, blockSize, blockGap, bonusRadius, colsCount, flightDirection, cameraMapMargin, cameraXBounds, removeBlocks, pushTrailPoint, trimTrail, lastTrailPoint };
+  Jumper.utils = { cellSize, blockSize, blockGap, bonusRadius, colsCount, flightDirection, cameraMapMargin, cameraHeadroom, cameraXBounds, removeBlocks, pushTrailPoint, trimTrail, lastTrailPoint };
 })();

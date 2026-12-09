@@ -38,7 +38,6 @@ window.Jumper = window.Jumper || {};
     BOX_COLOR_INNER,
     PARTICLE_TIME_SCALE,
     POWER_REF_HEIGHT,
-    CAMERA_TOP_MARGIN,
     GROUND_EMPTY_ROWS,
     bombLevelStrength,
   } = Jumper.config;
@@ -417,7 +416,9 @@ window.Jumper = window.Jumper || {};
       // поля, снизу — за нижним краем мира, сверху — выше самой высокой
       // точки, до которой может подняться камера. Дополнительно он гаснет
       // на конце радиуса разлёта. Таймер жизни — только страховка.
-      const maxCamY = CAMERA_TOP_MARGIN + ball.radius * 2 + POWER_REF_HEIGHT - world.groundTopY;
+      // Предел камеры считается от земли через тот же запас, что и ведение
+      // камеры, поэтому одинаков на всех устройствах.
+      const maxCamY = POWER_REF_HEIGHT - Jumper.utils.cameraHeadroom();
       const out =
         shard.y > world.canvasH + BOMB_SHARD_CULL_MARGIN ||
         shard.y < -maxCamY - BOMB_SHARD_CULL_MARGIN ||
