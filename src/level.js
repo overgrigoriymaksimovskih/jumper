@@ -1,7 +1,7 @@
 window.Jumper = window.Jumper || {};
 
 (() => {
-  const { GROUND_FRACTION, GROUND_EMPTY_ROWS, MAX_JUMPS, BOUNCE_COUNT, POWER_MIN, CAMERA_TOP_MARGIN, BOX_CELLS, BOX_MIN_DIST_FRACTION, BOX_MIN_DIST_MIN_CELLS, BOX_CELLS_PER_BOX, BOX_EDGE_MARGIN_CELLS, BOX_COUNT_MIN, BOX_COUNT_MAX, BOX_ZONE_SEARCH_CELLS, TRAIL_DURATION, LEVEL_MIN, LEVEL_MAX, MAP_COLS_MIN, MAP_COLS_MAX, mapColsForLevel, ISLAND_WIDTH_MIN_CELLS, ISLAND_WIDTH_MAX_CELLS, ISLAND_EDGE_MARGIN_CELLS, ISLAND_MIN_GAP_CELLS, ISLAND_BLOCK_GAP_CELLS, ISLAND_CELLS_PER_ISLAND, ISLAND_MAX_COUNT, PURPLE_DURATION_MS, WHITE_RADIUS_MULTIPLIER, ARCADE_MAX_BALLS, ARCADE_TOTAL_BALLS, ARCADE_BALL_SPEED_MIN, ARCADE_BLAST_CELLS_MIN, BLACK_PLATFORM_BLOCKS_MIN, BOX_GLOW_HITS, scaleCell, ballRadiusFor, purpleRadiusFor, arcadeBallRadiusFor } = Jumper.config;
+  const { GROUND_FRACTION, GROUND_EMPTY_ROWS, MAX_JUMPS, BOUNCE_COUNT, POWER_MIN, CAMERA_TOP_MARGIN, BOX_CELLS, BOX_MIN_DIST_FRACTION, BOX_MIN_DIST_MIN_CELLS, BOX_CELLS_PER_BOX, BOX_EDGE_MARGIN_CELLS, BOX_COUNT_MIN, BOX_COUNT_MAX, BOX_ZONE_SEARCH_CELLS, TRAIL_DURATION, LEVEL_MIN, LEVEL_MAX, MAP_COLS_MIN, MAP_COLS_MAX, mapColsForLevel, ISLAND_WIDTH_MIN_CELLS, ISLAND_WIDTH_MAX_CELLS, ISLAND_EDGE_MARGIN_CELLS, ISLAND_MIN_GAP_CELLS, ISLAND_BLOCK_GAP_CELLS, ISLAND_CELLS_PER_ISLAND, ISLAND_MAX_COUNT, PURPLE_DURATION_MS, WHITE_RADIUS_MULTIPLIER, ARCADE_MAX_BALLS, ARCADE_TOTAL_BALLS, ARCADE_BALL_SPEED_MIN, ARCADE_BLAST_CELLS_MIN, BLACK_PLATFORM_BLOCKS_MIN, BOX_GLOW_HITS, scaleCellFor, ballRadiusFor, purpleRadiusFor, arcadeBallRadiusFor } = Jumper.config;
   const { world, level, fx, ui, ball, bonuses } = Jumper.state;
   const { canvas } = Jumper;
 
@@ -80,12 +80,16 @@ window.Jumper = window.Jumper || {};
     canvas.width = world.canvasW;
     canvas.height = world.canvasH;
 
-    // Размеры мира запоминаются один раз и больше не меняются.
+    // Размеры мира запоминаются один раз и меняются только при повороте
+    // экрана, если из-за пропорций изменилась клетка.
     const firstRun = world.fieldRows === 0;
-    if (firstRun) {
-      // Масштаб мира считается от физики прыжков: на пике третьего прыжка
-      // камера поднимается на CAMERA_RISE_BLOCKS клеток.
-      world.cell = scaleCell();
+    // Масштаб зависит от пропорций экрана: на вертикальном экране клетка
+    // мельче, на альбомном — как раньше.
+    const nextCell = scaleCellFor(width, height);
+    const cellChanged = nextCell !== world.cell;
+    world.portrait = height > width;
+    if (firstRun || cellChanged) {
+      world.cell = nextCell;
       ball.radius = ballRadiusFor(world.cell);
       world.fieldRows = calcFieldRows();
     }
@@ -102,6 +106,12 @@ window.Jumper = window.Jumper || {};
       ball.y = world.groundTopY - ball.radius;
       world.cameraX = clampCameraX(ball.x - world.canvasW / 2);
       buildLevel();
+      return;
+    }
+
+    // Поворот экрана сменил масштаб: стена строится заново.
+    if (cellChanged) {
+      startNewLevel({ advance: false });
       return;
     }
 
