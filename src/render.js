@@ -1,7 +1,7 @@
 window.Jumper = window.Jumper || {};
 
 (() => {
-  const { MAX_JUMPS, DURABLE_HP_MAX, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_COLOR_FILL, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_WARN_MS, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_BLINK_SLOW_MS, BOX_BLINK_FAST_MS, BOX_BLINK_CURVE, BOX_LEVEL_MAX, COLOR_PURPLE, COLOR_PURPLE_RING_BG, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, COLOR_INFECTED, COLOR_BG, COLOR_BLOCK, COLOR_MAP_EDGE, COLOR_MAP_EDGE_LINE, COLOR_STRIPE, STRIPE_PARALLAX, STRIPE_LAYOUT, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, TRAIL_SEGMENTS, TRAIL_SEGMENT_COLORS, COLOR_JUMP_DOT_ON, COLOR_JUMP_DOT_OFF, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_HEART, COLOR_ISLAND, COLOR_ISLAND_EDGE, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, durableColor } = Jumper.config;
+  const { MAX_JUMPS, DURABLE_HP_MAX, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_COLOR_FILL, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_WARN_MS, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_LEVEL_MAX, COLOR_PURPLE, COLOR_PURPLE_RING_BG, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, COLOR_INFECTED, COLOR_BG, COLOR_BLOCK, COLOR_MAP_EDGE, COLOR_MAP_EDGE_LINE, COLOR_STRIPE, STRIPE_PARALLAX, STRIPE_LAYOUT, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, TRAIL_SEGMENTS, TRAIL_SEGMENT_COLORS, COLOR_JUMP_DOT_ON, COLOR_JUMP_DOT_OFF, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_HEART, COLOR_ISLAND, COLOR_ISLAND_EDGE, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, durableColor } = Jumper.config;
   const { world, level, fx, ui, ball, bonuses } = Jumper.state;
   const { ctx } = Jumper;
 
@@ -299,16 +299,11 @@ window.Jumper = window.Jumper || {};
         // предупреждает о смене, даже когда не мигает.
         fill = darkenColor(fill, BOX_DIM_FACTOR);
         inner = darkenColor(inner, BOX_DIM_FACTOR);
-        // Период мигания сжимается к моменту смены цвета. Кривая
-        // нелинейная: в начале окна предупреждения мигание редкое,
-        // основное ускорение приходится на последние секунды.
-        const rest = Math.max(0, Math.min(1, left / BOX_COLOR_WARN_MS));
-        const period = BOX_BLINK_FAST_MS
-          + (BOX_BLINK_SLOW_MS - BOX_BLINK_FAST_MS) * Math.pow(rest, BOX_BLINK_CURVE);
-        // Мигает только акцент: свой цвет, но темнее. У каждого ящика своя
-        // фаза, поэтому они не мигают в унисон.
-        const phase = (ui.nowMs + (box.born % 1000)) % (period * 2);
-        if (phase < period) {
+        // Фаза мигания копится по темпу (см. updateBoxes): тёмная половина
+        // цикла — тёмный акцент, светлая — обычный. У каждого ящика свой
+        // сдвиг фазы, поэтому ящики не мигают в унисон.
+        const phase = ((box.blinkPhase || 0) + (box.blinkOffset || 0)) % 1;
+        if (phase < 0.5) {
           accent = blinkColor(ownColor, BOX_BLINK_FACTOR);
         }
       }
@@ -438,14 +433,21 @@ window.Jumper = window.Jumper || {};
     const radius = Jumper.utils.bonusRadius();
     for (const b of bonuses.active) {
       const t = BONUS_TYPE_BY_ID.get(b.type);
+      // Перед исчезновением усилитель мигает, как техно-ящик перед сменой
+      // цвета: рамка и подпись гаснут в темноту своего цвета.
+      let color = t.color;
+      const phase = ((b.blinkPhase || 0) + (b.blinkOffset || 0)) % 1;
+      if (b.blinking && phase < 0.5) {
+        color = blinkColor(t.color, BOX_BLINK_FACTOR);
+      }
       ctx.beginPath();
       ctx.arc(b.x, b.y + cam, radius, 0, Math.PI * 2);
       ctx.fillStyle = COLOR_BONUS_BG;
       ctx.fill();
       ctx.lineWidth = 2;
-      ctx.strokeStyle = t.color;
+      ctx.strokeStyle = color;
       ctx.stroke();
-      ctx.fillStyle = t.color;
+      ctx.fillStyle = color;
       ctx.font = 'bold 11px Arial, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -790,7 +792,7 @@ window.Jumper = window.Jumper || {};
     drawBall(cam);
     drawMiniBalls(cam);
     drawArcadeBalls(cam);
-    Jumper.boxes.bomb.drawRings(cam);
+    Jumper.boxes.bomb.drawCircles(cam);
     Jumper.boxes.bomb.drawShards(cam);
     Jumper.boxes.last.drawBombs(cam);
     drawBonuses(cam);

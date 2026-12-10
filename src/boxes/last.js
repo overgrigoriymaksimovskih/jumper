@@ -23,7 +23,7 @@ window.Jumper = window.Jumper || {};
     LAST_STRIKE_FUSE_MAX_MS,
     LAST_STRIKE_BLAST_LIFE_MS,
     COLOR_LAST_BOMB,
-    COLOR_BOMB_RING,
+    COLOR_BOMB_CIRCLE,
     COLOR_BG,
     PARTICLE_LIFE_MS,
     FIXED_STEP_MS,
@@ -520,7 +520,7 @@ window.Jumper = window.Jumper || {};
       ctx.arc(x, y, bomb.radius * 0.45, 0, Math.PI * 2);
       ctx.fill();
       ctx.lineWidth = 2;
-      ctx.strokeStyle = COLOR_BOMB_RING;
+      ctx.strokeStyle = COLOR_BOMB_CIRCLE;
       ctx.beginPath();
       ctx.arc(x, y, bomb.radius, 0, Math.PI * 2);
       ctx.stroke();
@@ -537,14 +537,14 @@ window.Jumper = window.Jumper || {};
       ctx.fill();
 
       ctx.globalAlpha = 1 - t;
-      ctx.fillStyle = COLOR_BOMB_RING;
+      ctx.fillStyle = COLOR_BOMB_CIRCLE;
       ctx.beginPath();
       ctx.arc(blast.x, blast.y + cam, blast.radius * 0.45, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.globalAlpha = (1 - t) * 0.9;
       ctx.lineWidth = Math.max(2, 5 * (1 - t));
-      ctx.strokeStyle = COLOR_BOMB_RING;
+      ctx.strokeStyle = COLOR_BOMB_CIRCLE;
       ctx.beginPath();
       ctx.arc(blast.x, blast.y + cam, blast.radius, 0, Math.PI * 2);
       ctx.stroke();

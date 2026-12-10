@@ -83,7 +83,7 @@ window.Jumper = window.Jumper || {};
         particles: fx.particles.length,
         miniBalls: fx.miniBalls.length,
         arcadeBalls: fx.arcadeBalls.length,
-        bombRings: fx.bombRings.length,
+        bombCircles: fx.bombCircles.length,
         bombShards: fx.bombShards.length,
         infected: fx.infection ? fx.infection.infected.length : 0,
         bonuses: bonuses.active.length,
@@ -125,7 +125,7 @@ window.Jumper = window.Jumper || {};
       perfRow('объекты', 'частиц ' + o.particles
         + ' · мини ' + o.miniBalls
         + ' · арка ' + o.arcadeBalls
-        + ' · бомб ' + (o.bombRings + o.bombShards)
+        + ' · бомб ' + (o.bombCircles + o.bombShards)
         + ' · зараж. ' + o.infected
         + ' · бонусов ' + o.bonuses),
       perfRow('экран', snap.canvas.width + '×' + snap.canvas.height

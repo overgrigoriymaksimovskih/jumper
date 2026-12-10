@@ -94,7 +94,7 @@ window.Jumper = window.Jumper || {};
     blackPlatformBlocks: BLACK_PLATFORM_BLOCKS_MIN,
     // Бомба: тикающий ящик, кольца взрыва и осколки.
     bomb: null,
-    bombRings: [],
+    bombCircles: [],
     bombShards: [],
     bombFlash: 0,
     // Последний удар: дождь бомб перед экраном завершения уровня.

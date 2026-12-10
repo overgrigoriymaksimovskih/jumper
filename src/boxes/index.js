@@ -1,7 +1,7 @@
 window.Jumper = window.Jumper || {};
 
 (() => {
-  const { COLOR_PURPLE, COLOR_BROWN, COLOR_WHITE, COLOR_BLACK, COLOR_BOMB, COLOR_LAST_BOX, BOX_GLOW_HITS, BOX_COLOR_ACCENT, BOX_COLOR_CHANGE_MS, BOX_COLOR_WARN_MS, BOX_COLOR_CHANGE_POOL, BOX_LEVEL_MIN, BOX_LEVEL_MAX, boxLevelPower, PARTICLE_LIFE_MS, PARTICLE_COLORS, MINI_BALLS_ACTIVATIONS } = Jumper.config;
+  const { COLOR_PURPLE, COLOR_BROWN, COLOR_WHITE, COLOR_BLACK, COLOR_BOMB, COLOR_LAST_BOX, BOX_GLOW_HITS, BOX_COLOR_ACCENT, BOX_COLOR_CHANGE_MS, BOX_COLOR_CHANGE_RANDOM_MS, BOX_COLOR_WARN_MS, BOX_COLOR_CHANGE_POOL, BOX_LEVEL_MIN, BOX_LEVEL_MAX, boxLevelPower, blinkRate, PARTICLE_LIFE_MS, PARTICLE_COLORS, MINI_BALLS_ACTIVATIONS } = Jumper.config;
   const { level, fx, ui, world } = Jumper.state;
 
   Jumper.boxes = Jumper.boxes || {};
@@ -223,7 +223,7 @@ window.Jumper = window.Jumper || {};
         white: fx.whiteActive || !!fx.whiteImpact,
         lives: fx.lives,
         bomb: !!fx.bomb,
-        bombRings: fx.bombRings.length,
+        bombCircles: fx.bombCircles.length,
         bombShards: fx.bombShards.length,
         lastStrike: fx.lastStrike ? fx.lastStrike.phase : null,
       },
@@ -260,6 +260,13 @@ window.Jumper = window.Jumper || {};
     return pool;
   }
 
+  // Сколько живёт ящик до смены типа: базовое время плюс случайная
+  // добавка. У каждого ящика своё время, поэтому ящики стареют не
+  // одновременно и мигают вразнобой.
+  function rollLifetime() {
+    return BOX_COLOR_CHANGE_MS + Math.random() * BOX_COLOR_CHANGE_RANDOM_MS;
+  }
+
   // Ящик не стареет, если он уже взведён: у бомбы горит фитиль.
   // Также не стареет ящик, которому некуда меняться.
   // Без корректного времени рождения отсчёт бессмысленен: такой ящик
@@ -270,6 +277,11 @@ window.Jumper = window.Jumper || {};
       box.born = ui.nowMs;
       return false;
     }
+    if (typeof box.lifetime !== 'number' || !Number.isFinite(box.lifetime)) {
+      box.lifetime = rollLifetime();
+    }
+    if (typeof box.blinkPhase !== 'number') box.blinkPhase = 0;
+    if (typeof box.blinkOffset !== 'number') box.blinkOffset = Math.random();
     return hasChangeTarget(box);
   }
 
@@ -277,20 +289,31 @@ window.Jumper = window.Jumper || {};
   // null — ящик не меняет цвет.
   function timeToChange(box) {
     if (!isAging(box)) return null;
-    return Math.max(0, BOX_COLOR_CHANGE_MS - (ui.nowMs - box.born));
+    return Math.max(0, box.lifetime - (ui.nowMs - box.born));
   }
 
   // Меняет цвет и тип ящиков, которые вовремя не взяли.
-  function updateBoxes() {
+  // dt — шаг физики: по нему копится фаза мигания.
+  function updateBoxes(dt) {
     const now = ui.nowMs;
     for (const box of level.boxes) {
       if (!isAging(box)) continue;
-      if (now - box.born < BOX_COLOR_CHANGE_MS) continue;
+      const left = Math.max(0, box.lifetime - (now - box.born));
+
+      // Мигание: фаза копится по текущему темпу, поэтому строб идёт
+      // ровно с той частотой, которую задаёт закон, и не сбивается
+      // на быстрых фазах, как было бы при пересчёте по общему времени.
+      if (left <= BOX_COLOR_WARN_MS) {
+        const rate = blinkRate(BOX_COLOR_WARN_MS - left, BOX_COLOR_WARN_MS);
+        box.blinkPhase = (box.blinkPhase + (dt / 1000) * rate) % 1;
+      }
+      if (left > 0) continue;
 
       // Новый тип всегда отличается от текущего.
       const pool = changePool(box);
       if (pool.length === 0) {
         box.born = now;
+        box.lifetime = rollLifetime();
         continue;
       }
       const oldType = BOX_TYPES[box.type];
@@ -299,7 +322,12 @@ window.Jumper = window.Jumper || {};
       // У нового типа своя прокачка: ящик получает текущий уровень этого типа.
       box.level = getBoxLevel(box.type);
       // Отсчёт начинается заново: ящик может менять цвет несколько раз.
+      // Новое время жизни и новая фаза мигания — чтобы ящики не
+      // синхронизировались между собой.
       box.born = now;
+      box.lifetime = rollLifetime();
+      box.blinkPhase = 0;
+      box.blinkOffset = Math.random();
 
       // Небольшая вспышка в старом цвете показывает, что ящик сменился.
       const cx = box.x + box.width / 2;

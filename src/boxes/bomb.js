@@ -6,15 +6,18 @@ window.Jumper = window.Jumper || {};
     DAMAGE_INSTANT,
     BOMB_BLINK_MAX_MS,
     BOMB_BLINK_MIN_MS,
-    BOMB_RING_COUNT,
-    BOMB_RING_INTERVAL_MS,
-    BOMB_RING_JITTER_MS,
-    BOMB_RING_LIFE_MS,
-    BOMB_RING_RADIUS_RATIO,
-    BOMB_RING_SIZE_MIN,
-    BOMB_RING_SIZE_MAX,
+    BOMB_CIRCLE_COUNT,
+    BOMB_CIRCLE_INTERVAL_MS,
+    BOMB_CIRCLE_JITTER_MS,
+    BOMB_CIRCLE_LIFE_MS,
+    BOMB_CIRCLE_GROWTH_MS,
+    BOMB_CIRCLE_RADIUS_RATIO,
+    BOMB_CIRCLE_SIZE_MIN,
+    BOMB_CIRCLE_SIZE_MAX,
+    BOMB_CIRCLE_GROWTH_EXP,
     BOMB_FRAGMENT_SPREAD_X_CELLS,
     BOMB_FRAGMENT_SPREAD_Y_CELLS,
+    BOMB_SPREAD_COUNT_SCALE,
     BOMB_BLAST_RADIUS_CELLS,
     BOMB_SHARD_COUNT,
     BOMB_SHARD_SPEED_MIN,
@@ -23,7 +26,7 @@ window.Jumper = window.Jumper || {};
     BOMB_SHARD_SPEED_BOOST_MAX,
     BOMB_SHARD_SPEED_RAMP_MS,
     BOMB_SHARD_CULL_MARGIN,
-    BOMB_SHARD_SPREAD_ANGLE,
+    BOMB_SHARD_HORIZONTAL_BIAS,
     BOMB_SHARD_ANGLE_JITTER,
     BOMB_SHARD_SCATTER_RADIUS_RATIO,
     BOMB_SHARD_DESTRUCTION_RADIUS,
@@ -33,7 +36,7 @@ window.Jumper = window.Jumper || {};
     BOMB_FLASH_MS,
     BOMB_STUN_MS,
     COLOR_BOMB,
-    COLOR_BOMB_RING,
+    COLOR_BOMB_CIRCLE,
     BOX_COLOR_FILL,
     BOX_COLOR_INNER,
     PARTICLE_TIME_SCALE,
@@ -50,10 +53,9 @@ window.Jumper = window.Jumper || {};
   // создавать новое множество на каждом шаге осколков.
   const destroyedBlocks = new Set();
 
-  // Быстрое затухание скорости кольца.
-  function easeOut(t) {
-    return 1 - (1 - t) * (1 - t);
-  }
+  // Круги взрыва, которые сейчас расширяются: переиспользуется, чтобы за
+  // кадр не создавать новый массив.
+  const activeCircles = [];
 
   // Радиус взрыва: круг задан в клетках мира, поэтому одинаков на любом
   // устройстве. Уровень ящика увеличивает радиус.
@@ -70,9 +72,28 @@ window.Jumper = window.Jumper || {};
     return world.mapW * BOMB_SHARD_SCATTER_RADIUS_RATIO;
   }
 
+  // Направление осколка по доле u (0..1) по кругу. Круг делится на четыре
+  // сектора по 90°: вправо, вниз, влево, вверх. Горизонтальные сектора
+  // (вправо и влево) получают вдвое больше осколков, чем вертикальные
+  // (вниз и вверх), поэтому плотность осколков влево и вправо выше
+  // ровно вдвое.
+  const SHARD_SECTOR = Math.PI / 2;
+  function shardAngle(u) {
+    const bias = BOMB_SHARD_HORIZONTAL_BIAS;
+    const pH = bias / (2 * (bias + 1));
+    const pV = 1 / (2 * (bias + 1));
+    if (u < pH) return -SHARD_SECTOR / 2 + (u / pH) * SHARD_SECTOR;
+    if (u < pH + pV) return SHARD_SECTOR / 2 + ((u - pH) / pV) * SHARD_SECTOR;
+    if (u < 2 * pH + pV) {
+      return SHARD_SECTOR + SHARD_SECTOR / 2 + ((u - pH - pV) / pH) * SHARD_SECTOR;
+    }
+    return 2 * SHARD_SECTOR + SHARD_SECTOR / 2 +
+      ((u - 2 * pH - pV) / pV) * SHARD_SECTOR;
+  }
+
   // Запускает фитиль бомбы на месте открытого ящика.
-  // level — уровень прокачки ящика: на десятом уровне бомба на 40% сильнее
-  // (шире воронка и больше колец), на первом — базовая.
+  // level — уровень прокачки ящика: на десятом уровне бомба в 2 раза сильнее
+  // (шире воронка и больше кругов), на первом — базовая.
   function startBomb(box, level) {
     if (box.armed) return;
     box.armed = true;
@@ -83,44 +104,61 @@ window.Jumper = window.Jumper || {};
       blinkPhase: 0,
       blinkOn: true,
       blastRadiusCells: BOMB_BLAST_RADIUS_CELLS * strength,
-      ringCount: Math.max(1, Math.round(BOMB_RING_COUNT * strength)),
+      circleCount: Math.max(1, Math.round(BOMB_CIRCLE_COUNT * strength)),
     };
   }
 
-  // Взрыв: ящик разлетается на куски, каждый кусок даёт своё кольцо.
+  // Взрыв: ящик разлетается на круги, каждый круг — своя область поражения.
   function explode(bomb) {
     const box = bomb.box;
     const cx = box.x + box.width / 2;
     const cy = box.y + box.height / 2;
     const radius = blastRadius(bomb);
     const cell = Jumper.utils.cellSize();
-    const spreadX = BOMB_FRAGMENT_SPREAD_X_CELLS * cell;
-    const spreadY = BOMB_FRAGMENT_SPREAD_Y_CELLS * cell;
-    const ringCount = bomb.ringCount || BOMB_RING_COUNT;
+    const circleCount = bomb.circleCount || BOMB_CIRCLE_COUNT;
 
-    // Куски разлетаются по месту взрыва как отдельные кратеры: у каждого
-    // своя случайная позиция и свой случайный размер.
-    for (let i = 0; i < ringCount; i++) {
-      // Точка разброса берётся равномерно внутри эллипса, поэтому куски
-      // не липнут к краям и не выстраиваются в ровную линию.
-      const offsetAngle = Math.random() * Math.PI * 2;
-      const offsetDist = Math.sqrt(Math.random());
-      const fxOffset = Math.cos(offsetAngle) * spreadX * offsetDist;
-      const fyOffset = Math.sin(offsetAngle) * spreadY * offsetDist;
+    // Облако поражения расширяется по горизонтали за счёт числа кругов:
+    // каждый дополнительный круг растягивает облако, но слабее, чем растёт
+    // радиус взрыва, поэтому воронка остаётся широкой и низкой.
+    const countFactor = circleCount / BOMB_CIRCLE_COUNT;
+    const spreadScale = 1 + (countFactor - 1) * BOMB_SPREAD_COUNT_SCALE;
+    const spreadX = BOMB_FRAGMENT_SPREAD_X_CELLS * spreadScale * cell;
+    const spreadY = BOMB_FRAGMENT_SPREAD_Y_CELLS * spreadScale * cell;
+
+    // Центры кругов распределены полосой: по горизонтали — равномерными
+    // долями с небольшим случайным сдвигом, по вертикали — случайно, но у
+    // краёв полосы разброс меньше, поэтому облако плоское.
+    const slots = [];
+    for (let i = 0; i < circleCount; i++) {
+      slots.push(((i + 0.5) / circleCount) * 2 - 1);
+    }
+    // Порядок появления перемешан: иначе волна шла бы слева направо.
+    for (let i = slots.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = slots[i];
+      slots[i] = slots[j];
+      slots[j] = tmp;
+    }
+
+    for (let i = 0; i < circleCount; i++) {
+      const slot = slots[i];
+      const jitter = (Math.random() - 0.5) * (1.6 / circleCount);
+      const ux = Math.max(-1, Math.min(1, slot + jitter));
+      const fxOffset = spreadX * ux;
+      const fyOffset = spreadY * (Math.random() * 2 - 1) * (1 - 0.5 * Math.abs(ux));
       const sizeFactor =
-        BOMB_RING_SIZE_MIN + Math.random() * (BOMB_RING_SIZE_MAX - BOMB_RING_SIZE_MIN);
+        BOMB_CIRCLE_SIZE_MIN + Math.random() * (BOMB_CIRCLE_SIZE_MAX - BOMB_CIRCLE_SIZE_MIN);
 
-      fx.bombRings.push({
+      fx.bombCircles.push({
         x: cx + fxOffset,
         y: cy + fyOffset,
         radius: 0,
-        maxRadius: radius * BOMB_RING_RADIUS_RATIO * sizeFactor,
-        cleared: 0,
-        delay: i * BOMB_RING_INTERVAL_MS + Math.random() * BOMB_RING_JITTER_MS,
-        shardRingIndex: i,
-        ringCount,
+        maxRadius: radius * BOMB_CIRCLE_RADIUS_RATIO * sizeFactor,
+        delay: i * BOMB_CIRCLE_INTERVAL_MS + Math.random() * BOMB_CIRCLE_JITTER_MS,
+        circleIndex: i,
+        circleCount,
         age: 0,
-        life: BOMB_RING_LIFE_MS,
+        life: BOMB_CIRCLE_LIFE_MS,
         srcX: cx,
         srcY: cy,
         spawned: false,
@@ -145,23 +183,21 @@ window.Jumper = window.Jumper || {};
     fx.bomb = null;
   }
 
-  // Осколки-оглушалки: вылетают из ящика широким веером вверх и в стороны
-  // с сильным стартовым разгоном, который плавно теряется к концу полёта.
-  function spawnShards(ring) {
-    ring.spawned = true;
+  // Осколки-оглушалки: вылетают из ящика во все стороны с сильным стартовым
+  // разгоном, который плавно теряется к концу полёта.
+  function spawnShards(circle) {
+    circle.spawned = true;
     const scatterRadius = shardScatterRadius();
-    const totalShardCount = (ring.ringCount || BOMB_RING_COUNT) * BOMB_SHARD_COUNT;
+    const circleCount = circle.circleCount || BOMB_CIRCLE_COUNT;
+    const totalShardCount = circleCount * BOMB_SHARD_COUNT;
     for (let i = 0; i < BOMB_SHARD_COUNT; i++) {
-      // Направления всех ракет распределяются равномерно по всему вееру.
-      // Индексы разных кусков чередуются, поэтому в каждом веере есть
-      // направления и влево, и вверх, и вправо. Случайный сдвиг убирает
-      // строгую «расчёсаность» веера.
-      const shardIndex = (i * (ring.ringCount || BOMB_RING_COUNT) + ring.shardRingIndex) % totalShardCount;
-      const side = totalShardCount === 1
-        ? 0
-        : (shardIndex / (totalShardCount - 1)) * 2 - 1;
-      const angle = -Math.PI / 2 + side * BOMB_SHARD_SPREAD_ANGLE +
-        (Math.random() * 2 - 1) * BOMB_SHARD_ANGLE_JITTER;
+      // Направления осколков распределяются по всему кругу. Индексы разных
+      // кругов чередуются, поэтому в каждом веере есть направления и
+      // влево, и вверх, и вправо. Случайный сдвиг убирает строгую
+      // «расчёсаность» веера.
+      const shardIndex = (i * circleCount + circle.circleIndex) % totalShardCount;
+      const u = totalShardCount === 1 ? 0.5 : shardIndex / (totalShardCount - 1);
+      const angle = shardAngle(u) + (Math.random() * 2 - 1) * BOMB_SHARD_ANGLE_JITTER;
 
       // Конечная скорость распределена равномерно в узком диапазоне.
       const speedFraction = (shardIndex + 0.5) / totalShardCount;
@@ -179,12 +215,12 @@ window.Jumper = window.Jumper || {};
       const vy = directionY * startSpeed;
 
       fx.bombShards.push({
-        x: ring.srcX,
-        y: ring.srcY,
-        prevX: ring.srcX,
-        prevY: ring.srcY,
-        originX: ring.srcX,
-        originY: ring.srcY,
+        x: circle.srcX,
+        y: circle.srcY,
+        prevX: circle.srcX,
+        prevY: circle.srcY,
+        originX: circle.srcX,
+        originY: circle.srcY,
         maxRadius: scatterRadius,
         travel: 0,
         vx,
@@ -202,36 +238,68 @@ window.Jumper = window.Jumper || {};
     }
   }
 
-  // Разрушает блоки, накрытые волной взрыва.
-  function clearBlastArea(cx, cy, radius) {
-    const r2 = radius * radius;
+  // Разрушает блоки, накрытые кругами взрыва. Все круги проверяются за один
+  // проход по блокам: кругов теперь много, обходить блоки по кругу было бы
+  // слишком дорого.
+  function clearBlastCircles(circles) {
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const c of circles) {
+      minX = Math.min(minX, c.x - c.radius);
+      maxX = Math.max(maxX, c.x + c.radius);
+      minY = Math.min(minY, c.y - c.radius);
+      maxY = Math.max(maxY, c.y + c.radius);
+    }
+
     Jumper.utils.removeBlocks((b) => {
-      const dx = b.x + b.width / 2 - cx;
-      const dy = b.y + b.height / 2 - cy;
-      return dx * dx + dy * dy <= r2;
+      const bx = b.x + b.width / 2;
+      const by = b.y + b.height / 2;
+      // Грубая отсечка по общей рамке: большинство блоков далеко.
+      if (bx < minX || bx > maxX || by < minY || by > maxY) return false;
+      for (let i = 0; i < circles.length; i++) {
+        const c = circles[i];
+        const dx = bx - c.x;
+        const dy = by - c.y;
+        if (dx * dx + dy * dy <= c.radius * c.radius) return true;
+      }
+      return false;
     }, false, DAMAGE_INSTANT);
   }
 
-  // Обновляет кольца взрыва: каждое расширяется вокруг своего куска.
-  function updateRings(dt) {
-    for (let i = fx.bombRings.length - 1; i >= 0; i--) {
-      const ring = fx.bombRings[i];
-      ring.age += dt;
-      if (ring.age < ring.delay) continue;
+  // Обновляет круги взрыва: каждый быстро разлетается вокруг своего центра.
+  function updateCircles(dt) {
+    activeCircles.length = 0;
+    let grown = false;
 
-      // Куски появляются по очереди и каждый даёт своё кольцо и осколки.
-      if (!ring.spawned) spawnShards(ring);
+    for (let i = fx.bombCircles.length - 1; i >= 0; i--) {
+      const circle = fx.bombCircles[i];
+      circle.age += dt;
+      if (circle.age < circle.delay) continue;
 
-      const t = Math.min(1, (ring.age - ring.delay) / ring.life);
-      ring.radius = ring.maxRadius * easeOut(t);
-
-      // Кольцо сносит блоки в своём круге.
-      if (ring.radius > ring.cleared) {
-        ring.cleared = ring.radius;
-        clearBlastArea(ring.x, ring.y, ring.radius);
+      // Круги появляются по очереди и каждый даёт свои осколки.
+      if (!circle.spawned) {
+        spawnShards(circle);
+        grown = true;
       }
-      if (ring.age >= ring.delay + ring.life) fx.bombRings.splice(i, 1);
+
+      // Радиус растёт быстро: круг почти сразу выходит на полный размер,
+      // как у настоящего взрыва, а не ползёт постепенно. Рост отделён от
+      // жизни круга, поэтому гаснуть круг начинает уже на полном размере.
+      const t = Math.min(1, (circle.age - circle.delay) / BOMB_CIRCLE_GROWTH_MS);
+      const radius = circle.maxRadius * (1 - Math.pow(1 - t, BOMB_CIRCLE_GROWTH_EXP));
+      if (radius > circle.radius) {
+        circle.radius = radius;
+        grown = true;
+      }
+      activeCircles.push(circle);
+
+      if (circle.age >= circle.delay + circle.life) fx.bombCircles.splice(i, 1);
     }
+
+    // Круги сносят блоки в своих кругах: один общий проход на кадр.
+    if (grown && activeCircles.length > 0) clearBlastCircles(activeCircles);
   }
 
   // Осколок сбивает шарик: тот теряет все прыжки, но продолжает лететь.
@@ -251,7 +319,7 @@ window.Jumper = window.Jumper || {};
         life: 500,
         born: ui.nowMs,
         size: 1.5 + Math.random() * 2.5,
-        color: COLOR_BOMB_RING,
+        color: COLOR_BOMB_CIRCLE,
       });
     }
   }
@@ -490,7 +558,7 @@ window.Jumper = window.Jumper || {};
     }
   }
 
-  // Обновляет фитиль, кольца и осколки бомбы.
+  // Обновляет фитиль, круги и осколки бомбы.
   function updateBomb(dt) {
     if (fx.bomb) {
       const bomb = fx.bomb;
@@ -508,7 +576,7 @@ window.Jumper = window.Jumper || {};
       if (bomb.elapsed >= BOMB_FUSE_MS) explode(bomb);
     }
 
-    updateRings(dt);
+    updateCircles(dt);
     updateShards(dt);
 
     // Оглушение шарика длится ограниченное время.
@@ -538,7 +606,7 @@ window.Jumper = window.Jumper || {};
     ctx.fillRect(x, y, w, h);
 
     ctx.lineWidth = 3;
-    ctx.strokeStyle = bomb.blinkOn ? COLOR_BOMB_RING : COLOR_BOMB;
+    ctx.strokeStyle = bomb.blinkOn ? COLOR_BOMB_CIRCLE : COLOR_BOMB;
     ctx.strokeRect(x + 1.5, y + 1.5, w - 3, h - 3);
     ctx.lineWidth = 2;
     ctx.strokeStyle = BOX_COLOR_INNER;
@@ -560,19 +628,22 @@ window.Jumper = window.Jumper || {};
     ctx.globalAlpha = 1;
   }
 
-  // Рисует белые кольца взрыва.
-  function drawRings(cam) {
-    for (const ring of fx.bombRings) {
-      if (ring.age < ring.delay) continue;
-      const t = Math.min(1, (ring.age - ring.delay) / ring.life);
+  // Рисует круги взрыва: залитые белые диски, которые быстро разлетаются.
+  function drawCircles(cam) {
+    for (const circle of fx.bombCircles) {
+      if (circle.age < circle.delay) continue;
+      const t = Math.min(1, (circle.age - circle.delay) / circle.life);
       if (t >= 1) continue;
 
-      ctx.globalAlpha = (1 - t) * 0.9;
-      ctx.lineWidth = Math.max(1, 6 * (1 - t));
-      ctx.strokeStyle = COLOR_BOMB_RING;
+      // Круг — это «дочерний взрыв»: сначала он виден во весь размах,
+      // потом быстро гаснет, чтобы белым не заливался весь экран.
+      // Перекрывающиеся круги складываются в белое облако.
+      const fade = t < 0.35 ? 1 : (1 - t) / 0.65;
+      ctx.globalAlpha = 0.85 * fade;
+      ctx.fillStyle = COLOR_BOMB_CIRCLE;
       ctx.beginPath();
-      ctx.arc(ring.x, ring.y + cam, ring.radius, 0, Math.PI * 2);
-      ctx.stroke();
+      ctx.arc(circle.x, circle.y + cam, circle.radius, 0, Math.PI * 2);
+      ctx.fill();
     }
     ctx.globalAlpha = 1;
   }
@@ -614,7 +685,7 @@ window.Jumper = window.Jumper || {};
 
       // Светлый клиновидный корпус с бирюзовой каймой.
       ctx.globalAlpha = alpha;
-      ctx.fillStyle = COLOR_BOMB_RING;
+      ctx.fillStyle = COLOR_BOMB_CIRCLE;
       ctx.beginPath();
       ctx.moveTo(size * 1.65, 0);
       ctx.lineTo(-size * 0.45, size * 0.72);
@@ -634,7 +705,7 @@ window.Jumper = window.Jumper || {};
   function drawFlash() {
     if (fx.bombFlash <= 0) return;
     ctx.globalAlpha = (fx.bombFlash / BOMB_FLASH_MS) * 0.55;
-    ctx.fillStyle = COLOR_BOMB_RING;
+    ctx.fillStyle = COLOR_BOMB_CIRCLE;
     ctx.fillRect(0, 0, world.screenW, world.screenH);
     ctx.globalAlpha = 1;
   }
@@ -645,7 +716,7 @@ window.Jumper = window.Jumper || {};
     const frac = Math.max(0, fx.ballStunTime / BOMB_STUN_MS);
     ctx.globalAlpha = 0.85;
     ctx.lineWidth = 3;
-    ctx.strokeStyle = COLOR_BOMB_RING;
+    ctx.strokeStyle = COLOR_BOMB_CIRCLE;
     ctx.beginPath();
     ctx.arc(
       ball.x,
@@ -663,7 +734,7 @@ window.Jumper = window.Jumper || {};
     updateBomb,
     stunBall,
     drawBomb,
-    drawRings,
+    drawCircles,
     drawShards,
     drawFlash,
     drawStun,

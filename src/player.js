@@ -321,6 +321,8 @@ window.Jumper = window.Jumper || {};
       Jumper.bonuses.spawnBonus();
       Jumper.bonuses.resetBonusTimer();
     }
+    // Усилители, которые провисели своё время, исчезают.
+    Jumper.bonuses.updateBonuses(dt);
   }
 
   // Плавно обновляет радиус индикатора силы.
@@ -412,7 +414,7 @@ window.Jumper = window.Jumper || {};
     Jumper.boxes.bomb.updateBomb(dt);
     Jumper.boxes.last.updateLastStrike(dt);
     // Ящики, которые вовремя не взяли, меняют цвет и тип.
-    Jumper.boxes.updateBoxes();
+    Jumper.boxes.updateBoxes(dt);
     updateBonusSpawning(dt);
 
     updateIndicator();

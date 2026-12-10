@@ -1,8 +1,26 @@
 window.Jumper = window.Jumper || {};
 
 (() => {
-  const { POWER_REF_HEIGHT, BONUS_ZONE_TOP_CELLS, BONUS_ZONE_BOTTOM_CELLS, BONUS_MIN_DIST_TO_BLOCKS, BONUS_MAX_ACTIVE, BONUS_SLOT_COUNT, BONUS_MIN_DIST_PX, BONUS_SPAWN_MIN_MS, BONUS_SPAWN_MAX_MS, BONUS_MULTIPLIERS, BONUS_MULTIPLIER_HEIGHT_SPREAD, BONUS_MULTIPLIER_HEIGHT_BASE, BONUS_MULTIPLIER_HEIGHT_RANGE, BONUS_SPAWN_POOL } = Jumper.config;
-  const { world, level, ball, bonuses } = Jumper.state;
+  const {
+    POWER_REF_HEIGHT,
+    JUMP_CHAIN_HEIGHT,
+    BONUS_ZONE_BOTTOM_CELLS,
+    BONUS_MIN_DIST_TO_BLOCKS,
+    BONUS_MAX_ACTIVE,
+    BONUS_SLOT_COUNT,
+    BONUS_MIN_DIST_PX,
+    BONUS_SPAWN_MIN_MS,
+    BONUS_SPAWN_MAX_MS,
+    BONUS_MULTIPLIERS,
+    BONUS_MULTIPLIER_JUMPS,
+    BONUS_HEIGHT_PEAK_PROB,
+    BONUS_MULTIPLIER_WEIGHTS,
+    BONUS_LIFETIME_MS,
+    BONUS_EXPIRE_WARN_MS,
+    blinkRate,
+    BONUS_SPAWN_POOL,
+  } = Jumper.config;
+  const { world, level, ball, bonuses, ui } = Jumper.state;
 
   // Общие объекты: переиспользуются, чтобы не мусорить в куче каждый кадр.
   const multipliers = { rxMult: 1, ryMult: 1 };
@@ -64,34 +82,73 @@ window.Jumper = window.Jumper || {};
     }
   }
 
-  // Множитель выбирается по высоте появления: у каждого множителя своя
-  // «своя» высота в зоне, поэтому сильный множитель чаще появляется выше,
-  // а слабый — ниже. Индекс 0 — самый слабый множитель.
-  function pickMultiplierIndex(y, minY, maxY) {
-    const count = BONUS_MULTIPLIERS.length;
-    if (count <= 1) return 0;
-    const span = maxY - minY;
-    // 0 — низ зоны, 1 — верх.
-    const t = span > 0 ? Math.min(1, Math.max(0, (maxY - y) / span)) : 0;
-
-    // Центры предпочтений: слабый множитель тянется к низу зоны, сильный —
-    // к верху. В мире `y` растёт вниз, поэтому верх зоны — это `t` ближе к 1.
-    const inner = 1 - BONUS_MULTIPLIER_HEIGHT_RANGE;
-    const weights = [];
-    let total = 0;
-    for (let i = 0; i < count; i++) {
-      const center = inner / 2 + i / (count - 1) * BONUS_MULTIPLIER_HEIGHT_RANGE;
-      const d = (t - center) / BONUS_MULTIPLIER_HEIGHT_SPREAD;
-      const weight = BONUS_MULTIPLIER_HEIGHT_BASE + Math.exp(-d * d);
-      weights.push(weight);
-      total += weight;
+  // Убирает усилители, которые провисели своё время: если их не взяли,
+  // они исчезают, а перед исчезновением мигают.
+  // dt — шаг физики: по нему копится фаза мигания.
+  function updateBonuses(dt) {
+    const now = ui.nowMs;
+    for (let i = bonuses.active.length - 1; i >= 0; i--) {
+      const b = bonuses.active[i];
+      const left = BONUS_LIFETIME_MS - (now - b.born);
+      if (left <= 0) {
+        bonuses.active.splice(i, 1);
+        continue;
+      }
+      // Мигание перед исчезновением: фаза копится по темпу, поэтому
+      // строб идёт ровно с заданной частотой.
+      if (left <= BONUS_EXPIRE_WARN_MS) {
+        const rate = blinkRate(BONUS_EXPIRE_WARN_MS - left, BONUS_EXPIRE_WARN_MS);
+        b.blinkPhase = (b.blinkPhase + (dt / 1000) * rate) % 1;
+        b.blinking = true;
+      }
     }
+  }
+
+  // Высота, на которой появляется усилитель с данным множителем: чем
+  // больше коэффициент, тем выше. Задана цепочкой прыжков: x2 — второй
+  // прыжок, x3 — третий, x4 — четвёртый.
+  function targetHeight(multIndex) {
+    const jumps = Math.max(1, Math.min(
+      JUMP_CHAIN_HEIGHT.length,
+      BONUS_MULTIPLIER_JUMPS[multIndex] || JUMP_CHAIN_HEIGHT.length
+    ));
+    return world.groundTopY - JUMP_CHAIN_HEIGHT[jumps - 1];
+  }
+
+  // Нижняя граница полосы появления множителя: для самого слабого это низ
+  // зоны над стеной, для остальных — высота предыдущего, более слабого
+  // прыжка. Полосы не пересекаются, поэтому сильный множитель всегда
+  // выше слабого.
+  function bandBottom(multIndex) {
+    if (multIndex <= 0) {
+      return world.groundTopY - BONUS_ZONE_BOTTOM_CELLS * Jumper.utils.cellSize();
+    }
+    return targetHeight(multIndex - 1);
+  }
+
+  // Высота появления: в BONUS_HEIGHT_PEAK_PROB случаев усилитель стоит
+  // ровно на высоте своего прыжка, остальное время — ниже, в своей полосе.
+  function pickHeight(multIndex, minY, maxY) {
+    const top = targetHeight(multIndex);
+    const bottom = bandBottom(multIndex);
+    let y = top;
+    if (Math.random() >= BONUS_HEIGHT_PEAK_PROB) {
+      y = bottom + Math.random() * (top - bottom);
+    }
+    return Math.max(minY, Math.min(maxY, y));
+  }
+
+  // Множитель выбирается по весам: сильный выпадает реже слабого.
+  function pickMultiplierIndex() {
+    const weights = BONUS_MULTIPLIER_WEIGHTS;
+    let total = 0;
+    for (let i = 0; i < weights.length; i++) total += weights[i];
     let roll = Math.random() * total;
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i < weights.length; i++) {
       roll -= weights[i];
       if (roll <= 0) return i;
     }
-    return count - 1;
+    return weights.length - 1;
   }
 
   // Спавнит бонус в доступной верхней зоне.
@@ -100,34 +157,27 @@ window.Jumper = window.Jumper || {};
     if (bonuses.active.length >= BONUS_MAX_ACTIVE || bonuses.on) return;
 
     const radius = Jumper.utils.bonusRadius();
+    const cell = Jumper.utils.cellSize();
 
     let topBlockY = Infinity;
     for (const b of level.blocks) {
       if (b.y < topBlockY) topBlockY = b.y;
     }
 
-    // Зона появления — фиксированная полоса над стеной блоков (в клетках):
-    // на любом устройстве бонус появляется на одной и той же высоте.
-    const cell = Jumper.utils.cellSize();
-    const viewTop = -world.cameraY;
-    const viewBottom = viewTop + world.canvasH;
+    // Полоса появления: сверху — высота цепочки прыжков (выше шарик не
+    // допрыгнет в любом случае), снизу — низ зоны над стеной.
+    const zoneTop = world.groundTopY - JUMP_CHAIN_HEIGHT[JUMP_CHAIN_HEIGHT.length - 1];
+    const zoneBottom = world.groundTopY - BONUS_ZONE_BOTTOM_CELLS * cell;
 
-    let zoneTop = world.groundTopY - BONUS_ZONE_TOP_CELLS * cell;
-    let zoneBottom = world.groundTopY - BONUS_ZONE_BOTTOM_CELLS * cell;
-
-    // Полоса должна попадать в кадр: если она ушла выше, бонус появляется
-    // у верхнего края кадра.
-    if (zoneBottom < viewTop) {
-      zoneTop = viewTop;
-      zoneBottom = viewTop + BONUS_ZONE_BOTTOM_CELLS * cell;
-    }
-
+    // Шарик не допрыгнет выше своей текущей точки: туда усилитель не
+    // ставим, иначе он висел бы недостижимым.
     const maxReachY = (ball.y - ball.radius) - POWER_REF_HEIGHT;
 
-    const minY = Math.max(zoneTop + radius, viewTop + radius, maxReachY);
+    // Усилитель может висеть выше текущего кадра: камера поднимется, когда
+    // шарик прыгнет, и усилитель будет виден.
+    const minY = Math.max(zoneTop, maxReachY);
     const maxY = Math.min(
       zoneBottom - radius,
-      viewBottom - radius,
       topBlockY - BONUS_MIN_DIST_TO_BLOCKS - radius,
       world.groundTopY - radius
     );
@@ -156,10 +206,14 @@ window.Jumper = window.Jumper || {};
     );
     const pool = freeSlots.length > 0 ? freeSlots : slots;
 
+    // Множитель выбирается заранее: от него зависит высота появления.
+    const multIndex = pickMultiplierIndex();
+    const mult = BONUS_MULTIPLIERS[multIndex];
+
     for (let attempt = 0; attempt < 12; attempt++) {
       const slot = pool[Math.floor(Math.random() * pool.length)];
       const x = slot.left + Math.random() * Math.max(0, slot.right - slot.left);
-      const y = minY + Math.random() * (maxY - minY);
+      const y = pickHeight(multIndex, minY, maxY);
       if (isBlockedByIsland(x, y)) continue;
 
       // Усилители не слипаются: между ними держится минимальная дистанция.
@@ -175,9 +229,19 @@ window.Jumper = window.Jumper || {};
       if (tooClose) continue;
 
       const typeId = BONUS_SPAWN_POOL[Math.floor(Math.random() * BONUS_SPAWN_POOL.length)];
-      const multIndex = pickMultiplierIndex(y, minY, maxY);
-      const mult = BONUS_MULTIPLIERS[multIndex];
-      bonuses.active.push({ x, y, type: typeId, mult, multIndex });
+      bonuses.active.push({
+        x,
+        y,
+        type: typeId,
+        mult,
+        multIndex,
+        // Отсчёт жизни: если усилитель не взяли, он исчезнет.
+        born: ui.nowMs,
+        // Фаза мигания перед исчезновением: своя у каждого усилителя.
+        blinkPhase: 0,
+        blinkOffset: Math.random(),
+        blinking: false,
+      });
       return;
     }
   }
@@ -195,5 +259,13 @@ window.Jumper = window.Jumper || {};
       BONUS_SPAWN_MIN_MS + Math.random() * (BONUS_SPAWN_MAX_MS - BONUS_SPAWN_MIN_MS);
   }
 
-  Jumper.bonuses = { getBonusMultipliers, effectivePower, spawnBonus, pickBonus, resetBonusTimer, pruneOffscreen };
+  Jumper.bonuses = {
+    getBonusMultipliers,
+    effectivePower,
+    spawnBonus,
+    pickBonus,
+    resetBonusTimer,
+    pruneOffscreen,
+    updateBonuses,
+  };
 })();

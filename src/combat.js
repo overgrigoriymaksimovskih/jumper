@@ -58,7 +58,9 @@ window.Jumper = window.Jumper || {};
 
   // Удаляет блок и круглый кратер вокруг него.
   // radiusCells — радиус кратера в клетках (по умолчанию базовый).
-  function destroyWithNeighbors(b, radiusCells) {
+  // damage — сколько прочности снимается (по умолчанию одна): если передать
+  // DAMAGE_INSTANT, блок ломается сразу, как от взрыва.
+  function destroyWithNeighbors(b, radiusCells, damage) {
     const cell = Jumper.utils.cellSize();
     const topY = world.groundTopY;
     const c = Math.round((b.x - 0) / cell);
@@ -71,7 +73,12 @@ window.Jumper = window.Jumper || {};
       const dc = bc - c;
       return dr * dr + dc * dc;
     };
-    Jumper.utils.removeBlocks((block) => dist2(block) <= radius * radius, false, DAMAGE_CRATER, spawnDamageSparks);
+    Jumper.utils.removeBlocks(
+      (block) => dist2(block) <= radius * radius,
+      false,
+      damage === undefined ? DAMAGE_CRATER : damage,
+      spawnDamageSparks
+    );
   }
 
   Jumper.combat = { destroyCrater, destroyWithNeighbors, spawnDamageSparks };
