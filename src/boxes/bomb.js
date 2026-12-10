@@ -27,6 +27,8 @@ window.Jumper = window.Jumper || {};
     BOMB_SHARD_SPEED_RAMP_MS,
     BOMB_SHARD_CULL_MARGIN,
     BOMB_SHARD_HORIZONTAL_BIAS,
+    BOMB_SHARD_SIDE_SPREAD_DEG,
+    BOMB_SHARD_SPAWN_OFFSET_CELLS,
     BOMB_SHARD_ANGLE_JITTER,
     BOMB_SHARD_SCATTER_RADIUS_RATIO,
     BOMB_SHARD_DESTRUCTION_RADIUS,
@@ -73,22 +75,31 @@ window.Jumper = window.Jumper || {};
   }
 
   // Направление осколка по доле u (0..1) по кругу. Круг делится на четыре
-  // сектора по 90°: вправо, вниз, влево, вверх. Горизонтальные сектора
-  // (вправо и влево) получают вдвое больше осколков, чем вертикальные
+  // сектора: вправо, вниз, влево, вверх. Боковые сектора узкие
+  // (BOMB_SHARD_SIDE_SPREAD_DEG от горизонтали): боковые осколки летят
+  // строго вбок и выжигают в стене длинные горизонтальные коридоры.
+  // Горизонтальные сектора получают вдвое больше осколков, чем вертикальные
   // (вниз и вверх), поэтому плотность осколков влево и вправо выше
   // ровно вдвое.
-  const SHARD_SECTOR = Math.PI / 2;
+  const SHARD_SIDE_HALF = (BOMB_SHARD_SIDE_SPREAD_DEG * Math.PI) / 180;
   function shardAngle(u) {
     const bias = BOMB_SHARD_HORIZONTAL_BIAS;
     const pH = bias / (2 * (bias + 1));
     const pV = 1 / (2 * (bias + 1));
-    if (u < pH) return -SHARD_SECTOR / 2 + (u / pH) * SHARD_SECTOR;
-    if (u < pH + pV) return SHARD_SECTOR / 2 + ((u - pH) / pV) * SHARD_SECTOR;
-    if (u < 2 * pH + pV) {
-      return SHARD_SECTOR + SHARD_SECTOR / 2 + ((u - pH - pV) / pH) * SHARD_SECTOR;
+    // Вправо: узкий сектор вокруг горизонтали.
+    if (u < pH) return -SHARD_SIDE_HALF + (u / pH) * SHARD_SIDE_HALF * 2;
+    // Вниз: от нижней границы бокового сектора до верхней.
+    if (u < pH + pV) {
+      return SHARD_SIDE_HALF + ((u - pH) / pV) * (Math.PI - SHARD_SIDE_HALF * 2);
     }
-    return 2 * SHARD_SECTOR + SHARD_SECTOR / 2 +
-      ((u - 2 * pH - pV) / pV) * SHARD_SECTOR;
+    // Влево: такой же узкий сектор вокруг горизонтали.
+    if (u < 2 * pH + pV) {
+      return Math.PI - SHARD_SIDE_HALF +
+        ((u - pH - pV) / pH) * SHARD_SIDE_HALF * 2;
+    }
+    // Вверх: остаток круга.
+    return Math.PI + SHARD_SIDE_HALF +
+      ((u - 2 * pH - pV) / pV) * (Math.PI - SHARD_SIDE_HALF * 2);
   }
 
   // Запускает фитиль бомбы на месте открытого ящика.
@@ -214,13 +225,19 @@ window.Jumper = window.Jumper || {};
       const vx = directionX * startSpeed;
       const vy = directionY * startSpeed;
 
+      // Осколок вылетает не из самой точки взрыва, а со смещением вверх-вниз
+      // и вбок: веер получается плотнее, и по бокам блоки выжигаются ровнее.
+      const offsetMax = BOMB_SHARD_SPAWN_OFFSET_CELLS * Jumper.utils.cellSize();
+      const startX = circle.srcX + (Math.random() * 2 - 1) * offsetMax;
+      const startY = circle.srcY + (Math.random() * 2 - 1) * offsetMax;
+
       fx.bombShards.push({
-        x: circle.srcX,
-        y: circle.srcY,
-        prevX: circle.srcX,
-        prevY: circle.srcY,
-        originX: circle.srcX,
-        originY: circle.srcY,
+        x: startX,
+        y: startY,
+        prevX: startX,
+        prevY: startY,
+        originX: startX,
+        originY: startY,
         maxRadius: scatterRadius,
         travel: 0,
         vx,
