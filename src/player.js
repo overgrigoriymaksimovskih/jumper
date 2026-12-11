@@ -408,14 +408,18 @@ window.Jumper = window.Jumper || {};
     const a = fx.ability;
     const projectile = a.projectile;
 
-    // Масштаб кадра. Во время замаха он считается по дуге, чтобы дуга
-    // влезла в кадр вместе с квадратом; пока летит снаряд, масштаб не
-    // меняется, а после выстрела камера возвращается к обычному виду.
-    let zoomTarget = 1;
+    // Масштаб кадра. Во время замаха он один на весь выстрел: камера
+    // отъезжает по размаху выстрела, и мир не ползёт под пальцем.
+    // Если конкретная дуга всё же не влезает в кадр, камера отъезжает
+    // ещё — тогда игрок видит и прицел, и место удара.
+    let zoomTarget = abilityAimZoom(Jumper.ability.aimBounds(), ball.x, ball.y);
     if (a.aiming) {
       const b = Jumper.ability.trajectoryBounds();
-      zoomTarget = b ? abilityAimZoom(b, ball.x, ball.y) : 1;
+      if (b) {
+        zoomTarget = Math.min(zoomTarget, abilityAimZoom(b, ball.x, ball.y));
+      }
     } else if (projectile || a.holdMs > 0) {
+      // Пока летит снаряд, масштаб не меняется.
       zoomTarget = world.aimZoom;
     }
     world.aimZoom += (zoomTarget - world.aimZoom) * CAMERA_LERP;
@@ -458,26 +462,20 @@ window.Jumper = window.Jumper || {};
     world.cameraY = world.aimFocusScreenY / scale - world.aimFocusY;
   }
 
-  // Начало замаха: квадрат должен оказаться под пальцем. Если после
-  // выстрела камера стояла на месте взрыва и квадрат уехал за край экрана,
-  // возвращаем его в кадр — иначе целиться нечем. Если квадрат виден,
-  // он остаётся ровно там, где был: под пальцем ничего не едет.
+  // Начало замаха: квадрат встаёт на своё место в кадре.
+  //
+  // Место квадрата не зависит от того, где он стоит в мире. Раньше оно
+  // бралось из текущего положения: чем выше квадрат на экране, тем
+  // меньше места над ним, тем дальше отъезжала камера и тем сильнее
+  // «кривился» прицел. Теперь квадрат всегда стоит на третьей высоте
+  // кадра: прицел одинаковый на любой высоте, а мир не уезжает из-под
+  // пальца — во время замаха камера не двигает квадрат, меняется
+  // только масштаб.
   function beginAim() {
-    const scale = world.viewScale * world.aimZoom;
-    const sx = (ball.x - world.cameraX) * scale;
-    const sy = (ball.y + world.cameraY) * scale;
-    const margin = ABILITY_CAMERA_EDGE_MARGIN;
-    const inside = sx >= margin && sx <= world.screenW - margin &&
-      sy >= margin && sy <= world.screenH - margin;
     world.aimFocusX = ball.x;
     world.aimFocusY = ball.y;
-    if (inside) {
-      world.aimFocusScreenX = sx;
-      world.aimFocusScreenY = sy;
-    } else {
-      world.aimFocusScreenX = world.screenW / 2;
-      world.aimFocusScreenY = world.screenH * ABILITY_CAMERA_BOTTOM_RATIO;
-    }
+    world.aimFocusScreenX = world.screenW / 2;
+    world.aimFocusScreenY = world.screenH * ABILITY_CAMERA_BOTTOM_RATIO;
   }
 
   // Плавно перемещает камеру за шариком.

@@ -435,19 +435,38 @@ window.Jumper = window.Jumper || {};
     ctx.stroke();
   }
 
+  // Экранные координаты точки мира: во время замаха камера отъезжает
+  // и меняет масштаб, поэтому мир на экране меньше.
+  function screenX(wx) {
+    return (wx - world.cameraX) * world.viewScale * world.aimZoom;
+  }
+
+  function screenY(wy) {
+    return (wy + world.cameraY) * world.viewScale * world.aimZoom;
+  }
+
   // Рисует прицел: дугу полёта снаряда и резинку, оттянутую от квадрата.
-  function drawAbilityAim(cam) {
+  //
+  // Всё рисуется в экранных координатах: во время замаха камера
+  // отъезжает, и мировые размеры превратились бы в нечитаемые точки.
+  // На экране прицел всегда одного размера — независимо от высоты
+  // квадрата и от масштаба кадра.
+  function drawAbilityAim() {
     const a = fx.ability;
     if (!a.active || !a.aiming || a.aim.power <= 0) return;
 
+    const bx = screenX(ball.x);
+    const by = screenY(ball.y);
+
     // Резинка: от квадрата назад, против направления выстрела — как
-    // в Angry Birds. Её длина равна замаху.
-    const pull = a.aim.power * ABILITY_DRAG_MAX_PX;
+    // в Angry Birds. Её длина на экране равна замаху: конец резинки
+    // доходит до пальца.
+    const pull = a.aim.power * ABILITY_DRAG_MAX_PX * world.viewScale;
     ctx.strokeStyle = COLOR_ABILITY_AIM;
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(ball.x, ball.y + cam);
-    ctx.lineTo(ball.x - a.aim.dx * pull, ball.y - a.aim.dy * pull + cam);
+    ctx.moveTo(bx, by);
+    ctx.lineTo(bx - a.aim.dx * pull, by - a.aim.dy * pull);
     ctx.stroke();
 
     // Дуга полёта: точки по траектории снаряда.
@@ -455,7 +474,7 @@ window.Jumper = window.Jumper || {};
     ctx.fillStyle = COLOR_ABILITY_AIM;
     for (let i = 0; i < pts.length; i += 2) {
       ctx.beginPath();
-      ctx.arc(pts[i], pts[i + 1] + cam, ABILITY_AIM_DOT_RADIUS, 0, Math.PI * 2);
+      ctx.arc(screenX(pts[i]), screenY(pts[i + 1]), ABILITY_AIM_DOT_RADIUS, 0, Math.PI * 2);
       ctx.fill();
     }
   }
@@ -474,14 +493,17 @@ window.Jumper = window.Jumper || {};
   }
 
   // Рисует точки оставшихся выстрелов и подсказку под квадратом.
-  function drawAbilityShots(cam) {
+  // Экранные координаты: при отъездевшей камере мировые размеры
+  // превратились бы в нечитаемые точки.
+  function drawAbilityShots() {
     const a = fx.ability;
     if (!a.active) return;
-    const y = ball.y + cam - ball.radius - 26;
+    const bx = screenX(ball.x);
+    const by = screenY(ball.y);
     for (let i = 0; i < ABILITY_SHOTS; i++) {
-      const x = ball.x + (i - (ABILITY_SHOTS - 1) / 2) * 18;
+      const x = bx + (i - (ABILITY_SHOTS - 1) / 2) * 16;
       ctx.beginPath();
-      ctx.arc(x, y, 5, 0, Math.PI * 2);
+      ctx.arc(x, by - 30, 5, 0, Math.PI * 2);
       ctx.fillStyle = i < a.shotsLeft ? COLOR_ABILITY_CIRCLE : COLOR_JUMP_DOT_OFF;
       ctx.fill();
     }
@@ -489,7 +511,7 @@ window.Jumper = window.Jumper || {};
     ctx.font = '12px Arial, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('тяни и отпусти', ball.x, ball.y + cam + ball.radius + 18);
+    ctx.fillText('тяни и отпусти', bx, by + 30);
   }
 
   // Рисует мини-шары.
@@ -1107,9 +1129,7 @@ window.Jumper = window.Jumper || {};
     drawAbilityCircle(cam);
     drawTrail(cam);
     drawBall(cam);
-    drawAbilityAim(cam);
     drawAbilityProjectile(cam);
-    drawAbilityShots(cam);
     drawMiniBalls(cam);
     drawArcadeBalls(cam);
     Jumper.boxes.bomb.drawCircles(cam);
@@ -1124,6 +1144,12 @@ window.Jumper = window.Jumper || {};
     Jumper.boxes.white.drawDrill(cam);
 
     ctx.restore();
+
+    // Прицел снайпера рисуется поверх мира, в экранных координатах:
+    // камера во время замаха отъезжает, и мировые размеры превратились
+    // бы в нечитаемые точки.
+    drawAbilityAim();
+    drawAbilityShots();
 
     // HUD рисуется поверх мира: иначе заливка края карты затирала бы
     // счётчик в левом верхнем углу.

@@ -43,19 +43,22 @@ window.Jumper = window.Jumper || {};
     return ABILITY_CIRCLE_RADIUS_CELLS * Jumper.utils.cellSize();
   }
 
-  // Создаёт круг-портал: по центру экрана, на высоте самого сильного
+  // Создаёт круг-портал: по центру карты, на высоте самого сильного
   // усилителя (x4), чтобы шарик мог до него допрыгнуть.
+  //
+  // Правило одно и понятное: круг всегда появляется в одном и том же
+  // месте — над серединой карты, на высоте x4. Он не телепортируется
+  // вслед за камерой: игрок знает, где его искать.
   function spawnCircle() {
     const radius = circleRadius();
-    const x = world.cameraX + world.canvasW / 2;
+    const x = world.mapW / 2;
     const y = Jumper.bonuses.topHeight();
     fx.ability.circle = { x, y, radius };
     return true;
   }
 
   // Обновляет круг: он появляется, когда его нет, и возвращается после
-  // использования. Если круг ушёл за край экрана, он возвращается в
-  // центр — иначе до него невозможно добраться.
+  // использования. Место у круга постоянное: центр карты и высота x4.
   function updateCircle(dt) {
     const a = fx.ability;
     if (!isEnabled()) {
@@ -66,15 +69,7 @@ window.Jumper = window.Jumper || {};
     // Пока идёт режим снайпера, круг не появляется: он вернётся после
     // того, как режим закончится.
     if (a.active) return;
-    if (a.circle) {
-      const margin = a.circle.radius * 2;
-      const left = world.cameraX - margin;
-      const right = world.cameraX + world.canvasW + margin;
-      if (a.circle.x < left || a.circle.x > right) {
-        a.circle.x = world.cameraX + world.canvasW / 2;
-      }
-      return;
-    }
+    if (a.circle) return;
     if (a.circleTimer > 0) {
       a.circleTimer -= dt;
       if (a.circleTimer > 0) return;
@@ -438,6 +433,23 @@ window.Jumper = window.Jumper || {};
     if (a.shotsLeft <= 0) deactivate();
   }
 
+  // Предельный размах выстрела из квадрата: камера отъезжает так, чтобы
+  // в кадр влезло всё, что может вылететь из квадрата.
+  //
+  // Размах считается от высоты квадрата, поэтому масштаб кадра один на
+  // весь выстрел: во время замаха мир не ползёт под пальцем, а прицел
+  // одинаково работает, где бы квадрат ни стоял.
+  function aimBounds() {
+    // Снаряд не поднимается выше, чем позволяет его скорость.
+    const rise = (ABILITY_SHOT_SPEED_MAX * ABILITY_SHOT_SPEED_MAX) / (2 * GRAVITY);
+    return {
+      minX: ball.x,
+      maxX: ball.x,
+      minY: ball.y - rise,
+      maxY: world.groundTopY,
+    };
+  }
+
   // Обновляет всю абилку: круг, попадание в круг, полёт снаряда.
   function updateAbility(dt) {
     const a = fx.ability;
@@ -463,5 +475,6 @@ window.Jumper = window.Jumper || {};
     updateAbility,
     circleRadius,
     trajectoryBounds,
+    aimBounds,
   };
 })();
