@@ -377,48 +377,64 @@ window.Jumper = window.Jumper || {};
   }
 
   // Камера в режиме снайпера: кадр строится вокруг точки, за которой мы
-  // следим, — летящего шара, разряда молнии или квадрата.
+  // следим, — летящего шара, остановившегося шара, разряда молнии или
+  // квадрата.
   //
-  // Масштаб кадра в режиме снайпера не меняется: мир не уменьшается и не
-  // увеличивается, камера только переезжает. Поэтому прицел выглядит
-  // одинаково на любой высоте квадрата.
+  // Масштаб кадра меняется только перед молнией: камера отъезжает так,
+  // чтобы все шары вошли в кадр, а потом возвращается к обычному
+  // масштабу, когда встаёт обратно на квадрат.
   function updateCameraAbility() {
     const a = fx.ability;
     const flying = Jumper.ability.flyingBall();
 
-    // Масштаб всегда 1: в снайперском режиме кадр не отдаляется.
-    world.aimZoom = 1;
+    // Куда смотрит камера и в каком масштабе.
+    let targetZoom = 1;
+    let targetFocusX = ball.x;
+    let targetFocusY = ball.y;
+    let targetScreenX = world.screenW / 2;
+    let targetScreenY = world.screenH * ABILITY_CAMERA_TOP_RATIO;
 
     if (a.aiming) {
       // Квадрат стоит под пальцем: он не двигается, поэтому и мир не
       // уезжает из-под пальца — масштаб кадра не меняется.
-      world.aimFocusX = ball.x;
-      world.aimFocusY = ball.y;
+      targetFocusX = ball.x;
+      targetFocusY = ball.y;
     } else if (a.lightning) {
-      // Камера показывает разряд молнии.
-      world.aimFocusX += (a.lightning.centerX - world.aimFocusX) * CAMERA_LERP;
-      world.aimFocusY += (a.lightning.centerY - world.aimFocusY) * CAMERA_LERP;
+      // Камера показывает разряд молнии и все шары сразу.
+      targetZoom = a.lightning.zoom;
+      targetFocusX = a.lightning.fitCenterX;
+      targetFocusY = a.lightning.fitCenterY;
+      targetScreenY = world.screenH / 2;
     } else if (flying) {
       // Камера едет за летящим шаром.
-      world.aimFocusX += (flying.x - world.aimFocusX) * CAMERA_LERP;
-      world.aimFocusY += (flying.y - world.aimFocusY) * CAMERA_LERP;
+      targetFocusX = flying.x;
+      targetFocusY = flying.y;
+      targetScreenY = world.screenH / 2;
+    } else if (a.holdMs > 0) {
+      // Шар остановился: камера стоит на нём, чтобы игрок увидел, куда
+      // тот упал.
+      targetFocusX = a.holdX;
+      targetFocusY = a.holdY;
+      targetScreenY = world.screenH / 2;
     } else {
-      // Между выстрелами камера возвращается к квадрату.
-      world.aimFocusX += (ball.x - world.aimFocusX) * CAMERA_LERP;
-      world.aimFocusY += (ball.y - world.aimFocusY) * CAMERA_LERP;
+      // Между выстрелами и после молнии камера возвращается к квадрату.
+      targetFocusX = ball.x;
+      targetFocusY = ball.y;
     }
 
-    // Экранное место фокуса. Во время замаха оно неподвижно: квадрат
-    // остаётся под пальцем. В остальное время фокус переезжает — сначала
-    // в середину кадра (шар или разряд), потом на место квадрата.
+    // Фокус и его экранное место переезжают плавно. Во время замаха они
+    // неподвижны: квадрат остаётся под пальцем. В остальное время фокус
+    // переезжает — сначала в середину кадра (шар или разряд), потом на
+    // место квадрата.
     if (!a.aiming) {
-      const targetX = world.screenW / 2;
-      const targetY = (flying || a.lightning)
-        ? world.screenH / 2
-        : world.screenH * ABILITY_CAMERA_TOP_RATIO;
-      world.aimFocusScreenX += (targetX - world.aimFocusScreenX) * CAMERA_LERP;
-      world.aimFocusScreenY += (targetY - world.aimFocusScreenY) * CAMERA_LERP;
+      world.aimFocusX += (targetFocusX - world.aimFocusX) * CAMERA_LERP;
+      world.aimFocusY += (targetFocusY - world.aimFocusY) * CAMERA_LERP;
+      world.aimFocusScreenX += (targetScreenX - world.aimFocusScreenX) * CAMERA_LERP;
+      world.aimFocusScreenY += (targetScreenY - world.aimFocusScreenY) * CAMERA_LERP;
     }
+    // Масштаб меняется плавно: отъезд под шары и возврат к обычному
+    // кадру не должны быть рывком.
+    world.aimZoom += (targetZoom - world.aimZoom) * CAMERA_LERP;
 
     applyAimCamera();
   }

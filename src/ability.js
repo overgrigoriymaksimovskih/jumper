@@ -19,11 +19,19 @@ window.Jumper = window.Jumper || {};
     ABILITY_BOUNCE_RESTITUTION,
     ABILITY_BALL_TRAIL_LENGTH,
     ABILITY_BALL_TRAIL_DURATION,
+    ABILITY_BALL_BOUNCE_COUNT,
+    ABILITY_BALL_BOUNCE_RESTITUTION,
+    ABILITY_BALL_BOUNCE_MIN_SPEED,
+    ABILITY_BALL_IGNORE_MS,
+    ABILITY_BALL_SETTLE_HOLD_MS,
     ABILITY_LIGHTNING_MS,
     ABILITY_LIGHTNING_SEGMENTS,
     ABILITY_LIGHTNING_JITTER,
     ABILITY_LIGHTNING_DEPTH,
     ABILITY_LIGHTNING_BLOCK_RADIUS,
+    ABILITY_FIT_MARGIN_PX,
+    ABILITY_MIN_ZOOM,
+    ABILITY_RETURN_MS,
     ABILITY_CAMERA_TOP_RATIO,
     GRAVITY,
     MAX_FALL_SPEED,
@@ -98,6 +106,11 @@ window.Jumper = window.Jumper || {};
     a.trajectory.length = 0;
     a.balls.length = 0;
     a.lightning = null;
+    a.phase = 'aim';
+    a.holdMs = 0;
+    a.holdX = 0;
+    a.holdY = 0;
+    a.returnMs = 0;
     a.circle = null;
     a.circleTimer = ABILITY_CIRCLE_RESPAWN_MS;
 
@@ -129,6 +142,9 @@ window.Jumper = window.Jumper || {};
     a.trajectory.length = 0;
     a.balls.length = 0;
     a.lightning = null;
+    a.phase = 'aim';
+    a.holdMs = 0;
+    a.returnMs = 0;
     // Круг вернётся через несколько секунд после конца режима.
     a.circleTimer = ABILITY_CIRCLE_RESPAWN_MS;
     ball.airborne = true;
@@ -141,6 +157,12 @@ window.Jumper = window.Jumper || {};
     ball.touchedGround = false;
     ball.power = POWER_MIN;
     // Камера возвращается к обычному виду: дальше шарик падает сам.
+    // Фокус при этом ставится точно на квадрат, иначе на смене мода
+    // камера дёрнулась бы на остаток пути.
+    world.aimFocusX = ball.x;
+    world.aimFocusY = ball.y;
+    world.aimFocusScreenX = world.screenW / 2;
+    world.aimFocusScreenY = world.screenH * ABILITY_CAMERA_TOP_RATIO;
     if (Jumper.player) Jumper.player.resetAbilityCamera();
     ui.activePointerId = null;
     ui.activeTapX = 0;
@@ -161,8 +183,10 @@ window.Jumper = window.Jumper || {};
   // Начало замаха: палец опустился, дальше его тянут.
   function handlePointerDown(x, y) {
     if (!fx.ability.active) return;
-    // Пока бьёт молния, целиться нельзя.
+    // Пока бьёт молния или камера возвращается к квадрату, целиться
+    // нельзя.
     if (fx.ability.lightning) return;
+    if (fx.ability.phase !== 'aim') return;
     fx.ability.aiming = true;
     // Камера встаёт на квадрат: он должен быть под пальцем.
     if (Jumper.player) Jumper.player.beginAim();
@@ -283,8 +307,10 @@ window.Jumper = window.Jumper || {};
     const a = fx.ability;
     if (!a.active || !a.aiming) return;
     a.aiming = false;
-    // Пока бьёт молния, стрелять нельзя.
+    // Пока бьёт молния или камера возвращается к квадрату, стрелять
+    // нельзя.
     if (a.lightning) return;
+    if (a.phase !== 'aim') return;
     if (a.shotsLeft <= 0) return;
     // Слишком короткий замах выстрелом не считается.
     if (a.aim.power < ABILITY_DRAG_MIN_RATIO) return;
@@ -308,6 +334,12 @@ window.Jumper = window.Jumper || {};
       alive: true,
       // Остановился ли шар: лежащий шар остаётся на месте.
       resting: false,
+      // Сколько отскоков от блоков у шара осталось.
+      bouncesLeft: ABILITY_BALL_BOUNCE_COUNT,
+      // Блок, о который шар только что ударился: следующим касанием он
+      // не считается, иначе отскок превращается в дрожание на месте.
+      ignore: null,
+      ignoreUntil: 0,
       born: ui.nowMs,
       // Тонкий хвост шара.
       trail: [],
@@ -331,8 +363,9 @@ window.Jumper = window.Jumper || {};
     }
   }
 
-  // Шар остановился: если он падал сверху — ложится на верх блока,
-  // иначе прилипает к стене с той стороны, откуда прилетел.
+  // Шар остановился окончательно: ложится на место и больше не
+  // двигается. Если он падал сверху — ложится на верх блока, иначе
+  // прилипает к стене с той стороны, откуда прилетел.
   function landOnBlock(b, block) {
     const cx = block.x + block.width / 2;
     const overlaps = b.x + b.radius > block.x && b.x - b.radius < block.x + block.width;
@@ -352,8 +385,71 @@ window.Jumper = window.Jumper || {};
     b.resting = true;
   }
 
-  // Полёт шаров: они летят по дуге, оставляют тонкий хвост и останавливаются
-  // там, где встретили блок. Взрыва нет: шар просто ложится на место.
+  // Шар ударился о блок и ещё может отскочить: он не замирает, а
+  // отскакивает и летит дальше.
+  //
+  // Удар сверху — шар подпрыгивает и гасит горизонтальную скорость;
+  // удар снизу — шар отскакивает вниз; удар сбоку — шар отлетает от
+  // стены вбок. Скорость после отскока не меньше минимальной, иначе
+  // отскок не видно.
+  function bounceOffBlock(b, block, prevY) {
+    if (b.bouncesLeft <= 0) return false;
+    // Откуда пришёл удар: за шаг шар сдвинулся на moveY, и его кромки
+    // до шага сравниваются с краями блока с допуском на этот сдвиг.
+    // Так быстрый шар, который нырнул в блок на полкадра, всё равно
+    // считается упавшим сверху.
+    const moveY = b.y - prevY;
+    const bottomBefore = prevY + b.radius;
+    const topBefore = prevY - b.radius;
+    const blockBottom = block.y + block.height;
+    const fromAbove = b.vy > 0 && bottomBefore <= block.y + moveY + 1;
+    const fromBelow = b.vy < 0 && topBefore >= blockBottom - moveY - 1;
+    b.bouncesLeft -= 1;
+    // Тот же блок следующим касанием не считается: иначе шар цепляет
+    // его снова и отскок превращается в дрожание на месте.
+    b.ignore = block;
+    b.ignoreUntil = ui.nowMs + ABILITY_BALL_IGNORE_MS;
+    if (fromAbove) {
+      b.y = block.y - b.radius;
+      b.vy = -Math.max(
+        Math.abs(b.vy) * ABILITY_BALL_BOUNCE_RESTITUTION,
+        ABILITY_BALL_BOUNCE_MIN_SPEED
+      );
+      b.vx *= ABILITY_BALL_BOUNCE_RESTITUTION;
+    } else if (fromBelow) {
+      b.y = blockBottom + b.radius;
+      b.vy = Math.max(
+        Math.abs(b.vy) * ABILITY_BALL_BOUNCE_RESTITUTION,
+        ABILITY_BALL_BOUNCE_MIN_SPEED
+      );
+    } else {
+      // Удар сбоку: шар отлетает от стены вбок.
+      const kick = Math.max(
+        Math.abs(b.vx) * ABILITY_BALL_BOUNCE_RESTITUTION,
+        ABILITY_BALL_BOUNCE_MIN_SPEED
+      );
+      if (b.x < block.x + block.width / 2) {
+        b.x = block.x - b.radius;
+        b.vx = -kick;
+      } else {
+        b.x = block.x + block.width + b.radius;
+        b.vx = kick;
+      }
+    }
+    return true;
+  }
+
+  // Шар остановился: камера ждёт на этом месте, чтобы игрок увидел,
+  // куда шар упал.
+  function noteSettled(b) {
+    const a = fx.ability;
+    a.holdMs = ABILITY_BALL_SETTLE_HOLD_MS;
+    a.holdX = b.x;
+    a.holdY = b.y;
+  }
+
+  // Полёт шаров: они летят по дуге, оставляют тонкий хвост, отскакивают
+  // от блоков и в конце ложатся на место. Взрыва нет.
   function updateBalls() {
     const a = fx.ability;
     for (const b of a.balls) {
@@ -374,10 +470,15 @@ window.Jumper = window.Jumper || {};
       bounceEdges(b, b.radius);
       updateBallTrail(b, true);
 
-      // Столкновение с блоком: шар останавливается и лежит на месте.
-      const hit = findBlockHit(prevX, prevY, b.x, b.y, b.radius);
+      // Столкновение с блоком: шар отскакивает, а если отскоки кончились
+      // — ложится на место.
+      const ignore = ui.nowMs < b.ignoreUntil ? b.ignore : null;
+      const hit = findBlockHit(prevX, prevY, b.x, b.y, b.radius, ignore);
       if (hit) {
-        landOnBlock(b, hit);
+        if (!bounceOffBlock(b, hit, prevY)) {
+          landOnBlock(b, hit);
+          noteSettled(b);
+        }
         continue;
       }
 
@@ -479,6 +580,32 @@ window.Jumper = window.Jumper || {};
     return { dist: best, along: bestAlong };
   }
 
+  // Масштаб кадра, при котором все шары входят в кадр, и его центр.
+  //
+  // Кадр должен вместить сами шары, запас вокруг них и глубину, на
+  // которую разряд вгрызается в стену. Масштаб меньше единицы — это
+  // отъезд камеры: мир на экране становится мельче.
+  function fitZoomFor(resting) {
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const b of resting) {
+      minX = Math.min(minX, b.x - b.radius);
+      maxX = Math.max(maxX, b.x + b.radius);
+      minY = Math.min(minY, b.y - b.radius);
+      maxY = Math.max(maxY, b.y + b.radius);
+    }
+    const width = (maxX - minX) + ABILITY_FIT_MARGIN_PX * 2;
+    const height = (maxY - minY) + ABILITY_FIT_MARGIN_PX * 2 + ABILITY_LIGHTNING_DEPTH;
+    const zoom = Math.min(1, world.canvasW / width, world.canvasH / height);
+    return {
+      zoom: Math.max(ABILITY_MIN_ZOOM, zoom),
+      centerX: (minX + maxX) / 2,
+      centerY: (minY + maxY) / 2,
+    };
+  }
+
   // Молния бьёт между шарами: она соединяет те, что остались лежать, и
   // выбивает блоки на своём пути.
   function startLightning() {
@@ -492,6 +619,9 @@ window.Jumper = window.Jumper || {};
       deactivate();
       return;
     }
+
+    // Камера отъезжает так, чтобы все шары вошли в кадр.
+    const fit = fitZoomFor(resting);
 
     // Путь разряда: от первого шара к последнему через промежуточные.
     const path = [];
@@ -540,6 +670,10 @@ window.Jumper = window.Jumper || {};
       head: 0,
       centerX: (minX + maxX) / 2,
       centerY: (minY + maxY) / 2,
+      // Отъезд камеры: масштаб и центр, в котором видны все шары.
+      zoom: fit.zoom,
+      fitCenterX: fit.centerX,
+      fitCenterY: fit.centerY,
     };
   }
 
@@ -562,10 +696,12 @@ window.Jumper = window.Jumper || {};
       Jumper.utils.removeBlocks((b) => doomed.has(b), false, Infinity, null);
     }
 
-    // Анимация кончилась: возвращаем обычный режим.
+    // Анимация кончилась: камера возвращается к квадрату, и только потом
+    // режим заканчивается — смена мода не должна дёргать кадр.
     if (L.elapsed >= ABILITY_LIGHTNING_MS) {
       a.lightning = null;
-      deactivate();
+      a.phase = 'return';
+      a.returnMs = ABILITY_RETURN_MS;
     }
   }
 
@@ -602,7 +738,9 @@ window.Jumper = window.Jumper || {};
 
   // Ищет блок, в который попал снаряд. Проверяется весь отрезок
   // движения: снаряд быстрый, за один шаг он может пройти сквозь блок.
-  function findBlockHit(x1, y1, x2, y2, radius) {
+  // ignore — блок, который не считается касанием: шар только что от
+  // него отскочил, и тот же блок не должен считаться новым ударом.
+  function findBlockHit(x1, y1, x2, y2, radius, ignore) {
     const cell = Jumper.utils.cellSize();
     const map = columnIndex();
     // Колонки, которые задел отрезок полёта, с запасом в одну клетку
@@ -613,6 +751,7 @@ window.Jumper = window.Jumper || {};
       const list = map.get(c);
       if (!list) continue;
       for (const b of list) {
+        if (ignore && b === ignore) continue;
         const cx = b.x + b.width / 2;
         const cy = b.y + b.height / 2;
         // Половина диагонали блока: снаряд считается зацепившим блок,
@@ -651,15 +790,30 @@ window.Jumper = window.Jumper || {};
     updateCircle(dt);
     checkCircleHit();
     if (!a.active) return;
+    // Камера возвращается к квадрату после разряда: ждать, пока она
+    // вернётся, не нужно — просто ждём конца отсчёта.
+    if (a.phase === 'return') {
+      a.returnMs -= dt;
+      if (a.returnMs <= 0) deactivate();
+      return;
+    }
     // Молния идёт: игрок просто ждёт, пока всё доиграет.
     if (a.lightning) {
       updateLightning(dt);
       return;
     }
     updateBalls();
+    // Камера ждёт на месте, пока шар окончательно остановился.
+    if (a.holdMs > 0) {
+      a.holdMs -= dt;
+      if (a.holdMs < 0) a.holdMs = 0;
+    }
     // Все три шара выстрелены и остановились: между ними проскакивает
     // молния, и после неё режим заканчивается.
-    if (a.shotsLeft <= 0 && a.balls.length >= ABILITY_SHOTS && allBallsSettled()) {
+    if (a.shotsLeft <= 0 &&
+        a.balls.length >= ABILITY_SHOTS &&
+        allBallsSettled() &&
+        a.holdMs <= 0) {
       startLightning();
     }
   }
