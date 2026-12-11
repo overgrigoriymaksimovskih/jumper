@@ -1,7 +1,7 @@
 window.Jumper = window.Jumper || {};
 
 (() => {
-  const { MAX_JUMPS, DURABLE_HP_MAX, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_COLOR_FILL, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_WARN_MS, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_LEVEL_MAX, UPGRADE_LEVEL_MAX, ABILITY_SHOTS, ABILITY_AIM_DOT_RADIUS, ABILITY_DRAG_MAX_PX, COLOR_PURPLE, COLOR_PURPLE_RING_BG, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, COLOR_INFECTED, COLOR_BG, COLOR_BLOCK, COLOR_MAP_EDGE, COLOR_MAP_EDGE_LINE, COLOR_STRIPE, STRIPE_PARALLAX, STRIPE_LAYOUT, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, TRAIL_SEGMENTS, TRAIL_SEGMENT_COLORS, COLOR_JUMP_DOT_ON, COLOR_JUMP_DOT_OFF, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_ABILITY_CIRCLE, COLOR_ABILITY_CIRCLE_FILL, COLOR_ABILITY_AIM, COLOR_ABILITY_PROJECTILE, COLOR_ABILITY_PROJECTILE_STROKE, COLOR_ABILITY_SQUARE, COLOR_ABILITY_SQUARE_STROKE, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_HEART, COLOR_ISLAND, COLOR_ISLAND_EDGE, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, durableColor } = Jumper.config;
+  const { MAX_JUMPS, DURABLE_HP_MAX, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_COLOR_FILL, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_WARN_MS, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_LEVEL_MAX, UPGRADE_LEVEL_MAX, ABILITY_SHOTS, ABILITY_AIM_DOT_RADIUS, ABILITY_AIM_DOT_COUNT, ABILITY_AIM_DOT_MIN_ALPHA, ABILITY_DRAG_MAX_PX, COLOR_PURPLE, COLOR_PURPLE_RING_BG, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, COLOR_INFECTED, COLOR_BG, COLOR_BLOCK, COLOR_MAP_EDGE, COLOR_MAP_EDGE_LINE, COLOR_STRIPE, STRIPE_PARALLAX, STRIPE_LAYOUT, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, TRAIL_SEGMENTS, TRAIL_SEGMENT_COLORS, COLOR_JUMP_DOT_ON, COLOR_JUMP_DOT_OFF, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_ABILITY_CIRCLE, COLOR_ABILITY_CIRCLE_FILL, COLOR_ABILITY_AIM, COLOR_ABILITY_PROJECTILE, COLOR_ABILITY_PROJECTILE_STROKE, COLOR_ABILITY_SQUARE, COLOR_ABILITY_SQUARE_STROKE, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_HEART, COLOR_ISLAND, COLOR_ISLAND_EDGE, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, durableColor } = Jumper.config;
   const { world, level, fx, ui, ball, bonuses } = Jumper.state;
   const { ctx } = Jumper;
 
@@ -445,12 +445,50 @@ window.Jumper = window.Jumper || {};
     return (wy + world.cameraY) * world.viewScale * world.aimZoom;
   }
 
+  // Равномерно расставляет точки ломаной: count точек через равные
+  // промежутки по длине пути. Так прицел всегда состоит из одинакового
+  // числа кружочков, сколько бы длинной ни была дуга.
+  function sampleEvenly(points, count) {
+    const n = Math.floor(points.length / 2);
+    if (n === 0) return [];
+    if (n === 1 || count < 2) return [[points[0], points[1]]];
+
+    // Длины отрезков ломаной и общая длина пути.
+    const segLen = [];
+    let total = 0;
+    for (let i = 0; i < n - 1; i++) {
+      const dx = points[(i + 1) * 2] - points[i * 2];
+      const dy = points[(i + 1) * 2 + 1] - points[i * 2 + 1];
+      const len = Math.sqrt(dx * dx + dy * dy);
+      segLen.push(len);
+      total += len;
+    }
+    if (total <= 0) return [[points[0], points[1]]];
+
+    const out = [];
+    let seg = 0;
+    let acc = 0;
+    for (let k = 0; k < count; k++) {
+      const target = (k / (count - 1)) * total;
+      while (seg < segLen.length - 1 && acc + segLen[seg] < target) {
+        acc += segLen[seg];
+        seg++;
+      }
+      const t = segLen[seg] > 0 ? (target - acc) / segLen[seg] : 0;
+      const x0 = points[seg * 2];
+      const y0 = points[seg * 2 + 1];
+      const x1 = points[(seg + 1) * 2];
+      const y1 = points[(seg + 1) * 2 + 1];
+      out.push([x0 + (x1 - x0) * t, y0 + (y1 - y0) * t]);
+    }
+    return out;
+  }
+
   // Рисует прицел: дугу полёта снаряда и резинку, оттянутую от квадрата.
   //
-  // Всё рисуется в экранных координатах: во время замаха камера
-  // отъезжает, и мировые размеры превратились бы в нечитаемые точки.
-  // На экране прицел всегда одного размера — независимо от высоты
-  // квадрата и от масштаба кадра.
+  // Всё рисуется в экранных координатах: мировые размеры превратились бы
+  // в нечитаемые точки. На экране прицел всегда одного размера —
+  // независимо от высоты квадрата и от масштаба кадра.
   function drawAbilityAim() {
     const a = fx.ability;
     if (!a.active || !a.aiming || a.aim.power <= 0) return;
@@ -469,14 +507,20 @@ window.Jumper = window.Jumper || {};
     ctx.lineTo(bx - a.aim.dx * pull, by - a.aim.dy * pull);
     ctx.stroke();
 
-    // Дуга полёта: точки по траектории снаряда.
-    const pts = a.trajectory;
+    // Дуга полёта: ровно ABILITY_AIM_DOT_COUNT кружочков, равномерно
+    // разложенных по траектории. Прозрачность падает от первой точки к
+    // последней: последняя видна на ABILITY_AIM_DOT_MIN_ALPHA.
+    const path = [ball.x, ball.y].concat(a.trajectory);
+    const dots = sampleEvenly(path, ABILITY_AIM_DOT_COUNT);
     ctx.fillStyle = COLOR_ABILITY_AIM;
-    for (let i = 0; i < pts.length; i += 2) {
+    for (let i = 0; i < dots.length; i++) {
+      const t = dots.length > 1 ? i / (dots.length - 1) : 0;
+      ctx.globalAlpha = 1 - t * (1 - ABILITY_AIM_DOT_MIN_ALPHA);
       ctx.beginPath();
-      ctx.arc(screenX(pts[i]), screenY(pts[i + 1]), ABILITY_AIM_DOT_RADIUS, 0, Math.PI * 2);
+      ctx.arc(screenX(dots[i][0]), screenY(dots[i][1]), ABILITY_AIM_DOT_RADIUS, 0, Math.PI * 2);
       ctx.fill();
     }
+    ctx.globalAlpha = 1;
   }
 
   // Рисует снаряд снайпера.

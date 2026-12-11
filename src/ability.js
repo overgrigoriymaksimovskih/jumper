@@ -8,6 +8,7 @@ window.Jumper = window.Jumper || {};
     ABILITY_PROJECTILE_RADIUS_RATIO,
     ABILITY_DRAG_MAX_PX,
     ABILITY_DRAG_MIN_RATIO,
+    ABILITY_POWER_CURVE,
     ABILITY_AIM_DOT_STEP,
     ABILITY_SHOT_SPEED_MIN,
     ABILITY_SHOT_SPEED_MAX,
@@ -15,6 +16,7 @@ window.Jumper = window.Jumper || {};
     ABILITY_EXIT_HOP_SPEED,
     ABILITY_PROJECTILE_LIFE_MS,
     ABILITY_BOUNCE_RESTITUTION,
+    ABILITY_CAMERA_TOP_RATIO,
     ABILITY_CAMERA_HOLD_MS,
     GRAVITY,
     MAX_FALL_SPEED,
@@ -102,12 +104,15 @@ window.Jumper = window.Jumper || {};
     ball.airborne = false;
     ball.power = 0;
     ball.falling = false;
-    // Камера снайпера встаёт на текущее место квадрата: переход без рывка.
+    // Камера сразу ставит квадрат на место: по центру экрана и на трети
+    // высоты сверху. Целиться можно сразу — не надо ждать, пока камера
+    // доедет до квадрата.
     world.aimZoom = 1;
     world.aimFocusX = ball.x;
     world.aimFocusY = ball.y;
-    world.aimFocusScreenX = (ball.x - world.cameraX) * world.viewScale;
-    world.aimFocusScreenY = (ball.y + world.cameraY) * world.viewScale;
+    world.aimFocusScreenX = world.screenW / 2;
+    world.aimFocusScreenY = world.screenH * ABILITY_CAMERA_TOP_RATIO;
+    if (Jumper.player) Jumper.player.applyAimCamera();
     ui.activePointerId = null;
     ui.activeTapX = 0;
   }
@@ -183,7 +188,10 @@ window.Jumper = window.Jumper || {};
     }
     a.aim.dx = dx / len;
     a.aim.dy = dy / len;
-    a.aim.power = Math.min(1, len / ABILITY_DRAG_MAX_PX);
+    // Сила растёт быстрее замаха: показатель меньше единицы, поэтому
+    // половина замаха даёт больше половины силы, а полный замах — полную.
+    const t = Math.min(1, len / ABILITY_DRAG_MAX_PX);
+    a.aim.power = Math.pow(t, ABILITY_POWER_CURVE);
     computeTrajectory();
   }
 
