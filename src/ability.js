@@ -24,13 +24,10 @@ window.Jumper = window.Jumper || {};
     ABILITY_BALL_IGNORE_MS,
     ABILITY_BALL_SETTLE_HOLD_MS,
     ABILITY_LIGHTNING_MS,
+    ABILITY_LIGHTNING_ZIG_SPACING,
     ABILITY_LIGHTNING_ZIG_MIN,
     ABILITY_LIGHTNING_ZIG_MAX,
-    ABILITY_LIGHTNING_ZIG_STEP,
     ABILITY_LIGHTNING_ZIG_AMP,
-    ABILITY_LIGHTNING_ZIG_GAIN,
-    ABILITY_LIGHTNING_ZIG_AMP_MAX,
-    ABILITY_LIGHTNING_ZIG_AMP_MIN,
     ABILITY_LIGHTNING_BLOCK_RADIUS,
     ABILITY_LIGHTNING_MAX_BLOCKS,
     ABILITY_FIT_MARGIN_PX,
@@ -601,9 +598,9 @@ window.Jumper = window.Jumper || {};
   // Строит зигзаг разряда между двумя точками.
   //
   // Зигзаг настоящий: разряд отходит от прямой то в одну сторону, то в
-  // другую. Именно по зигзагу молния выжигает стену, поэтому число
-  // зигзагов и их глубина — это и есть сила удара: чем больше разброс
-  // шаров по высоте, тем длиннее зигзаг и тем больше он выбивает.
+  // другую. Именно по зигзагу молния выжигает стену. Глубина зуба
+  // одинаковая на всём разряде, а число зубьев зависит только от длины
+  // пути: разброс шаров по высоте на силу удара не влияет.
   //
   // Концы разряда идут точно по шарам, а сама ломаная уходит вбок от
   // прямой — перпендикулярно к пути.
@@ -626,22 +623,48 @@ window.Jumper = window.Jumper || {};
     return pts;
   }
 
+  // Сколько зубцов делает разряд на участке пути.
+  //
+  // Зубцы идут через одинаковое расстояние, поэтому длинный путь
+  // получает больше зубцов, но выглядит так же, как короткий: иначе
+  // на длинном разряде зубцы разбегаются и он смотрится прямой, а на
+  // коротком слипаются и выглядят частоколом.
+  //
+  // Зубцы стоят на границах отрезков: отрезков на участке
+  // round(len / SPACING), зубцов на одного меньше — первый и последний
+  // отрезки идут от шара к первому зубцу и от последнего зубца к шару.
+  function zigCount(len) {
+    const steps = Math.round(len / ABILITY_LIGHTNING_ZIG_SPACING);
+    return Math.max(
+      ABILITY_LIGHTNING_ZIG_MIN,
+      Math.min(
+        ABILITY_LIGHTNING_ZIG_MAX,
+        steps - 1
+      )
+    );
+  }
+
   // Рисунок зигзага: где стоят зубцы и насколько они глубокие.
   //
   // Рисунок случайный, иначе разряд выглядит расчёсанным гребнем. Он
-  // готовится один раз и используется и для подбора глубины, и для
-  // самого разряда — иначе удар и его разрез считались бы по разным
-  // рисункам.
-  function zigPattern(zigs) {
-    const n = Math.max(1, Math.round(zigs));
+  // готовится один раз на участок пути и используется и для отбора
+  // блоков, и для самого разряда — иначе удар и его разрез считались бы
+  // по разным рисункам.
+  //
+  // count — сколько зубцов на участке пути.
+  function zigPattern(count) {
+    const n = Math.max(1, Math.round(count));
     const pts = [];
-    for (let i = 1; i < n; i++) {
+    // Зубцы стоят равномерно, но со сдвигом: иначе выглядят расчёсанным
+    // гребнем.
+    const step = 1 / (n + 1);
+    for (let i = 0; i < n; i++) {
       // Глубина зубца: у всех разная.
       const depth = 0.55 + Math.random() * 0.9;
       // Сторона зигзага чередуется.
       const side = i % 2 === 0 ? -1 : 1;
-      // Место зубца: рядом с равномерной сеткой, но не по ней.
-      const t = i / n + (Math.random() - 0.5) * 0.6 / n;
+      // Место зубца: равномерная сетка со случайным сдвигом.
+      const t = (i + 1) * step + (Math.random() - 0.5) * 0.6 * step;
       pts.push({ t, off: side * depth });
     }
     return pts;
@@ -714,19 +737,6 @@ window.Jumper = window.Jumper || {};
       ]);
     }
     return boxes;
-  }
-
-  // Разброс шаров по высоте: насколько высоко лежит один шар относительно
-  // другого. По нему считается длина и глубина зигзага разряда: чем больше
-  // разброс, тем длиннее зигзаг и тем больше молния выжигает.
-  function heightSpread(resting) {
-    let minY = Infinity;
-    let maxY = -Infinity;
-    for (const b of resting) {
-      minY = Math.min(minY, b.y);
-      maxY = Math.max(maxY, b.y);
-    }
-    return Math.max(0, maxY - minY);
   }
 
   // Длины отрезков разряда и общая длина пути.
@@ -829,28 +839,15 @@ window.Jumper = window.Jumper || {};
     return false;
   }
 
-  // Сколько блоков задевает разряд: блоки в коридоре вокруг пути.
-  // Пересчёт обрывается, как только предел превышен: точный счёт не
-  // нужен, нужен только ответ «больше или нет».
-  function countStrike(cand, path, boxes, limit) {
-    let n = 0;
-    for (const c of cand) {
-      if (!stripHit(c.block, path, c.segs, boxes)) continue;
-      n++;
-      if (n > limit) return n;
-    }
-    return n;
-  }
-
   // Отбор блоков, до которых разряд может дотянуться.
   //
   // Зубец зигзага уходит вбок от базовой линии не дальше, чем на reach,
   // а базовая линия на всю пару шаров одна. Значит, блок, который от
-  // базы дальше, разряд не заденет ни при какой глубине зигзага.
+  // базы дальше, разряд не заденет.
   //
-  // Отбор считается один раз: при подборе глубины перебираются только
-  // отобранные блоки и только их отрезки пути. Без этого длинный разряд
-  // стоил бы десятки миллисекунд на каждый проход подбора.
+  // Отбор считается один раз: дальше перебираются только отобранные
+  // блоки и только их отрезки пути. Без этого длинный разряд стоил бы
+  // десятки миллисекунд на каждый перебор.
   function pickCandidates(bases, groups, reach) {
     const cand = [];
     for (const b of level.blocks) {
@@ -868,31 +865,12 @@ window.Jumper = window.Jumper || {};
     return cand;
   }
 
-  // Параметры разряда по разбросу шаров: сколько зигзагов и насколько
-  // глубокие. Разброс меряется по общей высоте: max(y) − min(y).
-  function lightningShape(resting) {
-    const spread = heightSpread(resting);
-    const zigs = Math.max(
-      ABILITY_LIGHTNING_ZIG_MIN,
-      Math.min(
-        ABILITY_LIGHTNING_ZIG_MAX,
-        ABILITY_LIGHTNING_ZIG_MIN + Math.round(spread / ABILITY_LIGHTNING_ZIG_STEP)
-      )
-    );
-    const amp = Math.min(
-      ABILITY_LIGHTNING_ZIG_AMP_MAX,
-      ABILITY_LIGHTNING_ZIG_AMP + spread * ABILITY_LIGHTNING_ZIG_GAIN
-    );
-    return { spread, zigs, amp };
-  }
-
   // Масштаб кадра, при котором все шары входят в кадр, и его центр.
   //
   // Кадр должен вместить сами шары, запас вокруг них и весь разряд с его
   // зигзагом. Масштаб меньше единицы — это отъезд камеры: мир на экране
   // становится мельче.
   function fitZoomFor(resting) {
-    const shape = lightningShape(resting);
     let minX = Infinity;
     let maxX = -Infinity;
     let minY = Infinity;
@@ -904,10 +882,10 @@ window.Jumper = window.Jumper || {};
       maxY = Math.max(maxY, b.y + b.radius);
     }
     // Зигзаг уходит вбок от разряда: нужен запас со всех сторон.
-    minX -= shape.amp;
-    maxX += shape.amp;
-    minY -= shape.amp;
-    maxY += shape.amp + ABILITY_LIGHTNING_BLOCK_RADIUS;
+    minX -= ABILITY_LIGHTNING_ZIG_AMP;
+    maxX += ABILITY_LIGHTNING_ZIG_AMP;
+    minY -= ABILITY_LIGHTNING_ZIG_AMP;
+    maxY += ABILITY_LIGHTNING_ZIG_AMP + ABILITY_LIGHTNING_BLOCK_RADIUS;
     const width = (maxX - minX) + ABILITY_FIT_MARGIN_PX * 2;
     const height = (maxY - minY) + ABILITY_FIT_MARGIN_PX * 2;
     const zoom = Math.min(1, world.canvasW / width, world.canvasH / height);
@@ -936,34 +914,6 @@ window.Jumper = window.Jumper || {};
     a.zoomMs = ABILITY_ZOOM_HOLD_MS;
   }
 
-  // Подбор глубины зигзага под предел силы молнии.
-  //
-  // Молния не должна выбивать больше блоков, чем положено. Зигзаг — то,
-  // чем можно пожертвовать: чем он мельче, тем меньше блоков он задевает.
-  // Глубина подбирается бинарным поиском: глубокий зигзаг упирается в
-  // предел, мелкий бьёт слабее.
-  //
-  // Число зигзагов при подборе не меняется: разряд остаётся зигзагом и
-  // по-прежнему доходит до последнего шара.
-  function fitAmp(resting, shape, patterns, cand) {
-    const countAt = (amp) => {
-      const { path } = boltPath(resting, patterns, amp);
-      return countStrike(cand, path, segmentBoxes(path), ABILITY_LIGHTNING_MAX_BLOCKS);
-    };
-    if (countAt(shape.amp) <= ABILITY_LIGHTNING_MAX_BLOCKS) return shape.amp;
-    let lo = ABILITY_LIGHTNING_ZIG_AMP_MIN;
-    let hi = shape.amp;
-    if (countAt(lo) > ABILITY_LIGHTNING_MAX_BLOCKS) return lo;
-    // Шаг подбора: погрешность меньше половины пикселя, глазом её не
-    // видно, а проходов подбора — вдвое меньше.
-    for (let i = 0; i < 8; i++) {
-      const mid = (lo + hi) / 2;
-      if (countAt(mid) <= ABILITY_LIGHTNING_MAX_BLOCKS) lo = mid;
-      else hi = mid;
-    }
-    return lo;
-  }
-
   // Молния бьёт между шарами: она соединяет те, что остались лежать, и
   // выбивает блоки на своём пути.
   function startLightning() {
@@ -981,36 +931,35 @@ window.Jumper = window.Jumper || {};
     // Камера отъезжает так, чтобы все шары вошли в кадр.
     const fit = a.fit || fitZoomFor(resting);
 
-    // Сила удара зависит от разброса шаров по высоте: чем выше одни
-    // шары и чем ниже другие, тем длиннее и глубже зигзаг разряда.
-    const shape = lightningShape(resting);
-
     // Рисунок зигзага на каждый участок пути: свой, чтобы разряды не
-    // выглядели одинаковыми.
+    // выглядели одинаковыми. Число зубцов — от длины участка: зубцы идут
+    // через одинаковое расстояние, поэтому короткий и длинный разряды
+    // выглядят одинаково плотно.
     const patterns = [];
     for (let i = 0; i + 1 < resting.length; i++) {
-      patterns.push(zigPattern(shape.zigs));
+      const dx = resting[i + 1].x - resting[i].x;
+      const dy = resting[i + 1].y - resting[i].y;
+      patterns.push(zigPattern(zigCount(Math.sqrt(dx * dx + dy * dy))));
     }
 
     // База разряда и отрезки пути по ней: по базе отбираются блоки, до
     // которых разряд дотянется.
     const bases = boltBases(resting);
-    const { segBase } = boltPath(resting, patterns, shape.amp);
+    const { segBase } = boltPath(resting, patterns, ABILITY_LIGHTNING_ZIG_AMP);
     const groups = segmentsByBase(segBase, bases.length / 4);
 
     // Дальний вылет разряда от базы: по нему отбираются блоки, до которых
-    // разряд может дотянуться. Предел считается по самому широкому
-    // зигзагу: глубже зигзаг не бывает, а блоки дальше базы разряд не
-    // заденет ни при какой глубине.
+    // разряд может дотянуться. Глубина зигзага фиксированная, поэтому
+    // дальше этого вылета разряд не заденет ни одного блока.
     let maxOff = 0;
     for (const p of patterns) {
       for (const q of p) maxOff = Math.max(maxOff, Math.abs(q.off));
     }
-    let reach = maxOff * ABILITY_LIGHTNING_ZIG_AMP_MAX + ABILITY_LIGHTNING_BLOCK_RADIUS;
+    let reach = maxOff * ABILITY_LIGHTNING_ZIG_AMP + ABILITY_LIGHTNING_BLOCK_RADIUS;
     for (let i = 0; i + 1 < resting.length; i++) {
       const wide = makeBolt(
         resting[i].x, resting[i].y, resting[i + 1].x, resting[i + 1].y,
-        patterns[i], ABILITY_LIGHTNING_ZIG_AMP_MAX
+        patterns[i], ABILITY_LIGHTNING_ZIG_AMP
       );
       const ax = bases[i * 4];
       const ay = bases[i * 4 + 1];
@@ -1028,14 +977,12 @@ window.Jumper = window.Jumper || {};
     // задеть.
     const cand = pickCandidates(bases, groups, reach);
 
-    // Сила молнии ограничена: слишком глубокий зигзаг подбирается
-    // мельче. Число зигзагов при этом не меняется.
-    const amp = fitAmp(resting, shape, patterns, cand);
-
     // Путь разряда: зигзаг от первого шара к последнему через
     // промежуточные. Разряд ограничен шарами: за последним шаром он не
-    // идёт.
-    const { path } = boltPath(resting, patterns, amp);
+    // идёт. Глубина зубьев фиксированная: разряд выглядит одинаково
+    // на любом расстоянии, а разница высот между шарами на силу удара
+    // не влияет.
+    const { path } = boltPath(resting, patterns, ABILITY_LIGHTNING_ZIG_AMP);
     const { segLen, total } = pathMetrics(path);
 
     let minX = Infinity;
@@ -1065,6 +1012,12 @@ window.Jumper = window.Jumper || {};
 
     // Ломаются по ходу разряда: сначала то, до чего молния дошла.
     candidates.sort((p, q) => p.along - q.along);
+    // Предел силы: молния ломает не больше блоков, чем положено.
+    // Лишние блоки остаются целыми, но зигзаг от этого не сплющивается:
+    // вид разряда не зависит от того, сколько блоков он задел.
+    if (candidates.length > ABILITY_LIGHTNING_MAX_BLOCKS) {
+      candidates.length = ABILITY_LIGHTNING_MAX_BLOCKS;
+    }
     a.lightning = {
       path,
       segLen,
