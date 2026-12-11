@@ -254,6 +254,60 @@ window.Jumper = window.Jumper || {};
     return false;
   }
 
+  // Пересекает ли отрезок прямоугольник: метод Liang-Barsky. Возвращает
+  // момент входа в прямоугольник (t — доля отрезка) или null.
+  function segmentHitsRect(x1, y1, x2, y2, left, top, right, bottom) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const p = [-dx, dx, -dy, dy];
+    const q = [x1 - left, right - x1, y1 - top, bottom - y1];
+    let t0 = 0;
+    let t1 = 1;
+    for (let i = 0; i < 4; i++) {
+      if (p[i] === 0) {
+        // Отрезок параллелен стороне: если он вне прямоугольника, то
+        // пересечения нет.
+        if (q[i] < 0) return null;
+      } else {
+        const t = q[i] / p[i];
+        if (p[i] < 0) {
+          if (t > t1) return null;
+          if (t > t0) t0 = t;
+        } else {
+          if (t < t0) return null;
+          if (t < t1) t1 = t;
+        }
+      }
+    }
+    return { t: t0 };
+  }
+
+  // Остров, в который влетел шар. Острова неразрушаемые, но шар от них
+  // отскакивает и может лечь на их вершину — иначе шар проскакивал бы
+  // сквозь остров, как сквозь пустое место.
+  //
+  // Прямоугольник острова расширен на радиус шара: касание считается
+  // попаданием.
+  function findIslandHit(x1, y1, x2, y2, radius) {
+    for (const isl of level.islands) {
+      const hit = segmentHitsRect(
+        x1, y1, x2, y2,
+        isl.x - radius,
+        isl.y - radius,
+        isl.x + isl.width + radius,
+        isl.y + isl.height + radius
+      );
+      if (!hit) continue;
+      // Точка входа: край острова на пути шара.
+      return {
+        island: isl,
+        x: x1 + (x2 - x1) * hit.t,
+        y: y1 + (y2 - y1) * hit.t,
+      };
+    }
+    return null;
+  }
+
   // Дуга полёта снаряда при текущем замахе: игрок видит, куда упадёт
   // выстрел. Расчёт идёт тем же шагом, что и физика снаряда, поэтому
   // дуга совпадает с реальным полётом.
@@ -296,6 +350,14 @@ window.Jumper = window.Jumper || {};
       const hit = findBlockHit(prevX, prevY, s.x, s.y, radius);
       if (hit) {
         points.push(hit.x + hit.width / 2, hit.y);
+        break;
+      }
+
+      // Снаряд попал в остров: остров неразрушаемый, но шар от него
+      // отскакивает, поэтому дуга обрывается на его краю.
+      const island = findIslandHit(prevX, prevY, s.x, s.y, radius);
+      if (island) {
+        points.push(island.x, island.y);
         break;
       }
 
@@ -484,6 +546,17 @@ window.Jumper = window.Jumper || {};
       if (hit) {
         if (!bounceOffBlock(b, hit, prevY)) {
           landOnBlock(b, hit);
+          noteSettled(b);
+        }
+        continue;
+      }
+
+      // Столкновение с островом: остров неразрушаемый, но шар от него
+      // отскакивает, а не проскакивает насквозь.
+      const island = findIslandHit(prevX, prevY, b.x, b.y, b.radius);
+      if (island) {
+        if (!bounceOffBlock(b, island.island, prevY)) {
+          landOnBlock(b, island.island);
           noteSettled(b);
         }
         continue;
