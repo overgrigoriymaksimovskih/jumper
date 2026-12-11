@@ -24,11 +24,14 @@ window.Jumper = window.Jumper || {};
     ABILITY_BALL_IGNORE_MS,
     ABILITY_BALL_SETTLE_HOLD_MS,
     ABILITY_LIGHTNING_MS,
-    ABILITY_LIGHTNING_SEGMENTS,
-    ABILITY_LIGHTNING_JITTER,
+    ABILITY_LIGHTNING_ZIG_MIN,
+    ABILITY_LIGHTNING_ZIG_MAX,
+    ABILITY_LIGHTNING_ZIG_STEP,
+    ABILITY_LIGHTNING_ZIG_AMP,
+    ABILITY_LIGHTNING_ZIG_GAIN,
+    ABILITY_LIGHTNING_ZIG_AMP_MAX,
+    ABILITY_LIGHTNING_ZIG_AMP_MIN,
     ABILITY_LIGHTNING_BLOCK_RADIUS,
-    ABILITY_LIGHTNING_BLADE_GAIN,
-    ABILITY_LIGHTNING_BLADE_MAX,
     ABILITY_LIGHTNING_MAX_BLOCKS,
     ABILITY_FIT_MARGIN_PX,
     ABILITY_MIN_ZOOM,
@@ -597,28 +600,125 @@ window.Jumper = window.Jumper || {};
 
   // Строит зигзаг разряда между двумя точками.
   //
-  // Зигзаг — только рисунок: разряд дрожит, но идёт по опорной линии.
-  // Всё разрушение считается по опорной линии, поэтому дёрганье
-  // разряда не меняет, сколько блоков он выбивает.
-  function makeBolt(x1, y1, x2, y2) {
+  // Зигзаг настоящий: разряд отходит от прямой то в одну сторону, то в
+  // другую. Именно по зигзагу молния выжигает стену, поэтому число
+  // зигзагов и их глубина — это и есть сила удара: чем больше разброс
+  // шаров по высоте, тем длиннее зигзаг и тем больше он выбивает.
+  //
+  // Концы разряда идут точно по шарам, а сама ломаная уходит вбок от
+  // прямой — перпендикулярно к пути.
+  function makeBolt(x1, y1, x2, y2, pattern, amp) {
     const dx = x2 - x1;
     const dy = y2 - y1;
+    const len = Math.sqrt(dx * dx + dy * dy);
+    // Перпендикуляр к пути: зигзаг уходит вбок, а не вдоль линии.
+    const nx = len > 0 ? -dy / len : 0;
+    const ny = len > 0 ? dx / len : 1;
+    const pts = [x1, y1];
+    for (const p of pattern) {
+      // Зубец уходит вбок и затухает к концам разряда.
+      const off = p.off * amp * Math.sin(Math.PI * p.t);
+      // Зубец не уходит ниже дна мира: разряд всегда в пределах карты.
+      const y = Math.min(world.groundY, y1 + dy * p.t + ny * off);
+      pts.push(x1 + dx * p.t + nx * off, y);
+    }
+    pts.push(x2, y2);
+    return pts;
+  }
+
+  // Рисунок зигзага: где стоят зубцы и насколько они глубокие.
+  //
+  // Рисунок случайный, иначе разряд выглядит расчёсанным гребнем. Он
+  // готовится один раз и используется и для подбора глубины, и для
+  // самого разряда — иначе удар и его разрез считались бы по разным
+  // рисункам.
+  function zigPattern(zigs) {
+    const n = Math.max(1, Math.round(zigs));
     const pts = [];
-    for (let i = 0; i <= ABILITY_LIGHTNING_SEGMENTS; i++) {
-      const t = i / ABILITY_LIGHTNING_SEGMENTS;
-      // Концы разряда идут точно по шарам, середина дёргается.
-      const edge = Math.sin(Math.PI * t);
-      const jx = (Math.random() * 2 - 1) * ABILITY_LIGHTNING_JITTER * edge;
-      const jy = (Math.random() * 2 - 1) * ABILITY_LIGHTNING_JITTER * edge;
-      const y = Math.min(world.groundY, y1 + dy * t + jy);
-      pts.push(x1 + dx * t + jx, y);
+    for (let i = 1; i < n; i++) {
+      // Глубина зубца: у всех разная.
+      const depth = 0.55 + Math.random() * 0.9;
+      // Сторона зигзага чередуется.
+      const side = i % 2 === 0 ? -1 : 1;
+      // Место зубца: рядом с равномерной сеткой, но не по ней.
+      const t = i / n + (Math.random() - 0.5) * 0.6 / n;
+      pts.push({ t, off: side * depth });
     }
     return pts;
   }
 
+  // Путь разряда целиком: от первого шара к последнему через
+  // промежуточные. Разряд ограничен шарами: за последним шаром он не
+  // идёт.
+  //
+  // Возвращает сам путь и для каждого его отрезка — базовую линию, от
+  // которой этот отрезок уходит вбок.
+  function boltPath(resting, patterns, amp) {
+    const path = [];
+    const segBase = [];
+    for (let i = 0; i + 1 < resting.length; i++) {
+      const from = resting[i];
+      const to = resting[i + 1];
+      const segment = makeBolt(from.x, from.y, to.x, to.y, patterns[i], amp);
+      // Точка стыка двух разрядов — это уже начало следующего: её не
+      // повторяем, иначе в пути появится лишний ноль.
+      const start = i === 0 ? 0 : 2;
+      let pushed = 0;
+      for (let k = start; k + 1 < segment.length; k += 2) {
+        path.push(segment[k], segment[k + 1]);
+        pushed++;
+      }
+      // Отрезков у участка на один меньше, чем точек: первый отрезок
+      // участка соединяет его начало с концом предыдущего участка.
+      const segs = pushed - (i === 0 ? 1 : 0);
+      for (let s = 0; s < segs; s++) segBase.push(i);
+    }
+    return { path, segBase };
+  }
+
+  // Базовые линии разряда: прямые отрезки между лежащими шарами. Зигзаг
+  // уходит вбок от них, поэтому по базе можно заранее прикинуть, до
+  // каких блоков разряд вообще дотянется.
+  function boltBases(resting) {
+    const bases = [];
+    for (let i = 0; i + 1 < resting.length; i++) {
+      bases.push(resting[i].x, resting[i].y, resting[i + 1].x, resting[i + 1].y);
+    }
+    return bases;
+  }
+
+  // Отрезки пути, сгруппированные по базовой линии.
+  function segmentsByBase(segBase, baseCount) {
+    const groups = [];
+    for (let i = 0; i < baseCount; i++) groups.push([]);
+    for (let s = 0; s < segBase.length; s++) groups[segBase[s]].push(s);
+    return groups;
+  }
+
+  // Рамки отрезков пути с запасом на ширину коридора.
+  //
+  // По рамкам видно, что блок далеко от отрезка: такой отрезок можно
+  // не проверять по расстоянию. Рамки считаются для каждого отрезка
+  // один раз за проход подбора глубины.
+  function segmentBoxes(path) {
+    const r = ABILITY_LIGHTNING_BLOCK_RADIUS;
+    const boxes = [];
+    for (let i = 0; i + 1 < path.length / 2; i++) {
+      const x1 = path[i * 2];
+      const y1 = path[i * 2 + 1];
+      const x2 = path[(i + 1) * 2];
+      const y2 = path[(i + 1) * 2 + 1];
+      boxes.push([
+        Math.min(x1, x2) - r, Math.min(y1, y2) - r,
+        Math.max(x1, x2) + r, Math.max(y1, y2) + r,
+      ]);
+    }
+    return boxes;
+  }
+
   // Разброс шаров по высоте: насколько высоко лежит один шар относительно
-  // другого. По нему считается глубина лезвия под разрядом: чем больше
-  // разброс, тем глубже молния режет стену.
+  // другого. По нему считается длина и глубина зигзага разряда: чем больше
+  // разброс, тем длиннее зигзаг и тем больше молния выжигает.
   function heightSpread(resting) {
     let minY = Infinity;
     let maxY = -Infinity;
@@ -674,19 +774,6 @@ window.Jumper = window.Jumper || {};
     return { dist: best, along: bestAlong };
   }
 
-  // Опорная линия разряда: прямые отрезки между лежащими шарами.
-  //
-  // Всё разрушение считается по ней, а не по зигзагу: зигзаг — рисунок,
-  // а режет молния всегда по прямой. Иначе сила удара зависела бы от
-  // рисунка, а не от разброса шаров.
-  function supportLine(resting) {
-    const pts = [];
-    for (let i = 0; i < resting.length; i++) {
-      pts.push(resting[i].x, resting[i].y);
-    }
-    return pts;
-  }
-
   // Расстояние от точки до прямоугольника.
   function pointRectDistance(px, py, rx, ry, rw, rh) {
     const dx = Math.max(rx - px, 0, px - (rx + rw));
@@ -696,6 +783,9 @@ window.Jumper = window.Jumper || {};
 
   // Расстояние от отрезка до прямоугольника: ноль, если они пересекаются.
   function segmentRectDistance(x1, y1, x2, y2, rx, ry, rw, rh) {
+    // Нечисловые координаты: такого отрезка нет, он никого не задевает.
+    if (!Number.isFinite(x1) || !Number.isFinite(y1)) return Infinity;
+    if (!Number.isFinite(x2) || !Number.isFinite(y2)) return Infinity;
     // Отрезок заходит в прямоугольник — расстояние ноль.
     if (segmentHitsRect(x1, y1, x2, y2, rx, ry, rx + rw, ry + rh) !== null) return 0;
     let best = pointRectDistance(x1, y1, rx, ry, rw, rh);
@@ -718,76 +808,91 @@ window.Jumper = window.Jumper || {};
   // Расстояние считается до прямоугольника блока, а не до его середины:
   // иначе блок, который разряд задел углом, остался бы целым, хотя
   // молния явно прошла по нему.
-  function stripHit(b, path, segLen) {
-    for (let i = 0; i < segLen.length; i++) {
+  function stripHit(b, path, segs, boxes) {
+    const r = ABILITY_LIGHTNING_BLOCK_RADIUS;
+    const bx0 = b.x - r;
+    const bx1 = b.x + b.width + r;
+    const by0 = b.y - r;
+    const by1 = b.y + b.height + r;
+    for (const i of segs) {
+      const box = boxes[i];
+      if (!box) continue;
+      // Отрезок далеко от блока: по рамкам видно сразу.
+      if (box[0] > bx1 || box[2] < bx0 || box[1] > by1 || box[3] < by0) continue;
       const d = segmentRectDistance(
         path[i * 2], path[i * 2 + 1],
         path[(i + 1) * 2], path[(i + 1) * 2 + 1],
         b.x, b.y, b.width, b.height
       );
-      if (d <= ABILITY_LIGHTNING_BLOCK_RADIUS) return true;
+      if (d <= r) return true;
     }
     return false;
   }
 
-  // Высота опорной линии в точке x.
-  function supportYAt(x1, y1, x2, y2, x) {
-    const t = Math.max(0, Math.min(1, (x - x1) / (x2 - x1)));
-    return y1 + (y2 - y1) * t;
+  // Сколько блоков задевает разряд: блоки в коридоре вокруг пути.
+  // Пересчёт обрывается, как только предел превышен: точный счёт не
+  // нужен, нужен только ответ «больше или нет».
+  function countStrike(cand, path, boxes, limit) {
+    let n = 0;
+    for (const c of cand) {
+      if (!stripHit(c.block, path, c.segs, boxes)) continue;
+      n++;
+      if (n > limit) return n;
+    }
+    return n;
   }
 
-  // Лезвие под разрядом: вертикальный вырез вниз от опорной линии.
+  // Отбор блоков, до которых разряд может дотянуться.
   //
-  // Лезвие идёт строго вниз: это не полоса вокруг разряда, а вырез под
-  // ним. Поэтому при наклонной опорной линии лезвие остаётся
-  // вертикальным, а при разбросе шаров по высоте становится глубже.
-  // Верх выреза — поверхность стены: если разряд ныряет в стену, он
-  // выжигает канал сверху, а не оставляет над собой крышу.
-  // Вертикальные участки опорной линии лезвием не режутся: под ними
-  // столб, а не горизонтальная стена.
-  function bladeHit(b, support, blade) {
-    if (blade <= 0) return false;
-    const left = b.x;
-    const right = b.x + b.width;
-    for (let i = 0; i + 1 < support.length / 2; i++) {
-      const x1 = support[i * 2];
-      const y1 = support[i * 2 + 1];
-      const x2 = support[(i + 1) * 2];
-      const y2 = support[(i + 1) * 2 + 1];
-      // Вертикальный кусок разряда лезвием не режет: под ним столб, а
-      // не горизонтальная стена.
-      if (Math.abs(x2 - x1) < 1) continue;
-      const lo = Math.max(left, Math.min(x1, x2));
-      const hi = Math.min(right, Math.max(x1, x2));
-      if (hi < lo) continue;
-      // Высота разряда над серединой перекрытия.
-      const cx = Math.max(lo, Math.min(hi, b.x + b.width / 2));
-      const y = supportYAt(x1, y1, x2, y2, cx);
-      // Полоса выреза: от поверхности стены до глубины лезвия под
-      // разрядом.
-      const top = Math.min(world.groundTopY, y);
-      const bottom = y + blade;
-      if (b.y < bottom && b.y + b.height > top) return true;
+  // Зубец зигзага уходит вбок от базовой линии не дальше, чем на reach,
+  // а базовая линия на всю пару шаров одна. Значит, блок, который от
+  // базы дальше, разряд не заденет ни при какой глубине зигзага.
+  //
+  // Отбор считается один раз: при подборе глубины перебираются только
+  // отобранные блоки и только их отрезки пути. Без этого длинный разряд
+  // стоил бы десятки миллисекунд на каждый проход подбора.
+  function pickCandidates(bases, groups, reach) {
+    const cand = [];
+    for (const b of level.blocks) {
+      const segs = [];
+      for (let i = 0; i < bases.length / 4; i++) {
+        const d = segmentRectDistance(
+          bases[i * 4], bases[i * 4 + 1], bases[i * 4 + 2], bases[i * 4 + 3],
+          b.x, b.y, b.width, b.height
+        );
+        if (d > reach) continue;
+        for (const s of groups[i]) segs.push(s);
+      }
+      cand.push({ block: b, segs });
     }
-    return false;
+    return cand;
   }
 
-  // Параметры удара по разбросу шаров: глубина лезвия под разрядом.
-  // Разброс меряется по общей высоте: max(y) − min(y) у лежащих шаров.
+  // Параметры разряда по разбросу шаров: сколько зигзагов и насколько
+  // глубокие. Разброс меряется по общей высоте: max(y) − min(y).
   function lightningShape(resting) {
     const spread = heightSpread(resting);
-    const blade = Math.min(ABILITY_LIGHTNING_BLADE_MAX, ABILITY_LIGHTNING_BLADE_GAIN * spread);
-    return { spread, blade };
+    const zigs = Math.max(
+      ABILITY_LIGHTNING_ZIG_MIN,
+      Math.min(
+        ABILITY_LIGHTNING_ZIG_MAX,
+        ABILITY_LIGHTNING_ZIG_MIN + Math.round(spread / ABILITY_LIGHTNING_ZIG_STEP)
+      )
+    );
+    const amp = Math.min(
+      ABILITY_LIGHTNING_ZIG_AMP_MAX,
+      ABILITY_LIGHTNING_ZIG_AMP + spread * ABILITY_LIGHTNING_ZIG_GAIN
+    );
+    return { spread, zigs, amp };
   }
 
   // Масштаб кадра, при котором все шары входят в кадр, и его центр.
   //
-  // Кадр должен вместить сами шары, запас вокруг них и выжженный под
-  // разрядом низ стены. Масштаб меньше единицы — это отъезд камеры:
-  // мир на экране становится мельче.
+  // Кадр должен вместить сами шары, запас вокруг них и весь разряд с его
+  // зигзагом. Масштаб меньше единицы — это отъезд камеры: мир на экране
+  // становится мельче.
   function fitZoomFor(resting) {
     const shape = lightningShape(resting);
-    const support = supportLine(resting);
     let minX = Infinity;
     let maxX = -Infinity;
     let minY = Infinity;
@@ -798,23 +903,19 @@ window.Jumper = window.Jumper || {};
       minY = Math.min(minY, b.y - b.radius);
       maxY = Math.max(maxY, b.y + b.radius);
     }
-    // Разряд идёт по опорной линии: кадр должен вмещать и её.
-    for (let i = 0; i < support.length / 2; i++) {
-      minX = Math.min(minX, support[i * 2]);
-      maxX = Math.max(maxX, support[i * 2]);
-      minY = Math.min(minY, support[i * 2 + 1]);
-      maxY = Math.max(maxY, support[i * 2 + 1]);
-    }
-    // Лезвие уходит под разряд: снизу нужен запас на выжженный низ.
-    maxY += shape.blade + ABILITY_LIGHTNING_JITTER;
+    // Зигзаг уходит вбок от разряда: нужен запас со всех сторон.
+    minX -= shape.amp;
+    maxX += shape.amp;
+    minY -= shape.amp;
+    maxY += shape.amp + ABILITY_LIGHTNING_BLOCK_RADIUS;
     const width = (maxX - minX) + ABILITY_FIT_MARGIN_PX * 2;
     const height = (maxY - minY) + ABILITY_FIT_MARGIN_PX * 2;
     const zoom = Math.min(1, world.canvasW / width, world.canvasH / height);
     return {
       zoom: Math.max(ABILITY_MIN_ZOOM, zoom),
       centerX: (minX + maxX) / 2,
-      // Центр кадра — середина этого прямоугольника: выжженный под
-      // разрядом низ стены важнее, чем пустое небо над шарами.
+      // Центр кадра — середина этого прямоугольника: выжженная разрядом
+      // стена важнее, чем пустое небо над шарами.
       centerY: (minY + maxY) / 2,
     };
   }
@@ -835,31 +936,27 @@ window.Jumper = window.Jumper || {};
     a.zoomMs = ABILITY_ZOOM_HOLD_MS;
   }
 
-  // Подбор глубины лезвия под предел силы молнии.
+  // Подбор глубины зигзага под предел силы молнии.
   //
-  // Молния не должна выбивать больше блоков, чем положено. Лезвие под
-  // разрядом — то, чем можно пожертвовать: чем оно мельче, тем меньше
-  // блоков выбивает удар. Глубина подбирается бинарным поиском: глубокое
-  // лезвие упирается в предел, мелкое бьёт слабее.
+  // Молния не должна выбивать больше блоков, чем положено. Зигзаг — то,
+  // чем можно пожертвовать: чем он мельче, тем меньше блоков он задевает.
+  // Глубина подбирается бинарным поиском: глубокий зигзаг упирается в
+  // предел, мелкий бьёт слабее.
   //
-  // Полоса вокруг разряда в предел не входит: блок, по которому молния
-  // прошла насквозь, ломается всегда.
-  function fitBladeDepth(blocks, support, strip, maxBlade) {
-    const countAt = (blade) => {
-      let n = 0;
-      for (const b of blocks) {
-        if (strip.has(b)) {
-          n++;
-          continue;
-        }
-        if (bladeHit(b, support, blade)) n++;
-      }
-      return n;
+  // Число зигзагов при подборе не меняется: разряд остаётся зигзагом и
+  // по-прежнему доходит до последнего шара.
+  function fitAmp(resting, shape, patterns, cand) {
+    const countAt = (amp) => {
+      const { path } = boltPath(resting, patterns, amp);
+      return countStrike(cand, path, segmentBoxes(path), ABILITY_LIGHTNING_MAX_BLOCKS);
     };
-    if (countAt(maxBlade) <= ABILITY_LIGHTNING_MAX_BLOCKS) return maxBlade;
-    let lo = 0;
-    let hi = maxBlade;
-    for (let i = 0; i < 12; i++) {
+    if (countAt(shape.amp) <= ABILITY_LIGHTNING_MAX_BLOCKS) return shape.amp;
+    let lo = ABILITY_LIGHTNING_ZIG_AMP_MIN;
+    let hi = shape.amp;
+    if (countAt(lo) > ABILITY_LIGHTNING_MAX_BLOCKS) return lo;
+    // Шаг подбора: погрешность меньше половины пикселя, глазом её не
+    // видно, а проходов подбора — вдвое меньше.
+    for (let i = 0; i < 8; i++) {
       const mid = (lo + hi) / 2;
       if (countAt(mid) <= ABILITY_LIGHTNING_MAX_BLOCKS) lo = mid;
       else hi = mid;
@@ -885,62 +982,83 @@ window.Jumper = window.Jumper || {};
     const fit = a.fit || fitZoomFor(resting);
 
     // Сила удара зависит от разброса шаров по высоте: чем выше одни
-    // шары и чем ниже другие, тем глубже молния режет стену лезвием под
-    // разрядом.
+    // шары и чем ниже другие, тем длиннее и глубже зигзаг разряда.
     const shape = lightningShape(resting);
 
-    // Опорная линия: по ней считается всё разрушение.
-    const support = supportLine(resting);
+    // Рисунок зигзага на каждый участок пути: свой, чтобы разряды не
+    // выглядели одинаковыми.
+    const patterns = [];
+    for (let i = 0; i + 1 < resting.length; i++) {
+      patterns.push(zigPattern(shape.zigs));
+    }
 
-    // Путь разряда: от первого шара к последнему через промежуточные.
-    // Разряд ограничен шарами: за последним шаром он не идёт.
-    // Это только рисунок: настоящий разрез идёт по опорной линии.
-    const path = [];
+    // База разряда и отрезки пути по ней: по базе отбираются блоки, до
+    // которых разряд дотянется.
+    const bases = boltBases(resting);
+    const { segBase } = boltPath(resting, patterns, shape.amp);
+    const groups = segmentsByBase(segBase, bases.length / 4);
+
+    // Дальний вылет разряда от базы: по нему отбираются блоки, до которых
+    // разряд может дотянуться. Предел считается по самому широкому
+    // зигзагу: глубже зигзаг не бывает, а блоки дальше базы разряд не
+    // заденет ни при какой глубине.
+    let maxOff = 0;
+    for (const p of patterns) {
+      for (const q of p) maxOff = Math.max(maxOff, Math.abs(q.off));
+    }
+    let reach = maxOff * ABILITY_LIGHTNING_ZIG_AMP_MAX + ABILITY_LIGHTNING_BLOCK_RADIUS;
+    for (let i = 0; i + 1 < resting.length; i++) {
+      const wide = makeBolt(
+        resting[i].x, resting[i].y, resting[i + 1].x, resting[i + 1].y,
+        patterns[i], ABILITY_LIGHTNING_ZIG_AMP_MAX
+      );
+      const ax = bases[i * 4];
+      const ay = bases[i * 4 + 1];
+      const bx = bases[i * 4 + 2];
+      const by = bases[i * 4 + 3];
+      for (let k = 0; k + 1 < wide.length; k += 2) {
+        const d = pointSegmentDistance(wide[k], wide[k + 1], ax, ay, bx, by);
+        if (d + ABILITY_LIGHTNING_BLOCK_RADIUS > reach) {
+          reach = d + ABILITY_LIGHTNING_BLOCK_RADIUS;
+        }
+      }
+    }
+
+    // Блоки-кандидаты: к каждому — отрезки пути, которые могут его
+    // задеть.
+    const cand = pickCandidates(bases, groups, reach);
+
+    // Сила молнии ограничена: слишком глубокий зигзаг подбирается
+    // мельче. Число зигзагов при этом не меняется.
+    const amp = fitAmp(resting, shape, patterns, cand);
+
+    // Путь разряда: зигзаг от первого шара к последнему через
+    // промежуточные. Разряд ограничен шарами: за последним шаром он не
+    // идёт.
+    const { path } = boltPath(resting, patterns, amp);
+    const { segLen, total } = pathMetrics(path);
+
     let minX = Infinity;
     let maxX = -Infinity;
     let minY = Infinity;
     let maxY = -Infinity;
-    for (let i = 0; i + 1 < resting.length; i++) {
-      const from = resting[i];
-      const to = resting[i + 1];
-      const segment = makeBolt(from.x, from.y, to.x, to.y);
-      // Точка стыка двух разрядов — это уже начало следующего: её не
-      // повторяем, иначе в пути появится лишний ноль.
-      const start = i === 0 ? 0 : 2;
-      for (let k = start; k + 1 < segment.length; k += 2) {
-        path.push(segment[k], segment[k + 1]);
-        if (segment[k] < minX) minX = segment[k];
-        if (segment[k] > maxX) maxX = segment[k];
-        if (segment[k + 1] < minY) minY = segment[k + 1];
-        if (segment[k + 1] > maxY) maxY = segment[k + 1];
-      }
+    for (let i = 0; i < path.length; i += 2) {
+      if (path[i] < minX) minX = path[i];
+      if (path[i] > maxX) maxX = path[i];
+      if (path[i + 1] < minY) minY = path[i + 1];
+      if (path[i + 1] > maxY) maxY = path[i + 1];
     }
 
-    const { segLen, total } = pathMetrics(path);
-
-    // Полоса вокруг разряда: блоки, которых коснулся разряд — и на
-    // опорной линии, и на нарисованном зигзаге. Расстояние считается
-    // до прямоугольника блока, поэтому блок, задетый углом разряда,
-    // тоже ломается: молния явно прошла по нему.
-    const supportSegLen = pathMetrics(support).segLen;
-    const strip = new Set();
-    for (const b of level.blocks) {
-      if (stripHit(b, support, supportSegLen) || stripHit(b, path, segLen)) {
-        strip.add(b);
-      }
-    }
-
-    // Лезвие под разрядом: глубина подбирается под предел силы молнии.
-    // Лезвие режет весь путь разряда, а не только его начало.
-    const blade = fitBladeDepth(level.blocks, support, strip, shape.blade);
-
-    // Блоки под разрядом: они ломаются по мере того, как молния доходит
-    // до них. Ломается и тонкая полоса вокруг разряда, и лезвие под ним.
+    // Ломаются только блоки, которых разряд касается, и узкий коридор
+    // вокруг него. Никакого «лезвия»: молния выжигает след вдоль
+    // разряда, а не вырубает стену под ним. Расстояние считается до
+    // прямоугольника блока, поэтому блок, задетый углом разряда, тоже
+    // ломается: молния явно прошла по нему.
     const candidates = [];
-    for (const b of level.blocks) {
-      const inStrip = strip.has(b);
-      const inBlade = blade > 0 && bladeHit(b, support, blade);
-      if (!inStrip && !inBlade) continue;
+    const boxes = segmentBoxes(path);
+    for (const c of cand) {
+      if (!stripHit(c.block, path, c.segs, boxes)) continue;
+      const b = c.block;
       const m = pointOnPath(b.x + b.width / 2, b.y + b.height / 2, path, segLen);
       candidates.push({ block: b, along: m.along });
     }
