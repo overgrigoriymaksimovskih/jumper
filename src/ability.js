@@ -5,10 +5,11 @@ window.Jumper = window.Jumper || {};
     ABILITY_CHARGE_MS,
     ABILITY_LIGHTNING_MARKS,
     ABILITY_MARK_RADIUS_RATIO,
-    ABILITY_CASCADE_IMPACTS,
-    ABILITY_CASCADE_MAX_STRIKES,
+    ABILITY_MARK_LIFETIME_MS,
+    ABILITY_MARK_LIFETIME_RANDOM_MS,
+    ABILITY_MARK_WARN_MS,
+    ABILITY_STRIKE_INTERVAL_MS,
     ABILITY_LIGHTNING_MS,
-    ABILITY_LIGHTNING_RESTRIKE_MS,
     ABILITY_LIGHTNING_ZIG_SPACING,
     ABILITY_LIGHTNING_ZIG_MIN,
     ABILITY_LIGHTNING_ZIG_MAX,
@@ -16,7 +17,7 @@ window.Jumper = window.Jumper || {};
     ABILITY_LIGHTNING_BLOCK_RADIUS,
     ABILITY_LIGHTNING_MAX_BLOCKS,
     ABILITY_STRIKE_HOLD_MS,
-    ABILITY_RESTRIKE_HOLD_MS,
+    blinkRate,
     GRAVITY,
     MAX_FALL_SPEED,
   } = Jumper.config;
@@ -24,18 +25,25 @@ window.Jumper = window.Jumper || {};
 
   // Допуск, в пределах которого метка считается стоящей на опоре.
   const MARK_SUPPORT_EPS = 2;
-  // На сколько мировых px метка должна провалиться, чтобы разряд
-  // пересчитывался: короткая посадка не считается обвалом.
-  const MARK_FALL_MIN = 6;
 
   // Включена ли абилка в меню улучшений.
   function isEnabled() {
     return Jumper.upgrades.abilityEnabled() === 1;
   }
 
-  // Живые метки: провалившиеся под стену в разряде не участвуют.
+  // Живые метки: провалившиеся под стену и истёкшие по таймеру в разряде
+  // не участвуют.
   function liveMarks() {
     return fx.ability.marks.filter((m) => m.alive);
+  }
+
+  // Сколько меток ещё живо: их не меньше двух, иначе соединять нечего.
+  function aliveCount() {
+    let n = 0;
+    for (const m of fx.ability.marks) {
+      if (m.alive) n += 1;
+    }
+    return n;
   }
 
   // Сбрасывает абилку в исходное состояние: заряд пуст, меток нет.
@@ -45,13 +53,10 @@ window.Jumper = window.Jumper || {};
     a.armed = false;
     a.marks.length = 0;
     a.dropsLeft = 0;
-    a.cascadeLeft = 0;
-    a.strikes = 0;
     a.lightning = null;
     a.phase = 'idle';
     a.strikeMs = 0;
-    a.needStrike = false;
-    a.restrike = false;
+    a.strikeTimer = 0;
   }
 
   // Публичный сброс: новый уровень начинается с пустым зарядом.
@@ -68,6 +73,9 @@ window.Jumper = window.Jumper || {};
   // Метка сразу получает физику: она падает под тяжестью с первого кадра
   // и оседает на ближайшем блоке под собой. Висит в воздухе она только
   // до первого обновления.
+  //
+  // У каждой метки свой таймер жизни: базовое время плюс случайная
+  // добавка, поэтому метки гаснут не одновременно.
   function placeMark(x, support) {
     const a = fx.ability;
     const radius = ball.radius * ABILITY_MARK_RADIUS_RATIO;
@@ -87,34 +95,27 @@ window.Jumper = window.Jumper || {};
       resting: false,
       // Опора, на которой метка лежит.
       support: null,
-      // Откуда метка начала падать: по этому месту видно, что она
-      // провалилась по-настоящему.
-      fallFrom: support.y - radius,
+      // Сколько метке ещё жить: таймер тикает, как у техно-ящика.
+      lifeMs: ABILITY_MARK_LIFETIME_MS + Math.random() * ABILITY_MARK_LIFETIME_RANDOM_MS,
+      // Фаза мигания перед исчезновением и её случайный сдвиг: метки
+      // мигают вразнобой, а не синхронно.
+      blinkPhase: 0,
+      blinkOffset: Math.random(),
     });
   }
 
-  // Удар шарика о опору: ставит метку и считает удары каскада.
+  // Удар шарика о опору: ставит метку.
   function onImpact(x, support) {
     const a = fx.ability;
-    if (a.phase === 'idle') {
-      // Метки ставятся только по заряженному шарику.
-      if (!a.armed || a.dropsLeft <= 0) return;
-      placeMark(x, support);
-      a.dropsLeft -= 1;
-      if (a.dropsLeft <= 0) {
-        // Третья метка поставлена: цикл начинается, каскад отсчитывает
-        // следующие удары шарика о землю.
-        a.cascadeLeft = ABILITY_CASCADE_IMPACTS;
-        a.restrike = false;
-        a.phase = 'strike';
-        a.strikeMs = ABILITY_STRIKE_HOLD_MS;
-      }
-      return;
-    }
-    // Во время каскада каждый удар шарика о землю продвигает разряд.
-    if (a.phase === 'cascade') {
-      a.cascadeLeft -= 1;
-      if (a.cascadeLeft <= 0) resetCycle();
+    if (a.phase !== 'idle') return;
+    // Метки ставятся только по заряженному шарику.
+    if (!a.armed || a.dropsLeft <= 0) return;
+    placeMark(x, support);
+    a.dropsLeft -= 1;
+    if (a.dropsLeft <= 0) {
+      // Третья метка поставлена: цикл начинается, молния бьёт с частотой.
+      a.phase = 'strike';
+      a.strikeMs = ABILITY_STRIKE_HOLD_MS;
     }
   }
 
@@ -149,12 +150,25 @@ window.Jumper = window.Jumper || {};
     return best;
   }
 
-  // Обновляет метки: если под меткой рушат блоки, она проваливается ниже
-  // и оседает на новом месте. Тогда разряд пересчитывается.
-  function updateMarks() {
+  // Обновляет метки: таймер жизни, мигание перед исчезновением и падение,
+  // если под меткой рушат блоки.
+  function updateMarks(dt) {
     const a = fx.ability;
     for (const m of a.marks) {
       if (!m.alive) continue;
+
+      // Таймер жизни: метка гаснет сама, как техно-ящик перед сменой.
+      m.lifeMs -= dt;
+      if (m.lifeMs <= 0) {
+        m.alive = false;
+        continue;
+      }
+      // Мигание перед исчезновением: в начале окна редко, к концу быстро.
+      if (m.lifeMs <= ABILITY_MARK_WARN_MS) {
+        const rate = blinkRate(ABILITY_MARK_WARN_MS - m.lifeMs, ABILITY_MARK_WARN_MS);
+        m.blinkPhase = (m.blinkPhase + (dt / 1000) * rate) % 1;
+      }
+
       if (m.resting) {
         // Опора на месте: метка просто стоит.
         const support = supportUnder(
@@ -169,7 +183,6 @@ window.Jumper = window.Jumper || {};
         // Опоры больше нет: метка проваливается.
         m.resting = false;
         m.vy = 0;
-        m.fallFrom = m.y;
         continue;
       }
 
@@ -189,8 +202,6 @@ window.Jumper = window.Jumper || {};
         m.vy = 0;
         m.resting = true;
         m.support = support;
-        // Метка упала по-настоящему: разряд надо пересчитать и бить заново.
-        if (Math.abs(m.fallFrom - m.y) >= MARK_FALL_MIN) a.needStrike = true;
         continue;
       }
 
@@ -291,13 +302,16 @@ window.Jumper = window.Jumper || {};
     // гребнем.
     const step = 1 / (n + 1);
     for (let i = 0; i < n; i++) {
-      // Глубина зубца: у всех разная.
-      const depth = 0.55 + Math.random() * 0.9;
+      // Глубина зубца: у всех разная, изредка попадается резкий выброс —
+      // именно он делает разряд похожим на молнию, а не на пилу.
+      const deep = Math.random() < 0.15
+        ? 1.6 + Math.random() * 0.7
+        : 0.3 + Math.random() * 0.9;
       // Сторона зигзага чередуется.
       const side = i % 2 === 0 ? -1 : 1;
       // Место зубца: равномерная сетка со случайным сдвигом.
-      const t = (i + 1) * step + (Math.random() - 0.5) * 0.6 * step;
-      pts.push({ t, off: side * depth });
+      const t = (i + 1) * step + (Math.random() - 0.5) * 0.9 * step;
+      pts.push({ t, off: side * deep });
     }
     return pts;
   }
@@ -496,27 +510,10 @@ window.Jumper = window.Jumper || {};
     return cand;
   }
 
-  // Готовит разряд: короткая пауза, потом бьёт молния.
-  function startStrike(restrike) {
-    const a = fx.ability;
-    const marks = liveMarks();
-    if (marks.length < 2) {
-      // Соединять нечего: цикл заканчивается.
-      resetCycle();
-      return;
-    }
-    a.restrike = restrike;
-    a.phase = 'strike';
-    a.strikeMs = restrike ? ABILITY_RESTRIKE_HOLD_MS : ABILITY_STRIKE_HOLD_MS;
-  }
-
   // Молния бьёт между метками: она соединяет их и выбивает блоки на своём
   // пути.
   function startLightning() {
     const a = fx.ability;
-    // Разряд только что пересчитан по текущим меткам: пересчёт больше
-    // не нужен, иначе та же метка гоняла бы разряд по кругу.
-    a.needStrike = false;
     const resting = liveMarks();
     // Разряд идёт слева направо: так видно, что он соединяет метки.
     resting.sort((p, q) => p.x - q.x);
@@ -610,11 +607,10 @@ window.Jumper = window.Jumper || {};
       pending: candidates,
       elapsed: 0,
       head: 0,
-      // Длительность анимации: перебитый разряд идёт быстрее.
-      duration: a.restrike ? ABILITY_LIGHTNING_RESTRIKE_MS : ABILITY_LIGHTNING_MS,
+      // Длительность анимации одного удара.
+      duration: ABILITY_LIGHTNING_MS,
     };
     a.phase = 'lightning';
-    a.strikes += 1;
   }
 
   // Анимация молнии: разряд проходит по своему пути и ломает блоки.
@@ -636,10 +632,12 @@ window.Jumper = window.Jumper || {};
       Jumper.utils.removeBlocks((b) => doomed.has(b), false, Infinity, null);
     }
 
-    // Анимация кончилась: цикл переходит в каскад.
+    // Анимация кончилась: цикл продолжается, следующий удар — через
+    // интервал.
     if (L.elapsed >= L.duration) {
       a.lightning = null;
-      a.phase = 'cascade';
+      a.phase = 'cycle';
+      a.strikeTimer = ABILITY_STRIKE_INTERVAL_MS;
     }
   }
 
@@ -699,9 +697,8 @@ window.Jumper = window.Jumper || {};
     }
 
     // Метки живут всегда: они падают под тяжестью с первого кадра после
-    // постановки и оседают на блоке. Ждать третьей метки они не могут —
-    // висят в воздухе только до первого обновления.
-    updateMarks();
+    // постановки, оседают на блоке и тикают своим таймером жизни.
+    updateMarks(dt);
 
     if (a.phase === 'idle') {
       // Копится заряд на шарике.
@@ -716,8 +713,15 @@ window.Jumper = window.Jumper || {};
       return;
     }
 
+    // Цикл идёт: метки могли истекнуть по таймеру или провалиться под
+    // стену. Соединять меньше двух меток нечего — цикл закончен.
+    if (aliveCount() < 2) {
+      resetCycle();
+      return;
+    }
+
     if (a.phase === 'strike') {
-      // Пауза перед разрядом: игрок видит метки и то, куда ударит молния.
+      // Пауза перед первым ударом: игрок видит метки и то, куда ударит молния.
       a.strikeMs -= dt;
       if (a.strikeMs <= 0) startLightning();
       return;
@@ -728,14 +732,10 @@ window.Jumper = window.Jumper || {};
       return;
     }
 
-    // Фаза «каскад»: идёт охота за следующими блоками.
-    if (a.needStrike) {
-      a.needStrike = false;
-      if (a.strikes < ABILITY_CASCADE_MAX_STRIKES) {
-        // Метка провалилась: разряд пересчитывается и бьёт заново.
-        startStrike(true);
-      }
-    }
+    // Фаза «цикл»: молния бьёт с своей частотой и не ждёт, когда шарик
+    // что-то сломает.
+    a.strikeTimer -= dt;
+    if (a.strikeTimer <= 0) startLightning();
   }
 
   Jumper.ability = {

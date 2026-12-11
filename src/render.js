@@ -1,7 +1,7 @@
 window.Jumper = window.Jumper || {};
 
 (() => {
-  const { MAX_JUMPS, DURABLE_HP_MAX, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_COLOR_FILL, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_WARN_MS, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_LEVEL_MAX, UPGRADE_LEVEL_MAX, COLOR_PURPLE, COLOR_PURPLE_RING_BG, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, COLOR_INFECTED, COLOR_BG, COLOR_BLOCK, COLOR_MAP_EDGE, COLOR_MAP_EDGE_LINE, COLOR_STRIPE, STRIPE_PARALLAX, STRIPE_LAYOUT, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, TRAIL_SEGMENTS, TRAIL_SEGMENT_COLORS, COLOR_JUMP_DOT_ON, COLOR_JUMP_DOT_OFF, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_ABILITY_CHARGE, COLOR_ABILITY_MARK, COLOR_ABILITY_MARK_STROKE, COLOR_ABILITY_MARK_BOLT, COLOR_ABILITY_LIGHTNING, COLOR_ABILITY_LIGHTNING_GLOW, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_HEART, COLOR_ISLAND, COLOR_ISLAND_EDGE, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, durableColor } = Jumper.config;
+  const { MAX_JUMPS, DURABLE_HP_MAX, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_COLOR_FILL, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_WARN_MS, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_LEVEL_MAX, UPGRADE_LEVEL_MAX, ABILITY_MARK_WARN_MS, COLOR_PURPLE, COLOR_PURPLE_RING_BG, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, COLOR_INFECTED, COLOR_BG, COLOR_BLOCK, COLOR_MAP_EDGE, COLOR_MAP_EDGE_LINE, COLOR_STRIPE, STRIPE_PARALLAX, STRIPE_LAYOUT, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, TRAIL_SEGMENTS, TRAIL_SEGMENT_COLORS, COLOR_JUMP_DOT_ON, COLOR_JUMP_DOT_OFF, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_ABILITY_CHARGE, COLOR_ABILITY_MARK, COLOR_ABILITY_MARK_STROKE, COLOR_ABILITY_MARK_BOLT, COLOR_ABILITY_LIGHTNING, COLOR_ABILITY_LIGHTNING_GLOW, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_HEART, COLOR_ISLAND, COLOR_ISLAND_EDGE, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, durableColor } = Jumper.config;
   const { world, level, fx, ui, ball, bonuses } = Jumper.state;
   const { ctx } = Jumper;
 
@@ -441,12 +441,24 @@ window.Jumper = window.Jumper || {};
       const y = m.y + cam;
       const r = m.radius;
 
+      // Метка мигает перед исчезновением — как техно-ящик перед сменой:
+      // тёмная половина цикла — тёмный шар, светлая — обычный.
+      let fill = COLOR_ABILITY_MARK;
+      let stroke = COLOR_ABILITY_MARK_STROKE;
+      if (m.lifeMs <= ABILITY_MARK_WARN_MS) {
+        const phase = ((m.blinkPhase || 0) + (m.blinkOffset || 0)) % 1;
+        if (phase < 0.5) {
+          fill = blinkColor(COLOR_ABILITY_MARK, BOX_BLINK_FACTOR);
+          stroke = blinkColor(COLOR_ABILITY_MARK_STROKE, BOX_BLINK_FACTOR);
+        }
+      }
+
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fillStyle = COLOR_ABILITY_MARK;
+      ctx.fillStyle = fill;
       ctx.fill();
       ctx.lineWidth = 2;
-      ctx.strokeStyle = COLOR_ABILITY_MARK_STROKE;
+      ctx.strokeStyle = stroke;
       ctx.stroke();
 
       // Молния внутри шарика: маленький зигзаг.
@@ -497,6 +509,9 @@ window.Jumper = window.Jumper || {};
   }
 
   // Рисует молнию между шарами: яркая сердцевина и мягкое свечение.
+  //
+  // Разряд — ломаная с острыми углами: скруглённые соединения и толстое
+  // свечение превращали его в ползущую змею.
   function drawAbilityLightning(cam) {
     const L = fx.ability.lightning;
     if (!L) return;
@@ -505,24 +520,24 @@ window.Jumper = window.Jumper || {};
 
     // Молния дрожит: промежуточные точки слегка смещаются каждый кадр.
     for (let i = 2; i < pts.length - 2; i += 2) {
-      pts[i] += (Math.random() * 2 - 1) * 2.5;
-      pts[i + 1] += (Math.random() * 2 - 1) * 2.5;
+      pts[i] += (Math.random() * 2 - 1) * 1.2;
+      pts[i + 1] += (Math.random() * 2 - 1) * 1.2;
     }
 
     // Разряд мигает: яркость скачет от кадра к кадру.
     const flicker = 0.75 + 0.25 * Math.abs(Math.sin(ui.nowMs / 40));
     ctx.globalAlpha = flicker;
-    ctx.lineJoin = 'round';
-    ctx.lineCap = 'round';
+    ctx.lineJoin = 'miter';
+    ctx.lineCap = 'butt';
 
     // Свечение вокруг разряда.
     ctx.strokeStyle = COLOR_ABILITY_LIGHTNING_GLOW;
-    ctx.lineWidth = 10;
+    ctx.lineWidth = 7;
     strokePath(pts, cam);
 
     // Яркая сердцевина.
     ctx.strokeStyle = COLOR_ABILITY_LIGHTNING;
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 2;
     strokePath(pts, cam);
 
     ctx.globalAlpha = 1;
