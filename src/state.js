@@ -1,7 +1,7 @@
 window.Jumper = window.Jumper || {};
 
 (() => {
-  const { MAX_JUMPS, POWER_MIN, BONUS_SPAWN_MIN_MS, TRAIL_DURATION, TRAIL_LENGTH, PURPLE_DURATION_MS, PURPLE_RADIUS_CELLS, BASE_CELL, BALL_RADIUS_CELLS, WHITE_RADIUS_MULTIPLIER, ARCADE_MAX_BALLS, ARCADE_TOTAL_BALLS, ARCADE_BALL_RADIUS_CELLS_MIN, ARCADE_BALL_SPEED_MIN, ARCADE_BLAST_CELLS_MIN, BLACK_PLATFORM_BLOCKS_MIN, BOX_GLOW_HITS } = Jumper.config;
+  const { MAX_JUMPS, POWER_MIN, BONUS_SPAWN_MIN_MS, TRAIL_DURATION, TRAIL_LENGTH, PURPLE_DURATION_MS, PURPLE_RADIUS_CELLS, BASE_CELL, BALL_RADIUS_CELLS, WHITE_RADIUS_MULTIPLIER, ARCADE_MAX_BALLS, ARCADE_TOTAL_BALLS, ARCADE_BALL_RADIUS_CELLS_MIN, ARCADE_BALL_SPEED_MIN, ARCADE_BLAST_CELLS_MIN, BLACK_PLATFORM_BLOCKS_MIN, BOX_GLOW_HITS, UPGRADE_LEVEL_MIN } = Jumper.config;
 
   // ============================================================
   // СОСТОЯНИЕ
@@ -128,6 +128,14 @@ window.Jumper = window.Jumper || {};
     boxLevelButtons: [],
     // Прямоугольник панели прокачки на экране завершения уровня.
     boxLevelPanel: null,
+    // Кнопка открытия меню улучшений в углу экрана.
+    menuButton: null,
+    // Прямоугольники кнопок меню улучшений и рамка панели.
+    upgradeButtons: [],
+    upgradePanel: null,
+    // Состояние, из которого открыли меню улучшений: к нему возвращает
+    // закрытие меню.
+    gameStateBeforeMenu: 'playing',
     hudCanvas: null,
     hudCtx: null,
     hudKey: '',
@@ -158,5 +166,15 @@ window.Jumper = window.Jumper || {};
     spawnTimer: BONUS_SPAWN_MIN_MS,
   };
 
-  Jumper.state = { world, level, fx, ui, ball, bonuses };
+  // Улучшения игрока: задаются в меню и действуют всегда.
+  const upgrades = {
+    // Увеличитель радиуса: +RADIUS_UPGRADE_STEP_PX к радиусу за пункт.
+    radiusLevel: UPGRADE_LEVEL_MIN,
+    // Сила разрушения: столько прочности снимает один удар.
+    damageLevel: UPGRADE_LEVEL_MIN,
+    // Счётчик изменений: по нему меню понимает, что его нужно перерисовать.
+    version: 0,
+  };
+
+  Jumper.state = { world, level, fx, ui, ball, bonuses, upgrades };
 })();

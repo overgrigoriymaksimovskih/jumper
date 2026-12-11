@@ -16,8 +16,6 @@ window.Jumper = window.Jumper || {};
     WHITE_DRILL_SPARK_LIFE,
     WHITE_DRILL_GLOW_RADIUS,
     DAMAGE_DRILL,
-    CRATER_DEPTH_BLOCKS,
-    destructionRadiusPx,
     boxLevelPower,
     boxLevelSizeScale,
     COLOR_WHITE,
@@ -47,13 +45,10 @@ window.Jumper = window.Jumper || {};
   }
 
   // Возвращает увеличенный радиус текущего кратера с учётом бонуса.
-  function damageRadius(effW, effH) {
+  function damageRadius(power, rxIndex, ryIndex) {
     const cell = Jumper.utils.cellSize();
-    const radius = Math.max(
-      destructionRadiusPx(effW, cell),
-      CRATER_DEPTH_BLOCKS(effH) * cell
-    );
-    return radius * fx.whiteRadiusMultiplier;
+    const radii = Jumper.upgrades.craterRadii(power, rxIndex, ryIndex, cell);
+    return Math.max(radii.rx, radii.ry) * fx.whiteRadiusMultiplier;
   }
 
   // Проверяет, есть ли под указанной высотой опора для отскока.
@@ -179,8 +174,8 @@ window.Jumper = window.Jumper || {};
       cx,
       cy,
       power: impact.power,
-      effW: impact.effW,
-      effH: impact.effH,
+      rxIndex: impact.rxIndex,
+      ryIndex: impact.ryIndex,
       bounceY,
       bounceSpeed: speed,
       penetrationHeight: Math.max(0, ball.y - impact.surfaceY),
@@ -194,15 +189,15 @@ window.Jumper = window.Jumper || {};
   function beginImpact(target, hitPower) {
     if (fx.whiteImpact) return updateImpact();
 
-    const { effW, effH } = Jumper.bonuses.effectivePower(hitPower);
-    const radius = damageRadius(effW, effH);
+    const m = Jumper.bonuses.getBonusAxes();
+    const radius = damageRadius(hitPower, m.rxIndex, m.ryIndex);
     const surfaceY = target.y - ball.radius;
     const targetY = target.y + radius * WHITE_PENETRATION_RATIO;
     fx.whiteImpact = {
       block: target,
       power: hitPower,
-      effW,
-      effH,
+      rxIndex: m.rxIndex,
+      ryIndex: m.ryIndex,
       radius,
       radiusMultiplier: fx.whiteRadiusMultiplier,
       surfaceY,

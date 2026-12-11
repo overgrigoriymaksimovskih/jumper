@@ -12,8 +12,45 @@ window.Jumper = window.Jumper || {};
     return null;
   }
 
+  // Ищет кнопку меню улучшений под точкой касания.
+  function findUpgradeButton(x, y) {
+    for (const b of ui.upgradeButtons) {
+      if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) return b;
+    }
+    return null;
+  }
+
+  // Попадает ли точка в прямоугольник.
+  function pointInRect(rect, x, y) {
+    if (!rect) return false;
+    return x >= rect.x && x <= rect.x + rect.w && y >= rect.y && y <= rect.y + rect.h;
+  }
+
   // Обрабатывает тап: прыжок, полёт или следующий уровень.
   function handlePointerDown(pointerId, x, y) {
+    // Кнопка меню улучшений: открывает меню из любого состояния.
+    if (ui.gameState !== 'menu' && pointInRect(ui.menuButton, x, y)) {
+      ui.gameStateBeforeMenu = ui.gameState;
+      ui.gameState = 'menu';
+      return;
+    }
+
+    // Меню улучшений: кнопки уровней и закрытие.
+    if (ui.gameState === 'menu') {
+      const upgradeButton = findUpgradeButton(x, y);
+      if (upgradeButton) {
+        if (upgradeButton.action === 'close') {
+          ui.gameState = ui.gameStateBeforeMenu || 'playing';
+        } else {
+          Jumper.upgrades.changeLevel(upgradeButton.id, upgradeButton.delta);
+        }
+        return;
+      }
+      // Тап вне панели закрывает меню.
+      ui.gameState = ui.gameStateBeforeMenu || 'playing';
+      return;
+    }
+
     if (ui.gameState === 'levelComplete') {
       // Кнопки «+»/«−» меняют уровень прокачки ящика.
       const button = findBoxLevelButton(x, y);

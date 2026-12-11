@@ -2,8 +2,6 @@ window.Jumper = window.Jumper || {};
 
 (() => {
   const {
-    CRATER_RADIUS_BLOCKS,
-    CRATER_DEPTH_BLOCKS,
     MINI_BALL_BLAST_RADIUS_CELLS,
     DAMAGE_CRATER,
     DURABLE_SPARK_COUNT,
@@ -38,22 +36,20 @@ window.Jumper = window.Jumper || {};
   }
 
   // Создаёт эллиптический кратер вокруг точки удара.
-  function destroyCrater(cx, cy, power, effW, effH, radiusMultiplier = 1) {
-    let rx, ry;
-    if (effW !== undefined && effH !== undefined) {
-      rx = CRATER_RADIUS_BLOCKS(effW) * Jumper.utils.cellSize() + Jumper.utils.cellSize() / 2;
-      ry = CRATER_DEPTH_BLOCKS(effH) * Jumper.utils.cellSize();
-    } else {
-      rx = CRATER_RADIUS_BLOCKS(power) * Jumper.utils.cellSize() + Jumper.utils.cellSize() / 2;
-      ry = CRATER_DEPTH_BLOCKS(power) * Jumper.utils.cellSize();
-    }
-    rx *= radiusMultiplier;
-    ry *= radiusMultiplier;
+  // rxIndex и ryIndex — индексы усилителя по осям (0 — без усилителя).
+  // Радиус берётся с учётом улучшения «увеличитель радиуса», урон — с
+  // учётом улучшения «сила разрушения».
+  function destroyCrater(cx, cy, power, rxIndex, ryIndex, radiusMultiplier = 1) {
+    const cell = Jumper.utils.cellSize();
+    const radii = Jumper.upgrades.craterRadii(power, rxIndex, ryIndex, cell);
+    const rx = radii.rx * radiusMultiplier;
+    const ry = radii.ry * radiusMultiplier;
+    if (rx <= 0 || ry <= 0) return;
     Jumper.utils.removeBlocks((b) => {
       const dx = (b.x + b.width / 2 - cx) / rx;
       const dy = (b.y + b.height / 2 - cy) / ry;
       return dx * dx + dy * dy <= 1;
-    }, false, DAMAGE_CRATER, spawnDamageSparks);
+    }, false, Jumper.upgrades.craterDamage(), spawnDamageSparks);
   }
 
   // Удаляет блок и круглый кратер вокруг него.

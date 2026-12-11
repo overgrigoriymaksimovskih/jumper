@@ -1,7 +1,7 @@
 window.Jumper = window.Jumper || {};
 
 (() => {
-  const { MAX_JUMPS, DURABLE_HP_MAX, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_COLOR_FILL, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_WARN_MS, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_LEVEL_MAX, COLOR_PURPLE, COLOR_PURPLE_RING_BG, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, COLOR_INFECTED, COLOR_BG, COLOR_BLOCK, COLOR_MAP_EDGE, COLOR_MAP_EDGE_LINE, COLOR_STRIPE, STRIPE_PARALLAX, STRIPE_LAYOUT, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, TRAIL_SEGMENTS, TRAIL_SEGMENT_COLORS, COLOR_JUMP_DOT_ON, COLOR_JUMP_DOT_OFF, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_HEART, COLOR_ISLAND, COLOR_ISLAND_EDGE, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, durableColor } = Jumper.config;
+  const { MAX_JUMPS, DURABLE_HP_MAX, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_COLOR_FILL, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_WARN_MS, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_LEVEL_MAX, UPGRADE_LEVEL_MAX, COLOR_PURPLE, COLOR_PURPLE_RING_BG, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, COLOR_INFECTED, COLOR_BG, COLOR_BLOCK, COLOR_MAP_EDGE, COLOR_MAP_EDGE_LINE, COLOR_STRIPE, STRIPE_PARALLAX, STRIPE_LAYOUT, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, TRAIL_SEGMENTS, TRAIL_SEGMENT_COLORS, COLOR_JUMP_DOT_ON, COLOR_JUMP_DOT_OFF, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_HEART, COLOR_ISLAND, COLOR_ISLAND_EDGE, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, durableColor } = Jumper.config;
   const { world, level, fx, ui, ball, bonuses } = Jumper.state;
   const { ctx } = Jumper;
 
@@ -760,6 +760,213 @@ window.Jumper = window.Jumper || {};
     ui.boxLevelPanel = cache.panel;
   }
 
+  // Раскладка меню улучшений: панель по центру экрана, две строки
+  // улучшений и кнопка закрытия.
+  function upgradeMenuLayout(itemCount) {
+    const W = world.screenW;
+    const H = world.screenH;
+    const outer = Math.max(10, Math.min(24, Math.round(Math.min(W, H) * 0.04)));
+    const panelW = Math.min(520, Math.max(240, W - outer * 2));
+    const panelX = Math.round((W - panelW) / 2);
+
+    const titleH = 42;
+    const rowH = Math.max(58, Math.min(76, Math.round(H * 0.12)));
+    const footerH = 46;
+    const panelH = titleH + rowH * itemCount + footerH;
+    const panelY = Math.round(Math.max(outer, (H - panelH) / 2));
+    const pad = Math.max(10, Math.min(18, Math.round(panelW * 0.04)));
+
+    const btnSize = Math.max(26, Math.min(34, Math.round(rowH * 0.5)));
+    const levelW = Math.max(42, Math.round(btnSize * 1.5));
+    const incX = panelX + panelW - pad - btnSize;
+    const decX = incX - 8 - levelW - 8 - btnSize;
+
+    return {
+      x: panelX,
+      y: panelY,
+      w: panelW,
+      h: panelH,
+      pad,
+      rowH,
+      btnSize,
+      decX,
+      incX,
+      titleY: panelY + titleH / 2,
+      rowsTop: panelY + titleH,
+      footerY: panelY + panelH - footerH / 2,
+    };
+  }
+
+  // Рисует мелкую подпись строки улучшения. Текст не должен заезжать на
+  // кнопки: если он не помещается в одну строку, но в строке есть место,
+  // подпись переносится на две строки, иначе обрезается многоточием.
+  function fillHintText(g, text, x, y, maxWidth, secondY) {
+    if (!(maxWidth > 0)) return;
+    const str = String(text);
+    if (g.measureText(str).width <= maxWidth) {
+      g.fillText(str, x, y);
+      return;
+    }
+
+    if (secondY !== undefined) {
+      const words = str.split(' ');
+      let first = '';
+      let second = '';
+      for (const word of words) {
+        const candidate = first ? first + ' ' + word : word;
+        if (g.measureText(candidate).width <= maxWidth) {
+          first = candidate;
+        } else if (!second) {
+          second = word;
+        } else {
+          second += ' ' + word;
+        }
+      }
+      if (second && g.measureText(second).width <= maxWidth) {
+        // Короткое слово («px») не должно оставаться само по себе: переносим
+        // последнее слово первой строки вместе с ним.
+        if (second.length < 4) {
+          const firstWords = first.split(' ');
+          const last = firstWords.pop();
+          if (last && g.measureText(last + ' ' + second).width <= maxWidth) {
+            first = firstWords.join(' ');
+            second = last + ' ' + second;
+          }
+        }
+        g.fillText(first, x, y);
+        g.fillText(second, x, secondY);
+        return;
+      }
+    }
+
+    let cut = str;
+    while (cut.length > 1 && g.measureText(cut + '…').width > maxWidth) {
+      cut = cut.slice(0, -1);
+    }
+    g.fillText(cut + '…', x, y);
+  }
+
+  // Рисует меню улучшений в заданный контекст.
+  // Возвращает прямоугольники кнопок и рамку панели.
+  function renderUpgradeMenu(g, layout, items) {
+    g.fillStyle = COLOR_PANEL_BG;
+    g.fillRect(layout.x, layout.y, layout.w, layout.h);
+    g.lineWidth = 1;
+    g.strokeStyle = COLOR_PANEL_BORDER;
+    g.strokeRect(layout.x + 0.5, layout.y + 0.5, layout.w - 1, layout.h - 1);
+
+    g.textAlign = 'left';
+    g.textBaseline = 'middle';
+    g.font = 'bold 19px Arial, sans-serif';
+    g.fillStyle = COLOR_TEXT;
+    g.fillText('Улучшения', layout.x + layout.pad, layout.titleY);
+
+    const buttons = [];
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      const rowY = layout.rowsTop + i * layout.rowH;
+      const twoLines = layout.rowH >= 62;
+      const nameY = rowY + layout.rowH / 2 - (twoLines ? 18 : 12);
+      const hintY = rowY + layout.rowH / 2 + (twoLines ? 4 : 12);
+      const hintY2 = twoLines ? hintY + 15 : undefined;
+
+      g.textAlign = 'left';
+      g.textBaseline = 'middle';
+      g.font = 'bold 15px Arial, sans-serif';
+      g.fillStyle = COLOR_TEXT;
+      g.fillText(item.label, layout.x + layout.pad, nameY);
+
+      g.font = '12px Arial, sans-serif';
+      g.fillStyle = COLOR_HINT;
+      fillHintText(
+        g,
+        item.hint,
+        layout.x + layout.pad,
+        hintY,
+        layout.decX - layout.pad - 14,
+        hintY2
+      );
+
+      const btnY = rowY + layout.rowH / 2 - layout.btnSize / 2;
+      drawPanelButton(g, layout.decX, btnY, layout.btnSize, layout.btnSize, '−');
+      drawPanelButton(g, layout.incX, btnY, layout.btnSize, layout.btnSize, '+');
+      buttons.push({
+        id: item.id,
+        delta: -1,
+        x: layout.decX,
+        y: btnY,
+        w: layout.btnSize,
+        h: layout.btnSize,
+      });
+      buttons.push({
+        id: item.id,
+        delta: 1,
+        x: layout.incX,
+        y: btnY,
+        w: layout.btnSize,
+        h: layout.btnSize,
+      });
+
+      g.textAlign = 'center';
+      g.font = 'bold 15px Arial, sans-serif';
+      g.fillStyle = item.level >= UPGRADE_LEVEL_MAX ? COLOR_INDICATOR : COLOR_TEXT;
+      g.fillText(
+        item.level + '/' + UPGRADE_LEVEL_MAX,
+        (layout.decX + layout.btnSize + layout.incX) / 2,
+        rowY + layout.rowH / 2
+      );
+    }
+
+    // Кнопка закрытия меню.
+    const closeW = Math.min(180, layout.w - layout.pad * 2);
+    const closeH = 28;
+    const closeX = layout.x + (layout.w - closeW) / 2;
+    const closeY = layout.footerY - closeH / 2;
+    drawPanelButton(g, closeX, closeY, closeW, closeH, 'Закрыть');
+    buttons.push({ action: 'close', x: closeX, y: closeY, w: closeW, h: closeH });
+
+    return {
+      buttons,
+      panel: { x: layout.x, y: layout.y, w: layout.w, h: layout.h },
+    };
+  }
+
+  // Рисует меню улучшений поверх кадра.
+  function drawUpgradeMenu() {
+    ctx.fillStyle = COLOR_OVERLAY;
+    ctx.fillRect(0, 0, world.screenW, world.screenH);
+
+    const items = Jumper.upgrades.getList();
+    const layout = upgradeMenuLayout(items.length);
+    const result = renderUpgradeMenu(ctx, layout, items);
+    ui.upgradeButtons = result.buttons;
+    ui.upgradePanel = result.panel;
+  }
+
+  // Рисует кнопку открытия меню улучшений: она поверх всего, поэтому меню
+  // можно открыть и на экране завершения уровня.
+  function drawMenuButton() {
+    const W = world.screenW;
+    const w = Math.max(76, Math.min(108, Math.round(W * 0.16)));
+    const h = 28;
+    const x = W - 12 - w;
+    const y = 44;
+
+    ctx.fillStyle = 'rgba(16, 20, 25, 0.65)';
+    ctx.fillRect(x, y, w, h);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = COLOR_PANEL_BORDER;
+    ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+
+    ctx.fillStyle = COLOR_HUD_MAIN;
+    ctx.font = '12px Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('апгрейды', x + w / 2, y + h / 2 + 1);
+
+    ui.menuButton = { x, y, w, h };
+  }
+
   // Собирает полный кадр игры.
   function draw() {
     const cam = Math.round(world.cameraY);
@@ -817,6 +1024,15 @@ window.Jumper = window.Jumper || {};
     } else {
       ui.boxLevelButtons = [];
     }
+
+    // Меню улучшений поверх кадра, кнопка открытия — поверх всего.
+    if (ui.gameState === 'menu') {
+      drawUpgradeMenu();
+    } else {
+      ui.upgradeButtons = [];
+      ui.upgradePanel = null;
+    }
+    drawMenuButton();
   }
 
   Jumper.render = { draw };

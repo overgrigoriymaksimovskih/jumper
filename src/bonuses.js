@@ -23,38 +23,32 @@ window.Jumper = window.Jumper || {};
   const { world, level, ball, bonuses, ui } = Jumper.state;
 
   // Общие объекты: переиспользуются, чтобы не мусорить в куче каждый кадр.
-  const multipliers = { rxMult: 1, ryMult: 1 };
-  const effective = { effW: 0, effH: 0 };
+  const axes = { rxIndex: 0, ryIndex: 0 };
 
-  // Возвращает множители бонуса по осям.
-  function getBonusMultipliers() {
+  // Возвращает индексы усилителя по осям: 0 — без усилителя, дальше по
+  // порядку BONUS_MULTIPLIERS (x2, x3, x4). Индекс задаёт строку таблицы
+  // радиуса кратера.
+  function getBonusAxes() {
     const b = bonuses.on;
     if (!b) {
-      multipliers.rxMult = 1;
-      multipliers.ryMult = 1;
-      return multipliers;
+      axes.rxIndex = 0;
+      axes.ryIndex = 0;
+      return axes;
     }
+    const index = (b.multIndex || 0) + 1;
     if (b.type === 'both') {
-      multipliers.rxMult = b.mult;
-      multipliers.ryMult = b.mult;
-      return multipliers;
+      axes.rxIndex = index;
+      axes.ryIndex = index;
+      return axes;
     }
     if (b.type === 'width') {
-      multipliers.rxMult = b.mult;
-      multipliers.ryMult = 1;
-      return multipliers;
+      axes.rxIndex = index;
+      axes.ryIndex = 0;
+      return axes;
     }
-    multipliers.rxMult = 1;
-    multipliers.ryMult = b.mult;
-    return multipliers;
-  }
-
-  // Переводит силу удара с учётом бонуса.
-  function effectivePower(power) {
-    const m = getBonusMultipliers();
-    effective.effW = Math.round(power * m.rxMult);
-    effective.effH = Math.round(power * m.ryMult);
-    return effective;
+    axes.rxIndex = 0;
+    axes.ryIndex = index;
+    return axes;
   }
 
   // Бонус не должен попасть внутрь острова: туда шарик не достанет.
@@ -260,8 +254,7 @@ window.Jumper = window.Jumper || {};
   }
 
   Jumper.bonuses = {
-    getBonusMultipliers,
-    effectivePower,
+    getBonusAxes,
     spawnBonus,
     pickBonus,
     resetBonusTimer,

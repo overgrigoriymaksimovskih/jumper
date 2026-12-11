@@ -1,7 +1,7 @@
 window.Jumper = window.Jumper || {};
 
 (() => {
-  const { GRAVITY, MAX_FALL_SPEED, MAX_AIR_SPEED, AIR_CONTROL, AIR_DAMPING, MAX_JUMPS, BOUNCE_COUNT, BOUNCE_RESTITUTION, BOUNCE_MIN_SPEED, POWER_MIN, POWER_MAX, POWER_REF_HEIGHT, CRATER_DEPTH_BLOCKS, destructionRadiusPx, CAMERA_LERP, CAMERA_SOFT_FOLLOW, CAMERA_X_LERP, CAMERA_X_EDGE_MARGIN, BLACK_BOUNCE_VELOCITY, PARTICLE_GRAVITY, PARTICLE_TIME_SCALE, TRAIL_DURATION, TRAIL_FADE_ON_LAND, INDICATOR_SMOOTHING, LEVEL_SCREEN_SMOOTHING, FIXED_STEP_MS } = Jumper.config;
+  const { GRAVITY, MAX_FALL_SPEED, MAX_AIR_SPEED, AIR_CONTROL, AIR_DAMPING, MAX_JUMPS, BOUNCE_COUNT, BOUNCE_RESTITUTION, BOUNCE_MIN_SPEED, POWER_MIN, POWER_MAX, POWER_REF_HEIGHT, CAMERA_LERP, CAMERA_SOFT_FOLLOW, CAMERA_X_LERP, CAMERA_X_EDGE_MARGIN, BLACK_BOUNCE_VELOCITY, PARTICLE_GRAVITY, PARTICLE_TIME_SCALE, TRAIL_DURATION, TRAIL_FADE_ON_LAND, INDICATOR_SMOOTHING, LEVEL_SCREEN_SMOOTHING, FIXED_STEP_MS } = Jumper.config;
   const { world, level, fx, ui, ball, bonuses } = Jumper.state;
 
   // Плавно доводит процент на экране завершения.
@@ -58,8 +58,8 @@ window.Jumper = window.Jumper || {};
       explosion.cx,
       explosion.cy,
       explosion.power,
-      explosion.effW,
-      explosion.effH,
+      explosion.rxIndex,
+      explosion.ryIndex,
       explosion.radiusMultiplier
     );
     Jumper.boxes.arcade.spawnArcadeBall(explosion.cx, explosion.cy);
@@ -242,8 +242,8 @@ window.Jumper = window.Jumper || {};
             if (ui.boxGlowHits > 0) ui.boxGlowHits -= 1;
             const cx = topBlock.x + topBlock.width / 2;
             const cy = topBlock.y;
-            const { effW, effH } = Jumper.bonuses.effectivePower(hitPower);
-            Jumper.combat.destroyCrater(cx, cy, hitPower, effW, effH);
+            const m = Jumper.bonuses.getBonusAxes();
+            Jumper.combat.destroyCrater(cx, cy, hitPower, m.rxIndex, m.ryIndex);
             Jumper.boxes.arcade.spawnArcadeBall(cx, cy);
           }
           bonuses.on = null;
@@ -273,8 +273,8 @@ window.Jumper = window.Jumper || {};
           if (ui.boxGlowHits > 0) ui.boxGlowHits -= 1;
           const cx = topBlock.x + topBlock.width / 2;
           const cy = topBlock.y;
-          const { effW, effH } = Jumper.bonuses.effectivePower(hitPower);
-          Jumper.combat.destroyCrater(cx, cy, hitPower, effW, effH);
+          const m = Jumper.bonuses.getBonusAxes();
+          Jumper.combat.destroyCrater(cx, cy, hitPower, m.rxIndex, m.ryIndex);
           Jumper.boxes.arcade.spawnArcadeBall(cx, cy);
         }
         bonuses.on = null;
@@ -327,11 +327,14 @@ window.Jumper = window.Jumper || {};
 
   // Плавно обновляет радиус индикатора силы.
   function updateIndicator() {
-    const { effW, effH } = Jumper.bonuses.effectivePower(ball.power);
-    const targetRadius = Math.max(
-      destructionRadiusPx(effW, Jumper.utils.cellSize()),
-      CRATER_DEPTH_BLOCKS(effH) * Jumper.utils.cellSize()
+    const m = Jumper.bonuses.getBonusAxes();
+    const radii = Jumper.upgrades.craterRadii(
+      ball.power,
+      m.rxIndex,
+      m.ryIndex,
+      Jumper.utils.cellSize()
     );
+    const targetRadius = Math.max(radii.rx, radii.ry);
     ui.indicatorRadius += (targetRadius - ui.indicatorRadius) * INDICATOR_SMOOTHING;
     if (Math.abs(targetRadius - ui.indicatorRadius) < 0.5) ui.indicatorRadius = targetRadius;
   }
@@ -397,6 +400,9 @@ window.Jumper = window.Jumper || {};
       updateLevelComplete();
       return;
     }
+
+    // Меню улучшений: игра стоит на месте, пока открыто меню.
+    if (ui.gameState === 'menu') return;
 
     if (ball.airborne) {
       updateBall();
