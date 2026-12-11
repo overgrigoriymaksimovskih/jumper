@@ -53,12 +53,6 @@ window.Jumper = window.Jumper || {};
       return;
     }
 
-    // Режим снайпера: указатель работает как прицел, а не как прыжок.
-    if (Jumper.ability.isActive()) {
-      Jumper.ability.handlePointerDown(x, y);
-      return;
-    }
-
     if (ui.gameState === 'levelComplete') {
       // Кнопки «+»/«−» меняют уровень прокачки ящика.
       const button = findBoxLevelButton(x, y);
@@ -97,6 +91,8 @@ window.Jumper = window.Jumper || {};
       ball.jumpsLeft = MAX_JUMPS;
       ball.bouncesLeft = BOUNCE_COUNT;
       ball.touchedGround = false;
+      // Новый прыжок: следующая посадка будет новым ударом.
+      ball.landed = false;
       ball.power = POWER_MIN;
       ball.falling = false;
       ball.vx = 0;
@@ -118,6 +114,9 @@ window.Jumper = window.Jumper || {};
         ball.vy = JUMP_VELOCITY * strength;
         ball.jumpsLeft -= 1;
         ball.bouncesLeft = BOUNCE_COUNT;
+        // Прыжок в воздухе или во время отскока: посадка после него —
+        // новый удар, даже если шарик уже стоял на опоре.
+        ball.landed = false;
 
         if (fx.miniBallsLeft > 0) {
           Jumper.boxes.miniballs.spawnMiniBalls();
@@ -129,22 +128,12 @@ window.Jumper = window.Jumper || {};
 
   // Обновляет сторону полёта по текущей позиции указателя.
   function handlePointerMove(pointerId, x, y) {
-    // Режим снайпера: указатель тянут, как резинку.
-    if (Jumper.ability.isActive()) {
-      Jumper.ability.handlePointerMove(x, y);
-      return;
-    }
     if (ui.activePointerId !== pointerId) return;
     ui.activeTapX = x;
   }
 
   // Завершает удержание указателя.
   function handlePointerUp() {
-    // В режиме снайпера отпускание — это выстрел.
-    if (Jumper.ability.isActive() && ui.gameState === 'playing') {
-      Jumper.ability.handlePointerUp();
-      return;
-    }
     ui.activePointerId = null;
     ui.activeTapX = 0;
   }

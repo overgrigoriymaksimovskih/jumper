@@ -138,7 +138,7 @@ window.Jumper = window.Jumper || {};
     return world.groundTopY - JUMP_CHAIN_HEIGHT[jumps - 1] * scale;
   }
 
-  // Высота самого сильного усилителя (x4): на ней появляется круг-портал.
+  // Высота самого сильного усилителя (x4): верх полосы появления.
   function topHeight() {
     return targetHeight(BONUS_MULTIPLIER_JUMPS.length - 1, heightScale());
   }

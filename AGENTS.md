@@ -17,7 +17,7 @@ src/level.js            # resize, генерация уровня, заверш�
 src/input.js            # Pointer Events и управление
 src/player.js           # физика шарика, камера, частицы, игровой update
 src/bonuses.js          # спавн, подбор и множители бонусов
-src/ability.js          # абилка «снайпер»: круг-портал, замах и выстрелы
+src/ability.js          # абилка «молния»: заряд, метки и разряд
 src/render.js           # отрисовка мира и HUD
 src/boxes/index.js      # типы ящиков и openBox
 src/boxes/miniballs.js  # режим мини-шаров
@@ -52,7 +52,7 @@ sites.yaml              # конфиг деплоя
 | Генерация поля | `src/level.js`, `src/state.js` |
 | Урон и удаление блоков | `src/combat.js`, `src/utils.js` |
 | Бонусы | `src/bonuses.js`, при необходимости `src/player.js` |
-| Абилка «снайпер» | `src/ability.js`, `src/upgrades.js`, `src/input.js` |
+| Абилка «молния» | `src/ability.js`, `src/upgrades.js`, `src/input.js` |
 | Один тип ящика | соответствующий `src/boxes/*.js` и `src/boxes/index.js` |
 | Типы и открытие ящиков | `src/boxes/index.js` |
 | Паттерны и их раскладка | `src/pattern-api.js`, `data/patterns.js` |

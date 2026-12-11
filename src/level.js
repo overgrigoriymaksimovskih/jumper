@@ -1,7 +1,7 @@
 window.Jumper = window.Jumper || {};
 
 (() => {
-  const { FIELD_ROWS, GROUND_EMPTY_ROWS, MAX_JUMPS, BOUNCE_COUNT, POWER_MIN, CAMERA_TOP_MARGIN, ABILITY_CAMERA_TOP_RATIO, BOX_CELLS, BOX_MIN_DIST_FRACTION, BOX_MIN_DIST_MIN_CELLS, BOX_CELLS_PER_BOX, BOX_EDGE_MARGIN_CELLS, BOX_COUNT_MIN, BOX_COUNT_MAX, BOX_ZONE_SEARCH_CELLS, BOX_COLOR_CHANGE_MS, BOX_COLOR_CHANGE_RANDOM_MS, TRAIL_DURATION, LEVEL_MIN, LEVEL_MAX, MAP_COLS_MIN, MAP_COLS_MAX, mapColsForLevel, ISLAND_WIDTH_MIN_CELLS, ISLAND_WIDTH_MAX_CELLS, ISLAND_EDGE_MARGIN_CELLS, ISLAND_MIN_GAP_CELLS, ISLAND_BLOCK_GAP_CELLS, ISLAND_CELLS_PER_ISLAND, ISLAND_MAX_COUNT, PURPLE_DURATION_MS, WHITE_RADIUS_MULTIPLIER, ARCADE_MAX_BALLS, ARCADE_TOTAL_BALLS, ARCADE_BALL_SPEED_MIN, ARCADE_BLAST_CELLS_MIN, BLACK_PLATFORM_BLOCKS_MIN, BOX_GLOW_HITS, viewScaleFor, ballRadiusFor, purpleRadiusFor, arcadeBallRadiusFor } = Jumper.config;
+  const { FIELD_ROWS, GROUND_EMPTY_ROWS, MAX_JUMPS, BOUNCE_COUNT, POWER_MIN, CAMERA_TOP_MARGIN, BOX_CELLS, BOX_MIN_DIST_FRACTION, BOX_MIN_DIST_MIN_CELLS, BOX_CELLS_PER_BOX, BOX_EDGE_MARGIN_CELLS, BOX_COUNT_MIN, BOX_COUNT_MAX, BOX_ZONE_SEARCH_CELLS, BOX_COLOR_CHANGE_MS, BOX_COLOR_CHANGE_RANDOM_MS, TRAIL_DURATION, LEVEL_MIN, LEVEL_MAX, MAP_COLS_MIN, MAP_COLS_MAX, mapColsForLevel, ISLAND_WIDTH_MIN_CELLS, ISLAND_WIDTH_MAX_CELLS, ISLAND_EDGE_MARGIN_CELLS, ISLAND_MIN_GAP_CELLS, ISLAND_BLOCK_GAP_CELLS, ISLAND_CELLS_PER_ISLAND, ISLAND_MAX_COUNT, PURPLE_DURATION_MS, WHITE_RADIUS_MULTIPLIER, ARCADE_MAX_BALLS, ARCADE_TOTAL_BALLS, ARCADE_BALL_SPEED_MIN, ARCADE_BLAST_CELLS_MIN, BLACK_PLATFORM_BLOCKS_MIN, BOX_GLOW_HITS, viewScaleFor, ballRadiusFor, purpleRadiusFor, arcadeBallRadiusFor } = Jumper.config;
   const { world, level, fx, ui, ball, bonuses } = Jumper.state;
   const { canvas } = Jumper;
 
@@ -483,28 +483,8 @@ window.Jumper = window.Jumper || {};
     fx.ballStunned = false;
     fx.ballStunTime = 0;
 
-    // Абилка «снайпер» начинается заново: круг появится на новом уровне.
-    fx.ability.active = false;
-    fx.ability.circle = null;
-    fx.ability.circleTimer = 0;
-    fx.ability.shotsLeft = 0;
-    fx.ability.aiming = false;
-    fx.ability.aim.dx = 0;
-    fx.ability.aim.dy = 0;
-    fx.ability.aim.power = 0;
-    fx.ability.aim.drag = 0;
-    fx.ability.aim.startX = 0;
-    fx.ability.aim.startY = 0;
-    fx.ability.trajectory.length = 0;
-    fx.ability.balls.length = 0;
-    fx.ability.lightning = null;
-    fx.ability.phase = 'aim';
-    fx.ability.holdMs = 0;
-    fx.ability.holdX = 0;
-    fx.ability.holdY = 0;
-    fx.ability.returnMs = 0;
-    fx.ability.zoomMs = 0;
-    fx.ability.fit = null;
+    // Абилка «молния» начинается заново: заряд пуст, меток нет.
+    Jumper.ability.reset();
 
     ui.activePointerId = null;
     ui.activeTapX = 0;
@@ -517,15 +497,16 @@ window.Jumper = window.Jumper || {};
     ball.jumpsLeft = MAX_JUMPS;
     ball.bouncesLeft = BOUNCE_COUNT;
     ball.touchedGround = false;
+    ball.landed = false;
     ball.power = POWER_MIN;
     ball.falling = false;
 
-    // Камера снайпера на новом уровне обычная: отъезд и фокус сброшены.
+    // Камера абилки на новом уровне обычная: отъезд и фокус сброшены.
     world.aimZoom = 1;
     world.aimFocusX = ball.x;
     world.aimFocusY = ball.y;
     world.aimFocusScreenX = world.screenW / 2;
-    world.aimFocusScreenY = world.screenH * ABILITY_CAMERA_TOP_RATIO;
+    world.aimFocusScreenY = world.screenH / 2;
     // Камера показывает середину карты, где стартует шарик.
     world.cameraX = clampCameraX(world.mapW / 2 - world.canvasW / 2);
 

@@ -163,7 +163,7 @@ window.Jumper = window.Jumper || {};
   // пустых колонок.
   function rebuildColumnCounts(cols, cell, rows) {
     // Блоки переехали в другие колонки: кэши, привязанные к раскладке
-    // блоков (например, индекс колонок для прицела), должны пересобраться.
+    // блоков (например, индекс колонок для меток), должны пересобраться.
     level.blocksVersion += 1;
     level.blockCountsByCol = new Array(cols).fill(0);
     for (const b of level.blocks) {

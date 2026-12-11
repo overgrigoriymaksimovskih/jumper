@@ -1,7 +1,7 @@
 window.Jumper = window.Jumper || {};
 
 (() => {
-  const { GRAVITY, MAX_FALL_SPEED, MAX_AIR_SPEED, AIR_CONTROL, AIR_DAMPING, MAX_JUMPS, BOUNCE_COUNT, BOUNCE_RESTITUTION, BOUNCE_MIN_SPEED, POWER_MIN, POWER_MAX, POWER_REF_HEIGHT, ABILITY_CAMERA_TOP_RATIO, CAMERA_LERP, CAMERA_SOFT_FOLLOW, CAMERA_X_LERP, CAMERA_X_EDGE_MARGIN, BLACK_BOUNCE_VELOCITY, PARTICLE_GRAVITY, PARTICLE_TIME_SCALE, TRAIL_DURATION, TRAIL_FADE_ON_LAND, INDICATOR_SMOOTHING, LEVEL_SCREEN_SMOOTHING, FIXED_STEP_MS } = Jumper.config;
+  const { GRAVITY, MAX_FALL_SPEED, MAX_AIR_SPEED, AIR_CONTROL, AIR_DAMPING, MAX_JUMPS, BOUNCE_COUNT, BOUNCE_RESTITUTION, BOUNCE_MIN_SPEED, POWER_MIN, POWER_MAX, POWER_REF_HEIGHT, CAMERA_LERP, CAMERA_SOFT_FOLLOW, CAMERA_X_LERP, CAMERA_X_EDGE_MARGIN, BLACK_BOUNCE_VELOCITY, PARTICLE_GRAVITY, PARTICLE_TIME_SCALE, TRAIL_DURATION, TRAIL_FADE_ON_LAND, INDICATOR_SMOOTHING, LEVEL_SCREEN_SMOOTHING, FIXED_STEP_MS } = Jumper.config;
   const { world, level, fx, ui, ball, bonuses } = Jumper.state;
 
   // Плавно доводит процент на экране завершения.
@@ -12,6 +12,9 @@ window.Jumper = window.Jumper || {};
 
   // Готовит шарик к отскоку от опоры.
   function prepareImpact() {
+    // Касание опоры состоялось: с этого момента до следующего прыжка
+    // новой посадки не будет.
+    ball.landed = true;
     if (!ball.touchedGround) {
       ball.touchedGround = true;
       ball.falling = false;
@@ -223,10 +226,15 @@ window.Jumper = window.Jumper || {};
 
       if (topBlock) {
         const hitPower = ball.power;
+        // Удар о землю: первое касание после прыжка. Абилка «молния»
+        // ставит по нему метку и считает удары каскада. Отскоки после
+        // посадки — то же касание, поэтому новой метки они не дают.
+        const firstContact = !ball.landed;
 
         if (topKind === 'platform') {
           ball.y = topBlock.y - ball.radius;
           prepareImpact();
+          if (firstContact) Jumper.ability.onImpact(ball.x, topBlock);
           bonuses.on = null;
           ball.power = POWER_MIN;
           bounceAfterImpact();
@@ -246,6 +254,7 @@ window.Jumper = window.Jumper || {};
             Jumper.combat.destroyCrater(cx, cy, hitPower, m.rxIndex, m.ryIndex);
             Jumper.boxes.arcade.spawnArcadeBall(cx, cy);
           }
+          if (firstContact) Jumper.ability.onImpact(ball.x, topBlock);
           bonuses.on = null;
           ball.power = POWER_MIN;
           bounceAfterImpact();
@@ -258,6 +267,7 @@ window.Jumper = window.Jumper || {};
             prepareImpact();
             return;
           }
+          if (firstContact) Jumper.ability.onImpact(ball.x, topBlock);
           applyWhiteImpact(whiteExplosion);
           return;
         }
@@ -277,6 +287,7 @@ window.Jumper = window.Jumper || {};
           Jumper.combat.destroyCrater(cx, cy, hitPower, m.rxIndex, m.ryIndex);
           Jumper.boxes.arcade.spawnArcadeBall(cx, cy);
         }
+        if (firstContact) Jumper.ability.onImpact(ball.x, topBlock);
         bonuses.on = null;
 
         ball.power = POWER_MIN;
@@ -376,123 +387,91 @@ window.Jumper = window.Jumper || {};
     world.cameraY = world.aimFocusScreenY / scale - world.aimFocusY;
   }
 
-  // Камера в режиме снайпера: кадр строится вокруг точки, за которой мы
-  // следим, — летящего шара, остановившегося шара, разряда молнии или
-  // квадрата.
+  // Прокрутка обычной камеры: насколько высоко над землёй шарик.
+  function normalCameraTargetY() {
+    const ballTop = ball.y - ball.radius;
+    const groundTop = world.groundTopY - ball.radius * 2;
+    const rise = Math.max(0, groundTop - ballTop);
+    // Мягкое ведение отсчитывается от земли, а не от нуля мира: ноль мира
+    // стоит на разной высоте над полем в зависимости от высоты экрана.
+    const softTarget = rise * CAMERA_SOFT_FOLLOW;
+    // Жёсткое ведение: под шариком всегда остаётся место.
+    const hardTarget = Math.max(0, rise - Jumper.utils.cameraHeadroom());
+    return Math.max(softTarget, hardTarget);
+  }
+
+  // Готовит камеру абилки: фокус ставится так, чтобы кадр совпал с
+  // текущим обычным видом — отъезд под метки начинается без рывка.
+  function beginAbilityCamera() {
+    world.aimZoom = 1;
+    world.aimFocusX = ball.x;
+    world.aimFocusY = ball.y;
+    world.aimFocusScreenX = (ball.x - world.cameraX) * world.viewScale;
+    world.aimFocusScreenY = (ball.y + world.cameraY) * world.viewScale;
+  }
+
+  // Камера абилки: кадр строится вокруг меток и разряда.
   //
-  // Масштаб кадра меняется только перед молнией: камера отъезжает так,
-  // чтобы все шары вошли в кадр, а потом возвращается к обычному
-  // масштабу, когда встаёт обратно на квадрат.
+  // Во время разряда камера отъезжает так, чтобы все метки вошли в кадр.
+  // После разряда она плавно возвращается к шарику: мир въезжает обратно,
+  // а сам шарик остаётся на своём месте в кадре.
   function updateCameraAbility() {
     const a = fx.ability;
-    const flying = Jumper.ability.flyingBall();
 
     // Куда смотрит камера и в каком масштабе.
     let targetZoom = 1;
     let targetFocusX = ball.x;
     let targetFocusY = ball.y;
     let targetScreenX = world.screenW / 2;
-    let targetScreenY = world.screenH * ABILITY_CAMERA_TOP_RATIO;
+    let targetScreenY = world.screenH / 2;
 
-    if (a.aiming) {
-      // Квадрат стоит под пальцем: он не двигается, поэтому и мир не
-      // уезжает из-под пальца — масштаб кадра не меняется.
-      targetFocusX = ball.x;
-      targetFocusY = ball.y;
-    } else if (a.phase === 'zoom' && a.fit) {
-      // Камера отъезжает под все шары: молния бьёт между ними, и
-      // игрок должен увидеть все шары сразу.
+    if (a.fit) {
+      // Кадр под метки: они и разряд должны быть видны целиком.
       targetZoom = a.fit.zoom;
       targetFocusX = a.fit.centerX;
       targetFocusY = a.fit.centerY;
       targetScreenY = world.screenH / 2;
-    } else if (a.lightning) {
-      // Камера показывает разряд молнии и все шары сразу.
-      targetZoom = a.lightning.zoom;
-      targetFocusX = a.lightning.fitCenterX;
-      targetFocusY = a.lightning.fitCenterY;
-      targetScreenY = world.screenH / 2;
-    } else if (flying) {
-      // Камера едет за летящим шаром.
-      targetFocusX = flying.x;
-      targetFocusY = flying.y;
-      targetScreenY = world.screenH / 2;
-    } else if (a.holdMs > 0) {
-      // Шар остановился: камера стоит на нём, чтобы игрок увидел, куда
-      // тот упал.
-      targetFocusX = a.holdX;
-      targetFocusY = a.holdY;
-      targetScreenY = world.screenH / 2;
     } else {
-      // Между выстрелами и после молнии камера возвращается к квадрату.
+      // Возврат: мир въезжает обратно к шарику, сам шарик стоит на месте.
+      targetZoom = 1;
       targetFocusX = ball.x;
       targetFocusY = ball.y;
+      targetScreenX = (ball.x - a.normalCamX) * world.viewScale;
+      targetScreenY = (ball.y + normalCameraTargetY()) * world.viewScale;
     }
 
-    // Фокус и его экранное место переезжают плавно. Во время замаха они
-    // неподвижны: квадрат остаётся под пальцем. В остальное время фокус
-    // переезжает — сначала в середину кадра (шар или разряд), потом на
-    // место квадрата.
-    if (!a.aiming) {
-      world.aimFocusX += (targetFocusX - world.aimFocusX) * CAMERA_LERP;
-      world.aimFocusY += (targetFocusY - world.aimFocusY) * CAMERA_LERP;
-      world.aimFocusScreenX += (targetScreenX - world.aimFocusScreenX) * CAMERA_LERP;
-      world.aimFocusScreenY += (targetScreenY - world.aimFocusScreenY) * CAMERA_LERP;
-    }
-    // Масштаб меняется плавно: отъезд под шары и возврат к обычному
+    // Фокус и его экранное место переезжают плавно.
+    world.aimFocusX += (targetFocusX - world.aimFocusX) * CAMERA_LERP;
+    world.aimFocusY += (targetFocusY - world.aimFocusY) * CAMERA_LERP;
+    world.aimFocusScreenX += (targetScreenX - world.aimFocusScreenX) * CAMERA_LERP;
+    world.aimFocusScreenY += (targetScreenY - world.aimFocusScreenY) * CAMERA_LERP;
+    // Масштаб меняется плавно: отъезд под метки и возврат к обычному
     // кадру не должны быть рывком.
     world.aimZoom += (targetZoom - world.aimZoom) * CAMERA_LERP;
 
     applyAimCamera();
   }
 
-  // Возвращает камеру к обычному виду: режим снайпера закончился.
+  // Возвращает камеру в обычный вид после абилки.
   function resetAbilityCamera() {
     world.aimZoom = 1;
-    const scale = world.viewScale;
-    world.cameraX = world.aimFocusX - world.aimFocusScreenX / scale;
-    world.cameraY = world.aimFocusScreenY / scale - world.aimFocusY;
-  }
-
-  // Начало замаха: квадрат встаёт на своё место в кадре.
-  //
-  // Место квадрата не зависит от того, где он стоит в мире. Раньше оно
-  // бралось из текущего положения: чем выше квадрат на экране, тем
-  // меньше места над ним, тем сильнее «кривился» прицел. Теперь квадрат
-  // всегда стоит на третьей высоте кадра: прицел одинаковый на любой
-  // высоте, а мир не уезжает из-под пальца — во время замаха камера не
-  // двигает квадрат и не меняет масштаб кадра.
-  function beginAim() {
     world.aimFocusX = ball.x;
     world.aimFocusY = ball.y;
     world.aimFocusScreenX = world.screenW / 2;
-    world.aimFocusScreenY = world.screenH * ABILITY_CAMERA_TOP_RATIO;
+    world.aimFocusScreenY = world.screenH / 2;
+    world.cameraY = normalCameraTargetY();
+    updateCameraX(ball.x);
   }
 
   // Плавно перемещает камеру за шариком.
   function updateCamera() {
-    // В режиме снайпера камера ведёт себя по-своему.
-    if (Jumper.ability.isActive()) {
+    // Во время разряда камера ведёт себя по-своему.
+    if (Jumper.ability.isCameraBusy()) {
       updateCameraAbility();
       return;
     }
 
-    const ballTop = ball.y - ball.radius;
-    const groundTop = world.groundTopY - ball.radius * 2;
-    const rise = Math.max(0, groundTop - ballTop);
-
-    // Камера едет за шариком мягко. Коэффициент один для всех экранов:
-    // поведение камеры задано в клетках, поэтому одинаково на любом
-    // устройстве (различается только масштаб кадра).
-    const follow = CAMERA_SOFT_FOLLOW;
-    const softTarget = rise * follow;
-    // Жёсткое ведение отсчитывается от земли, а не от нуля мира: ноль мира
-    // стоит на разной высоте над полем в зависимости от высоты экрана.
-    // Благодаря этому прокрутка камеры одинакова на всех устройствах и
-    // нижние блоки уходят с экрана на одном и том же прыжке.
-    const hardTarget = Math.max(0, rise - Jumper.utils.cameraHeadroom());
-
-    const camTarget = Math.max(softTarget, hardTarget);
+    const camTarget = normalCameraTargetY();
 
     if (world.cameraY < camTarget) {
       world.cameraY = camTarget;
@@ -513,7 +492,7 @@ window.Jumper = window.Jumper || {};
     // Меню улучшений: игра стоит на месте, пока открыто меню.
     if (ui.gameState === 'menu') return;
 
-    if (ball.airborne && !Jumper.ability.isActive()) {
+    if (ball.airborne) {
       updateBall();
     }
 
@@ -531,7 +510,7 @@ window.Jumper = window.Jumper || {};
     // Ящики, которые вовремя не взяли, меняют цвет и тип.
     Jumper.boxes.updateBoxes(dt);
     updateBonusSpawning(dt);
-    // Абилка «снайпер»: круг-портал, попадание в него и полёт снаряда.
+    // Абилка «молния»: заряд, метки и разряд.
     Jumper.ability.updateAbility(dt);
 
     updateIndicator();
@@ -539,5 +518,5 @@ window.Jumper = window.Jumper || {};
     if (!Jumper.boxes.last.isRaining()) updateCamera();
   }
 
-  Jumper.player = { updateLevelComplete, updateBall, updateParticles, updateIndicator, updateCamera, beginAim, applyAimCamera, resetAbilityCamera, update };
+  Jumper.player = { updateLevelComplete, updateBall, updateParticles, updateIndicator, updateCamera, beginAbilityCamera, applyAimCamera, resetAbilityCamera, update };
 })();

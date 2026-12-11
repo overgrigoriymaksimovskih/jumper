@@ -48,12 +48,12 @@ window.Jumper = window.Jumper || {};
     return getLevel('radius') * RADIUS_UPGRADE_STEP_PX;
   }
 
-  // Включена ли абилка «снайпер».
+  // Включена ли абилка «молния».
   function abilityEnabled() {
     return upgrades.ability ? 1 : 0;
   }
 
-  // Переключает абилку «снайпер».
+  // Переключает абилку «молния».
   function toggleAbility() {
     upgrades.ability = upgrades.ability ? 0 : 1;
     upgrades.version += 1;
@@ -90,10 +90,10 @@ window.Jumper = window.Jumper || {};
       },
       {
         id: 'ability',
-        label: 'Абилка «снайпер»',
+        label: 'Абилка «молния»',
         hint: abilityEnabled()
-          ? 'включена: круг на высоте x4, три выстрела'
-          : 'выключена: включи — появится круг-портал',
+          ? 'включена: копится заряд, три метки и разряд'
+          : 'выключена: включи — на шарике будет копиться заряд',
         toggle: true,
         on: abilityEnabled(),
       },

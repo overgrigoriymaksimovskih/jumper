@@ -1,7 +1,7 @@
 window.Jumper = window.Jumper || {};
 
 (() => {
-  const { MAX_JUMPS, DURABLE_HP_MAX, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_COLOR_FILL, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_WARN_MS, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_LEVEL_MAX, UPGRADE_LEVEL_MAX, ABILITY_SHOTS, ABILITY_AIM_DOT_STEP, ABILITY_AIM_DOT_RADIUS_MIN, ABILITY_AIM_DOT_RADIUS_MAX, ABILITY_AIM_BAND_WIDTH_MIN, ABILITY_AIM_BAND_WIDTH_MAX, ABILITY_AIM_DOT_COUNT, ABILITY_AIM_DOT_MIN_ALPHA, ABILITY_DRAG_MAX_PX, ABILITY_BALL_TRAIL_WIDTH_RATIO, COLOR_PURPLE, COLOR_PURPLE_RING_BG, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, COLOR_INFECTED, COLOR_BG, COLOR_BLOCK, COLOR_MAP_EDGE, COLOR_MAP_EDGE_LINE, COLOR_STRIPE, STRIPE_PARALLAX, STRIPE_LAYOUT, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, TRAIL_SEGMENTS, TRAIL_SEGMENT_COLORS, COLOR_JUMP_DOT_ON, COLOR_JUMP_DOT_OFF, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_ABILITY_CIRCLE, COLOR_ABILITY_CIRCLE_FILL, COLOR_ABILITY_AIM, COLOR_ABILITY_PROJECTILE, COLOR_ABILITY_PROJECTILE_STROKE, COLOR_ABILITY_LIGHTNING, COLOR_ABILITY_LIGHTNING_GLOW, COLOR_ABILITY_SQUARE, COLOR_ABILITY_SQUARE_STROKE, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_HEART, COLOR_ISLAND, COLOR_ISLAND_EDGE, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, durableColor } = Jumper.config;
+  const { MAX_JUMPS, DURABLE_HP_MAX, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_COLOR_FILL, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_WARN_MS, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_LEVEL_MAX, UPGRADE_LEVEL_MAX, ABILITY_LIGHTNING_MARKS, COLOR_PURPLE, COLOR_PURPLE_RING_BG, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, COLOR_INFECTED, COLOR_BG, COLOR_BLOCK, COLOR_MAP_EDGE, COLOR_MAP_EDGE_LINE, COLOR_STRIPE, STRIPE_PARALLAX, STRIPE_LAYOUT, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, TRAIL_SEGMENTS, TRAIL_SEGMENT_COLORS, COLOR_JUMP_DOT_ON, COLOR_JUMP_DOT_OFF, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_ABILITY_CHARGE, COLOR_ABILITY_MARK, COLOR_ABILITY_MARK_STROKE, COLOR_ABILITY_MARK_BOLT, COLOR_ABILITY_LIGHTNING, COLOR_ABILITY_LIGHTNING_GLOW, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_HEART, COLOR_ISLAND, COLOR_ISLAND_EDGE, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, durableColor } = Jumper.config;
   const { world, level, fx, ui, ball, bonuses } = Jumper.state;
   const { ctx } = Jumper;
 
@@ -26,7 +26,7 @@ window.Jumper = window.Jumper || {};
   function drawHeightStripes(cam, camX) {
     // Камера дальнего плана: доля настоящего сдвига.
     const stripeCam = cam * STRIPE_PARALLAX;
-    // Видимая часть мира: во время замаха снайпера кадр шире и выше.
+    // Видимая часть мира: во время разряда молнии кадр шире и выше.
     const viewW = world.canvasW / world.aimZoom;
     const viewH = world.canvasH / world.aimZoom;
 
@@ -57,7 +57,7 @@ window.Jumper = window.Jumper || {};
   // Если сдвигать заливку вместе с миром, её низ отрывался бы от низа
   // экрана и граница карты «скакала» по вертикали.
   function drawMapEdges(camX) {
-    // Во время замаха снайпера кадр шире и выше: за краем карты видно
+    // Во время разряда молнии кадр шире и выше: за краем карты видно
     // больше, а полоса за краем должна доставать до низа экрана.
     const viewRight = camX + world.canvasW / world.aimZoom;
     const viewH = world.canvasH / world.aimZoom;
@@ -178,7 +178,7 @@ window.Jumper = window.Jumper || {};
     const infectedSet = infected.length > 0 ? new Set(infected.map((e) => e.block)) : null;
 
     // Карта может быть втрое шире экрана: блоки за кадром не рисуем.
-    // Во время замаха камера отъехала, поэтому кадр шире обычного.
+    // Во время разряда камера отъехала, поэтому кадр шире обычного.
     const cell = Jumper.utils.cellSize();
     const viewL = world.cameraX - cell;
     const viewR = world.cameraX + world.canvasW / world.aimZoom + cell;
@@ -398,21 +398,6 @@ window.Jumper = window.Jumper || {};
 
   // Рисует основной шарик.
   function drawBall(cam) {
-    // В режиме снайпера шарик — квадрат.
-    if (Jumper.ability.isActive()) {
-      const half = ball.radius;
-      ctx.fillStyle = COLOR_ABILITY_SQUARE;
-      ctx.fillRect(ball.x - half, ball.y + cam - half, half * 2, half * 2);
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = COLOR_ABILITY_SQUARE_STROKE;
-      ctx.strokeRect(
-        ball.x - half + 1.5,
-        ball.y + cam - half + 1.5,
-        half * 2 - 3,
-        half * 2 - 3
-      );
-      return;
-    }
     ctx.beginPath();
     ctx.arc(ball.x, ball.y + cam, ball.radius, 0, Math.PI * 2);
     ctx.fillStyle = COLOR_BALL_FILL;
@@ -422,171 +407,75 @@ window.Jumper = window.Jumper || {};
     ctx.stroke();
   }
 
-  // Рисует круг-портал абилки: в него залетает шарик.
-  function drawAbilityCircle(cam) {
-    const circle = fx.ability.circle;
-    if (!circle) return;
-    ctx.beginPath();
-    ctx.arc(circle.x, circle.y + cam, circle.radius, 0, Math.PI * 2);
-    ctx.fillStyle = COLOR_ABILITY_CIRCLE_FILL;
-    ctx.fill();
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = COLOR_ABILITY_CIRCLE;
-    ctx.stroke();
-  }
-
-  // Экранные координаты точки мира: во время замаха камера отъезжает
-  // и меняет масштаб, поэтому мир на экране меньше.
-  function screenX(wx) {
-    return (wx - world.cameraX) * world.viewScale * world.aimZoom;
-  }
-
-  function screenY(wy) {
-    return (wy + world.cameraY) * world.viewScale * world.aimZoom;
-  }
-
-  // Раскладывает точки по ломаной с постоянным шагом: между соседними
-  // кружочками всегда step мировых пикселей, независимо от длины дуги.
-  //
-  // Если дуга короче, чем points на шаг, точки продолжаются за её концом
-  // по последнему направлению полёта: видно, куда снаряд летел бы,
-  // если бы не встретил блок.
-  function dotsByStep(points, count, step) {
-    const n = Math.floor(points.length / 2);
-    if (n === 0) return [];
-    if (n === 1 || count < 1) return [[points[0], points[1]]];
-
-    // Длины отрезков ломаной.
-    const segLen = [];
-    for (let i = 0; i < n - 1; i++) {
-      const dx = points[(i + 1) * 2] - points[i * 2];
-      const dy = points[(i + 1) * 2 + 1] - points[i * 2 + 1];
-      segLen.push(Math.sqrt(dx * dx + dy * dy));
-    }
-
-    const out = [];
-    let seg = 0;
-    let passed = 0; // длина пути до начала текущего отрезка
-    for (let k = 1; k <= count; k++) {
-      const target = k * step;
-      // Идём по отрезкам, пока не наберём нужную длину пути.
-      while (seg < segLen.length - 1 && passed + segLen[seg] < target) {
-        passed += segLen[seg];
-        seg++;
-      }
-      let x;
-      let y;
-      if (seg >= segLen.length - 1) {
-        // Дуга кончилась: продолжаем по последнему направлению.
-        const last = segLen.length - 1;
-        const dx = points[(last + 1) * 2] - points[last * 2];
-        const dy = points[(last + 1) * 2 + 1] - points[last * 2 + 1];
-        const len = segLen[last] || 1;
-        const over = target - (passed + len);
-        x = points[(last + 1) * 2] + (dx / len) * over;
-        y = points[(last + 1) * 2 + 1] + (dy / len) * over;
-      } else {
-        const t = segLen[seg] > 0 ? (target - passed) / segLen[seg] : 0;
-        x = points[seg * 2] + (points[(seg + 1) * 2] - points[seg * 2]) * t;
-        y = points[seg * 2 + 1] + (points[(seg + 1) * 2 + 1] - points[seg * 2 + 1]) * t;
-      }
-      out.push([x, y]);
-    }
-    return out;
-  }
-
-  // Рисует прицел: дугу полёта снаряда и резинку, оттянутую от квадрата.
-  //
-  // Всё рисуется в экранных координатах: мировые размеры превратились бы
-  // в нечитаемые точки. На экране прицел всегда одного размера —
-  // независимо от высоты квадрата и от масштаба кадра.
-  function drawAbilityAim() {
+  // Рисует заряд абилки вокруг шарика: кольцо заполняется по мере
+  // накопления. Когда заряд полон, под шариком видно, сколько меток
+  // осталось поставить.
+  function drawAbilityCharge(cam) {
     const a = fx.ability;
-    if (!a.active || !a.aiming || a.aim.power <= 0) return;
+    if (!Jumper.ability.isEnabled()) return;
+    if (a.phase !== 'idle' && a.phase !== 'cascade') return;
+    const radius = ball.radius + 8;
+    const cx = ball.x;
+    const cy = ball.y + cam;
 
-    const bx = screenX(ball.x);
-    const by = screenY(ball.y);
-
-    // Резинка: от квадрата назад, против направления выстрела — как
-    // в Angry Birds. Её длина на экране равна замаху: конец резинки
-    // доходит до пальца.
-    //
-    // Сила замаха в долях: 0 — палец не сдвинут, 1 — самый дальний
-    // замах. По ней растут и резинка, и кружочки прицела: сильный
-    // замах должен быть виден сразу, по самому прицелу.
-    const strength = Math.min(1, a.aim.drag / ABILITY_DRAG_MAX_PX);
-    const bandWidth = ABILITY_AIM_BAND_WIDTH_MIN
-      + (ABILITY_AIM_BAND_WIDTH_MAX - ABILITY_AIM_BAND_WIDTH_MIN) * strength;
-    const dotRadius = ABILITY_AIM_DOT_RADIUS_MIN
-      + (ABILITY_AIM_DOT_RADIUS_MAX - ABILITY_AIM_DOT_RADIUS_MIN) * strength;
-
-    const pull = Math.min(a.aim.drag, ABILITY_DRAG_MAX_PX) * world.viewScale;
-    ctx.strokeStyle = COLOR_ABILITY_AIM;
-    ctx.lineWidth = bandWidth;
     ctx.beginPath();
-    ctx.moveTo(bx, by);
-    ctx.lineTo(bx - a.aim.dx * pull, by - a.aim.dy * pull);
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = COLOR_RING_BG;
     ctx.stroke();
 
-    // Дуга полёта: ровно ABILITY_AIM_DOT_COUNT кружочков с постоянным
-    // шагом ABILITY_AIM_DOT_STEP. Прозрачность падает от первой точки к
-    // последней: последняя видна на ABILITY_AIM_DOT_MIN_ALPHA.
-    const path = [ball.x, ball.y].concat(a.trajectory);
-    const dots = dotsByStep(path, ABILITY_AIM_DOT_COUNT, ABILITY_AIM_DOT_STEP);
-    ctx.fillStyle = COLOR_ABILITY_AIM;
-    for (let i = 0; i < dots.length; i++) {
-      const t = dots.length > 1 ? i / (dots.length - 1) : 0;
-      ctx.globalAlpha = 1 - t * (1 - ABILITY_AIM_DOT_MIN_ALPHA);
+    const frac = Math.max(0, Math.min(1, a.charge));
+    if (frac > 0) {
       ctx.beginPath();
-      ctx.arc(screenX(dots[i][0]), screenY(dots[i][1]), dotRadius, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.globalAlpha = 1;
-  }
-
-  // Рисует тонкий хвост маленького шара: такой же, как у основного
-  // шарика, только втрое тоньше.
-  function drawBallTrail(b, cam) {
-    const pts = b.trail;
-    if (pts.length < 2) return;
-    const segs = Math.min(TRAIL_SEGMENTS, pts.length - 1);
-    const lastIndex = TRAIL_SEGMENT_COLORS.length - 1;
-
-    ctx.lineCap = 'butt';
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = b.radius * ABILITY_BALL_TRAIL_WIDTH_RATIO;
-
-    for (let s = 0; s < segs; s++) {
-      const from = Math.floor((s * pts.length) / segs);
-      const to = Math.min(pts.length - 1, Math.floor(((s + 1) * pts.length) / segs));
-      if (to <= from) continue;
-      // Прозрачность отрезка — по его началу: так ступеньки повторяют градиент.
-      const colorIndex = (segs === 1 || s === segs - 1)
-        ? lastIndex
-        : Math.round((s * lastIndex) / (segs - 1));
-
-      ctx.beginPath();
-      ctx.moveTo(pts[from].x, pts[from].y + cam);
-      for (let i = from + 1; i <= to; i++) {
-        ctx.lineTo(pts[i].x, pts[i].y + cam);
-      }
-      ctx.strokeStyle = TRAIL_SEGMENT_COLORS[colorIndex];
+      ctx.arc(cx, cy, radius, -Math.PI / 2, -Math.PI / 2 + frac * Math.PI * 2);
+      ctx.strokeStyle = COLOR_ABILITY_CHARGE;
+      ctx.lineCap = 'round';
       ctx.stroke();
+      ctx.lineCap = 'butt';
+    }
+
+    // Метки, которые ещё нужно поставить: по одной точке на удар.
+    if (a.armed && a.dropsLeft > 0) {
+      const spacing = 12;
+      const startX = cx - ((ABILITY_LIGHTNING_MARKS - 1) / 2) * spacing;
+      const dotsY = cy + ball.radius + 12;
+      for (let i = 0; i < ABILITY_LIGHTNING_MARKS; i++) {
+        ctx.beginPath();
+        ctx.arc(startX + i * spacing, dotsY, 4, 0, Math.PI * 2);
+        ctx.fillStyle = i < a.dropsLeft ? COLOR_ABILITY_MARK : COLOR_JUMP_DOT_OFF;
+        ctx.fill();
+      }
     }
   }
 
-  // Рисует раскиданные шары снайпера и их тонкие хвосты.
-  function drawAbilityBalls(cam) {
-    for (const b of fx.ability.balls) {
-      if (!b.alive) continue;
-      drawBallTrail(b, cam);
+  // Рисует метку: маленький шарик с молнией внутри.
+  function drawAbilityMarks(cam) {
+    for (const m of fx.ability.marks) {
+      if (!m.alive) continue;
+      const x = m.x;
+      const y = m.y + cam;
+      const r = m.radius;
+
       ctx.beginPath();
-      ctx.arc(b.x, b.y + cam, b.radius, 0, Math.PI * 2);
-      ctx.fillStyle = COLOR_ABILITY_PROJECTILE;
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fillStyle = COLOR_ABILITY_MARK;
       ctx.fill();
       ctx.lineWidth = 2;
-      ctx.strokeStyle = COLOR_ABILITY_PROJECTILE_STROKE;
+      ctx.strokeStyle = COLOR_ABILITY_MARK_STROKE;
       ctx.stroke();
+
+      // Молния внутри шарика: маленький зигзаг.
+      ctx.beginPath();
+      ctx.moveTo(x + r * 0.25, y - r * 0.65);
+      ctx.lineTo(x - r * 0.15, y + r * 0.05);
+      ctx.lineTo(x + r * 0.12, y + r * 0.05);
+      ctx.lineTo(x - r * 0.2, y + r * 0.68);
+      ctx.strokeStyle = COLOR_ABILITY_MARK_BOLT;
+      ctx.lineWidth = Math.max(1.5, r * 0.28);
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.stroke();
+      ctx.lineCap = 'butt';
     }
   }
 
@@ -652,28 +541,6 @@ window.Jumper = window.Jumper || {};
     strokePath(pts, cam);
 
     ctx.globalAlpha = 1;
-  }
-
-  // Рисует точки оставшихся выстрелов и подсказку под квадратом.
-  // Экранные координаты: при отъездевшей камере мировые размеры
-  // превратились бы в нечитаемые точки.
-  function drawAbilityShots() {
-    const a = fx.ability;
-    if (!a.active) return;
-    const bx = screenX(ball.x);
-    const by = screenY(ball.y);
-    for (let i = 0; i < ABILITY_SHOTS; i++) {
-      const x = bx + (i - (ABILITY_SHOTS - 1) / 2) * 16;
-      ctx.beginPath();
-      ctx.arc(x, by - 30, 5, 0, Math.PI * 2);
-      ctx.fillStyle = i < a.shotsLeft ? COLOR_ABILITY_CIRCLE : COLOR_JUMP_DOT_OFF;
-      ctx.fill();
-    }
-    ctx.fillStyle = COLOR_HINT;
-    ctx.font = '12px Arial, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('тяни и отпусти', bx, by + 30);
   }
 
   // Рисует мини-шары.
@@ -1271,9 +1138,9 @@ window.Jumper = window.Jumper || {};
 
     // Мир сдвинут по горизонтали: карта шире экрана.
     // Масштаб кадра: мир всегда в эталонных пикселях, экран показывает его
-    // целиком — крупнее (десктоп) или мельче (телефон). Во время замаха
-    // снайпера камера ещё и отъезжает: мир виден мельче, зато в кадр
-    // влезают дуга полёта и квадрат вместе.
+    // целиком — крупнее (десктоп) или мельче (телефон). Во время разряда
+    // молнии камера ещё и отъезжает: мир виден мельче, зато в кадр
+    // влезают все метки сразу.
     // Сдвиг камеры задаётся после масштаба, поэтому в мировых пикселях.
     ctx.save();
     ctx.scale(world.viewScale * world.aimZoom, world.viewScale * world.aimZoom);
@@ -1288,10 +1155,9 @@ window.Jumper = window.Jumper || {};
     drawParticles(cam);
     Jumper.boxes.glow.drawBoxGlow();
     Jumper.boxes.black.drawPlatforms(cam);
-    drawAbilityCircle(cam);
     drawTrail(cam);
+    drawAbilityMarks(cam);
     drawBall(cam);
-    drawAbilityBalls(cam);
     drawAbilityLightning(cam);
     drawMiniBalls(cam);
     drawArcadeBalls(cam);
@@ -1302,17 +1168,12 @@ window.Jumper = window.Jumper || {};
     drawJumpDots(cam);
     drawPurpleIndicator(cam);
     drawPowerIndicator(cam);
+    drawAbilityCharge(cam);
     Jumper.boxes.bomb.drawStun(cam);
     Jumper.boxes.white.drawWhiteDot(cam);
     Jumper.boxes.white.drawDrill(cam);
 
     ctx.restore();
-
-    // Прицел снайпера рисуется поверх мира, в экранных координатах:
-    // камера во время замаха отъезжает, и мировые размеры превратились
-    // бы в нечитаемые точки.
-    drawAbilityAim();
-    drawAbilityShots();
 
     // HUD рисуется поверх мира: иначе заливка края карты затирала бы
     // счётчик в левом верхнем углу.
