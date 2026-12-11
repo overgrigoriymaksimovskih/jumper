@@ -255,27 +255,6 @@ window.Jumper = window.Jumper || {};
     }
   }
 
-  // Границы дуги полёта: по ним камера понимает, что показать игроку.
-  // Если дуга не помещается в кадр, камера показывает её конец — место
-  // удара снаряда.
-  function trajectoryBounds() {
-    const pts = fx.ability.trajectory;
-    if (pts.length < 4) return null;
-    let minX = Infinity;
-    let maxX = -Infinity;
-    let minY = Infinity;
-    let maxY = -Infinity;
-    for (let i = 0; i < pts.length; i += 2) {
-      const x = pts[i];
-      const y = pts[i + 1];
-      if (x < minX) minX = x;
-      if (x > maxX) maxX = x;
-      if (y < minY) minY = y;
-      if (y > maxY) maxY = y;
-    }
-    return { minX, maxX, minY, maxY };
-  }
-
   function handlePointerMove(x, y) {
     if (!fx.ability.active || !fx.ability.aiming) return;
     updateAim(x, y);
@@ -433,23 +412,6 @@ window.Jumper = window.Jumper || {};
     if (a.shotsLeft <= 0) deactivate();
   }
 
-  // Предельный размах выстрела из квадрата: камера отъезжает так, чтобы
-  // в кадр влезло всё, что может вылететь из квадрата.
-  //
-  // Размах считается от высоты квадрата, поэтому масштаб кадра один на
-  // весь выстрел: во время замаха мир не ползёт под пальцем, а прицел
-  // одинаково работает, где бы квадрат ни стоял.
-  function aimBounds() {
-    // Снаряд не поднимается выше, чем позволяет его скорость.
-    const rise = (ABILITY_SHOT_SPEED_MAX * ABILITY_SHOT_SPEED_MAX) / (2 * GRAVITY);
-    return {
-      minX: ball.x,
-      maxX: ball.x,
-      minY: ball.y - rise,
-      maxY: world.groundTopY,
-    };
-  }
-
   // Обновляет всю абилку: круг, попадание в круг, полёт снаряда.
   function updateAbility(dt) {
     const a = fx.ability;
@@ -474,7 +436,5 @@ window.Jumper = window.Jumper || {};
     handlePointerUp,
     updateAbility,
     circleRadius,
-    trajectoryBounds,
-    aimBounds,
   };
 })();
