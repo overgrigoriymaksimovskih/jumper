@@ -45,7 +45,7 @@ window.Jumper = window.Jumper || {};
     }
     ctx.fillStyle = ui.boxGlowFillStyle;
     for (const bar of ui.boxGlowBars) {
-      ctx.fillRect(bar.x, 0, bar.w, world.canvasH);
+      ctx.fillRect(bar.x, 0, bar.w, world.canvasH / world.aimZoom);
     }
   }
 

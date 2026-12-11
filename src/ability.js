@@ -14,6 +14,7 @@ window.Jumper = window.Jumper || {};
     ABILITY_TRAJECTORY_MAX_STEPS,
     ABILITY_EXIT_HOP_SPEED,
     ABILITY_PROJECTILE_LIFE_MS,
+    ABILITY_BOUNCE_RESTITUTION,
     ABILITY_CAMERA_HOLD_MS,
     GRAVITY,
     MAX_FALL_SPEED,
@@ -106,6 +107,12 @@ window.Jumper = window.Jumper || {};
     ball.airborne = false;
     ball.power = 0;
     ball.falling = false;
+    // Камера снайпера встаёт на текущее место квадрата: переход без рывка.
+    world.aimZoom = 1;
+    world.aimFocusX = ball.x;
+    world.aimFocusY = ball.y;
+    world.aimFocusScreenX = (ball.x - world.cameraX) * world.viewScale;
+    world.aimFocusScreenY = (ball.y + world.cameraY) * world.viewScale;
     ui.activePointerId = null;
     ui.activeTapX = 0;
   }
@@ -129,6 +136,8 @@ window.Jumper = window.Jumper || {};
     ball.falling = false;
     ball.touchedGround = false;
     ball.power = POWER_MIN;
+    // Камера возвращается к обычному виду: дальше шарик падает сам.
+    if (Jumper.player) Jumper.player.resetAbilityCamera();
     ui.activePointerId = null;
     ui.activeTapX = 0;
   }
@@ -149,6 +158,8 @@ window.Jumper = window.Jumper || {};
   function handlePointerDown(x, y) {
     if (!fx.ability.active) return;
     fx.ability.aiming = true;
+    // Камера встаёт на квадрат: он должен быть под пальцем.
+    if (Jumper.player) Jumper.player.beginAim();
     // Точка, от которой считается замах: сдвиг пальца задаёт и
     // направление, и силу выстрела.
     fx.ability.aim.startX = x;
@@ -181,6 +192,23 @@ window.Jumper = window.Jumper || {};
     computeTrajectory();
   }
 
+  // Отскок от краёв карты: снаряд не улетает за них, а отскакивает.
+  // Отскок идёт от края с учётом радиуса снаряда: он остаётся целиком
+  // внутри карты. Возвращает true, если был отскок.
+  function bounceEdges(s, radius) {
+    if (s.x < radius) {
+      s.x = radius;
+      s.vx = Math.abs(s.vx) * ABILITY_BOUNCE_RESTITUTION;
+      return true;
+    }
+    if (s.x > world.mapW - radius) {
+      s.x = world.mapW - radius;
+      s.vx = -Math.abs(s.vx) * ABILITY_BOUNCE_RESTITUTION;
+      return true;
+    }
+    return false;
+  }
+
   // Дуга полёта снаряда при текущем замахе: игрок видит, куда упадёт
   // выстрел. Расчёт идёт тем же шагом, что и физика снаряда, поэтому
   // дуга совпадает с реальным полётом.
@@ -193,37 +221,42 @@ window.Jumper = window.Jumper || {};
     const speed = ABILITY_SHOT_SPEED_MIN
       + a.aim.power * (ABILITY_SHOT_SPEED_MAX - ABILITY_SHOT_SPEED_MIN);
     const radius = ball.radius * ABILITY_PROJECTILE_RADIUS_RATIO;
-    let x = ball.x;
-    let y = ball.y;
-    let vx = a.aim.dx * speed;
-    let vy = a.aim.dy * speed;
+    // Полёт считается так же, как настоящий: те же отскоки от краёв карты,
+    // поэтому дуга совпадает с полётом снаряда.
+    const s = {
+      x: ball.x,
+      y: ball.y,
+      vx: a.aim.dx * speed,
+      vy: a.aim.dy * speed,
+    };
     let sinceDot = ABILITY_AIM_DOT_STEP;
 
     for (let i = 0; i < ABILITY_TRAJECTORY_MAX_STEPS; i++) {
-      const prevX = x;
-      const prevY = y;
-      vy += GRAVITY;
-      if (vy > MAX_FALL_SPEED) vy = MAX_FALL_SPEED;
-      x += vx;
-      y += vy;
+      const prevX = s.x;
+      const prevY = s.y;
+      s.vy += GRAVITY;
+      if (s.vy > MAX_FALL_SPEED) s.vy = MAX_FALL_SPEED;
+      s.x += s.vx;
+      s.y += s.vy;
+      bounceEdges(s, radius);
 
       // Точки ставятся по расстоянию, а не по шагам: так дуга выглядит
       // одинаково на любом устройстве.
-      sinceDot += Math.sqrt(vx * vx + vy * vy);
+      sinceDot += Math.sqrt(s.vx * s.vx + s.vy * s.vy);
       if (sinceDot >= ABILITY_AIM_DOT_STEP) {
         sinceDot = 0;
-        points.push(x, y);
+        points.push(s.x, s.y);
       }
 
       // Снаряд попал в блок: дуга обрывается на точке удара.
-      const hit = findBlockHit(prevX, prevY, x, y, radius);
+      const hit = findBlockHit(prevX, prevY, s.x, s.y, radius);
       if (hit) {
         points.push(hit.x + hit.width / 2, hit.y);
         break;
       }
 
-      // Снаряд улетел за карту или провалился под стену.
-      if (x < 0 || x > world.mapW || y > world.groundY) break;
+      // Снаряд провалился под стену.
+      if (s.y > world.groundY) break;
     }
   }
 
@@ -294,10 +327,11 @@ window.Jumper = window.Jumper || {};
     if (p.vy > MAX_FALL_SPEED) p.vy = MAX_FALL_SPEED;
     p.x += p.vx;
     p.y += p.vy;
+    // Отскок от краёв карты: снаряд отскакивает, а не улетает за них.
+    bounceEdges(p, p.radius);
 
-    // Снаряд улетел за карту или провисел слишком долго.
-    if (p.x < 0 || p.x > world.mapW ||
-        ui.nowMs - p.born > ABILITY_PROJECTILE_LIFE_MS) {
+    // Снаряд провисел слишком долго.
+    if (ui.nowMs - p.born > ABILITY_PROJECTILE_LIFE_MS) {
       finishShot();
       return;
     }

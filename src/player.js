@@ -1,7 +1,7 @@
 window.Jumper = window.Jumper || {};
 
 (() => {
-  const { GRAVITY, MAX_FALL_SPEED, MAX_AIR_SPEED, AIR_CONTROL, AIR_DAMPING, MAX_JUMPS, BOUNCE_COUNT, BOUNCE_RESTITUTION, BOUNCE_MIN_SPEED, POWER_MIN, POWER_MAX, POWER_REF_HEIGHT, ABILITY_CAMERA_BOTTOM_RATIO, ABILITY_CAMERA_EDGE_MARGIN, CAMERA_LERP, CAMERA_SOFT_FOLLOW, CAMERA_X_LERP, CAMERA_X_EDGE_MARGIN, BLACK_BOUNCE_VELOCITY, PARTICLE_GRAVITY, PARTICLE_TIME_SCALE, TRAIL_DURATION, TRAIL_FADE_ON_LAND, INDICATOR_SMOOTHING, LEVEL_SCREEN_SMOOTHING, FIXED_STEP_MS } = Jumper.config;
+  const { GRAVITY, MAX_FALL_SPEED, MAX_AIR_SPEED, AIR_CONTROL, AIR_DAMPING, MAX_JUMPS, BOUNCE_COUNT, BOUNCE_RESTITUTION, BOUNCE_MIN_SPEED, POWER_MIN, POWER_MAX, POWER_REF_HEIGHT, ABILITY_CAMERA_BOTTOM_RATIO, ABILITY_AIM_ZOOM_MIN, ABILITY_CAMERA_EDGE_MARGIN, CAMERA_LERP, CAMERA_SOFT_FOLLOW, CAMERA_X_LERP, CAMERA_X_EDGE_MARGIN, BLACK_BOUNCE_VELOCITY, PARTICLE_GRAVITY, PARTICLE_TIME_SCALE, TRAIL_DURATION, TRAIL_FADE_ON_LAND, INDICATOR_SMOOTHING, LEVEL_SCREEN_SMOOTHING, FIXED_STEP_MS } = Jumper.config;
   const { world, level, fx, ui, ball, bonuses } = Jumper.state;
 
   // Плавно доводит процент на экране завершения.
@@ -368,73 +368,116 @@ window.Jumper = window.Jumper || {};
     world.cameraX += (target - world.cameraX) * CAMERA_X_LERP;
   }
 
-  // Кадр прицела: камера показывает дугу полёта целиком, если она влезает
-  // в экран. Если дуга длиннее экрана (квадрат стоит высоко, а стена внизу),
-  // камера показывает конец дуги — место, куда придётся снаряд.
-  function abilityAimFrame() {
-    const a = fx.ability;
-    const bounds = a.aiming && a.aim.power > 0
-      ? Jumper.ability.trajectoryBounds()
-      : null;
-    if (!bounds) {
-      // Замаха нет: квадрат стоит на своём месте, сверху место для замаха.
-      return {
-        x: ball.x,
-        y: world.canvasH * ABILITY_CAMERA_BOTTOM_RATIO - ball.y,
-        snap: true,
-      };
-    }
+  // Насколько камера должна отъехать, чтобы в кадр влезли дуга полёта и
+  // квадрат одновременно. Дуга длинная (квадрат стоит высоко над стеной),
+  // поэтому камера отъезжает: мир видно мельче, зато прицел не прыгает
+  // и игрок видит, куда придётся снаряд.
+  function abilityAimZoom(bounds, focusX, focusY) {
+    const scale = world.viewScale;
     const margin = ABILITY_CAMERA_EDGE_MARGIN;
-    // Камера, при которой верх дуги у верхней кромки экрана...
-    const top = -bounds.minY + margin;
-    // ...и камера, при которой низ дуги у нижней кромки.
-    const bottom = world.canvasH - bounds.maxY - margin;
-    let y;
-    if (top <= bottom) {
-      // Дуга влезает в кадр: держим квадрат на его месте.
-      const preferred = world.canvasH * ABILITY_CAMERA_BOTTOM_RATIO - ball.y;
-      y = Math.max(top, Math.min(preferred, bottom));
-    } else {
-      // Дуга выше экрана: показываем место удара.
-      y = bottom;
-    }
-    return { x: bounds.maxX, y, snap: false };
+    // Сколько экрана есть над квадратом, под ним и по бокам от него.
+    const roomUp = Math.max(0, world.aimFocusScreenY - margin);
+    const roomDown = Math.max(0, world.screenH - world.aimFocusScreenY - margin);
+    const roomLeft = Math.max(0, world.aimFocusScreenX - margin);
+    const roomRight = Math.max(0, world.screenW - world.aimFocusScreenX - margin);
+    // Насколько дуга выходит за квадрат: вверх, вниз и по бокам.
+    const up = Math.max(0, focusY - bounds.minY);
+    const down = Math.max(0, bounds.maxY - focusY);
+    const left = Math.max(0, focusX - bounds.minX);
+    const right = Math.max(0, bounds.maxX - focusX);
+    let zoom = 1;
+    if (up > 0) zoom = Math.min(zoom, roomUp / (up * scale));
+    if (down > 0) zoom = Math.min(zoom, roomDown / (down * scale));
+    if (left > 0) zoom = Math.min(zoom, roomLeft / (left * scale));
+    if (right > 0) zoom = Math.min(zoom, roomRight / (right * scale));
+    return Math.max(ABILITY_AIM_ZOOM_MIN, Math.min(1, zoom));
   }
 
-  // Камера в режиме снайпера: пока снаряд летит — едет за ним, при замахе —
-  // показывает дугу, а между выстрелами стоит на месте взрыва.
+  // Ставит камеру по фокусу: точка мира aimFocus должна оказаться в
+  // aimFocusScreen на экране.
+  function applyAimCamera() {
+    const scale = world.viewScale * world.aimZoom;
+    world.cameraX = world.aimFocusX - world.aimFocusScreenX / scale;
+    world.cameraY = world.aimFocusScreenY / scale - world.aimFocusY;
+  }
+
+  // Камера в режиме снайпера: кадр строится вокруг точки, за которой мы
+  // следим, — снаряда или квадрата. Во время замаха камера отъезжает так,
+  // чтобы дуга и квадрат поместились в кадр вместе.
   function updateCameraAbility() {
-    const projectile = fx.ability.projectile;
+    const a = fx.ability;
+    const projectile = a.projectile;
 
-    if (projectile) {
-      const top = projectile.y - projectile.radius;
-      const groundTop = world.groundTopY - ball.radius * 2;
-      const rise = Math.max(0, groundTop - top);
-      const softTarget = rise * CAMERA_SOFT_FOLLOW;
-      const hardTarget = Math.max(0, rise - Jumper.utils.cameraHeadroom());
-      const camTarget = Math.max(softTarget, hardTarget);
-      if (world.cameraY < camTarget) {
-        world.cameraY = camTarget;
-      } else {
-        world.cameraY += (camTarget - world.cameraY) * CAMERA_LERP;
-      }
-      updateCameraX(projectile.x);
-      return;
+    // Масштаб кадра. Во время замаха он считается по дуге, чтобы дуга
+    // влезла в кадр вместе с квадратом; пока летит снаряд, масштаб не
+    // меняется, а после выстрела камера возвращается к обычному виду.
+    let zoomTarget = 1;
+    if (a.aiming) {
+      const b = Jumper.ability.trajectoryBounds();
+      zoomTarget = b ? abilityAimZoom(b, ball.x, ball.y) : 1;
+    } else if (projectile || a.holdMs > 0) {
+      zoomTarget = world.aimZoom;
+    }
+    world.aimZoom += (zoomTarget - world.aimZoom) * CAMERA_LERP;
+
+    if (a.aiming) {
+      // Квадрат стоит под пальцем: он не двигается, поэтому и мир не
+      // уезжает из-под пальца — меняется только масштаб.
+      world.aimFocusX = ball.x;
+      world.aimFocusY = ball.y;
+    } else if (projectile) {
+      // Камера едет за снарядом.
+      world.aimFocusX += (projectile.x - world.aimFocusX) * CAMERA_LERP;
+      world.aimFocusY += (projectile.y - world.aimFocusY) * CAMERA_LERP;
+    } else if (a.holdMs <= 0) {
+      // Между выстрелами камера возвращается к квадрату.
+      world.aimFocusX += (ball.x - world.aimFocusX) * CAMERA_LERP;
+      world.aimFocusY += (ball.y - world.aimFocusY) * CAMERA_LERP;
     }
 
-    if (fx.ability.holdMs > 0) {
-      // Камера стоит на месте взрыва: игрок смотрит на результат выстрела.
-      return;
+    // Экранное место фокуса. Во время замаха оно неподвижно: квадрат
+    // остаётся под пальцем. В остальное время фокус переезжает — сначала
+    // в середину кадра (снаряд), потом на место квадрата.
+    if (!a.aiming) {
+      const targetX = world.screenW / 2;
+      const targetY = projectile
+        ? world.screenH / 2
+        : world.screenH * ABILITY_CAMERA_BOTTOM_RATIO;
+      world.aimFocusScreenX += (targetX - world.aimFocusScreenX) * CAMERA_LERP;
+      world.aimFocusScreenY += (targetY - world.aimFocusScreenY) * CAMERA_LERP;
     }
 
-    const frame = abilityAimFrame();
-    if (frame.snap && world.cameraY < frame.y) {
-      // Вверх камера прыгает сразу, вниз едет плавно.
-      world.cameraY = frame.y;
+    applyAimCamera();
+  }
+
+  // Возвращает камеру к обычному виду: режим снайпера закончился.
+  function resetAbilityCamera() {
+    world.aimZoom = 1;
+    const scale = world.viewScale;
+    world.cameraX = world.aimFocusX - world.aimFocusScreenX / scale;
+    world.cameraY = world.aimFocusScreenY / scale - world.aimFocusY;
+  }
+
+  // Начало замаха: квадрат должен оказаться под пальцем. Если после
+  // выстрела камера стояла на месте взрыва и квадрат уехал за край экрана,
+  // возвращаем его в кадр — иначе целиться нечем. Если квадрат виден,
+  // он остаётся ровно там, где был: под пальцем ничего не едет.
+  function beginAim() {
+    const scale = world.viewScale * world.aimZoom;
+    const sx = (ball.x - world.cameraX) * scale;
+    const sy = (ball.y + world.cameraY) * scale;
+    const margin = ABILITY_CAMERA_EDGE_MARGIN;
+    const inside = sx >= margin && sx <= world.screenW - margin &&
+      sy >= margin && sy <= world.screenH - margin;
+    world.aimFocusX = ball.x;
+    world.aimFocusY = ball.y;
+    if (inside) {
+      world.aimFocusScreenX = sx;
+      world.aimFocusScreenY = sy;
     } else {
-      world.cameraY += (frame.y - world.cameraY) * CAMERA_LERP;
+      world.aimFocusScreenX = world.screenW / 2;
+      world.aimFocusScreenY = world.screenH * ABILITY_CAMERA_BOTTOM_RATIO;
     }
-    updateCameraX(frame.x);
   }
 
   // Плавно перемещает камеру за шариком.
@@ -507,5 +550,5 @@ window.Jumper = window.Jumper || {};
     if (!Jumper.boxes.last.isRaining()) updateCamera();
   }
 
-  Jumper.player = { updateLevelComplete, updateBall, updateParticles, updateIndicator, updateCamera, update };
+  Jumper.player = { updateLevelComplete, updateBall, updateParticles, updateIndicator, updateCamera, beginAim, resetAbilityCamera, update };
 })();

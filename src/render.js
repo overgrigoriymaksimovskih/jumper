@@ -26,11 +26,14 @@ window.Jumper = window.Jumper || {};
   function drawHeightStripes(cam, camX) {
     // Камера дальнего плана: доля настоящего сдвига.
     const stripeCam = cam * STRIPE_PARALLAX;
+    // Видимая часть мира: во время замаха снайпера кадр шире и выше.
+    const viewW = world.canvasW / world.aimZoom;
+    const viewH = world.canvasH / world.aimZoom;
 
     ctx.fillStyle = COLOR_STRIPE;
     // Низ шкалы — низ экрана, верх — высота пятого прыжка (в мире полос
     // шкала короче на отставание камеры).
-    const base = world.canvasH;
+    const base = viewH;
     for (let i = 0; i < STRIPE_LAYOUT.length; i++) {
       const band = STRIPE_LAYOUT[i];
       const bottom = base - band.offset + stripeCam;
@@ -38,11 +41,11 @@ window.Jumper = window.Jumper || {};
       // Полоса целиком выше кадра: дальше полосы тоже нет.
       if (bottom <= 0) break;
       // Полоса целиком ниже кадра: пропускаем её.
-      if (top >= world.canvasH) continue;
+      if (top >= viewH) continue;
       // Прозрачность полосы своя у каждой: снизу наполовину прозрачная,
       // к верхней полосе совсем непрозрачная.
       ctx.globalAlpha = band.alpha;
-      ctx.fillRect(camX, top, world.canvasW, band.height);
+      ctx.fillRect(camX, top, viewW, band.height);
     }
     ctx.globalAlpha = 1;
   }
@@ -54,20 +57,21 @@ window.Jumper = window.Jumper || {};
   // Если сдвигать заливку вместе с миром, её низ отрывался бы от низа
   // экрана и граница карты «скакала» по вертикали.
   function drawMapEdges(camX) {
-    // По горизонтали ctx уже сдвинут на camX, поэтому координаты остаются
-    // мировыми: левый край кадра — это camX, правый — camX + canvasW.
-    const viewRight = camX + world.canvasW;
+    // Во время замаха снайпера кадр шире и выше: за краем карты видно
+    // больше, а полоса за краем должна доставать до низа экрана.
+    const viewRight = camX + world.canvasW / world.aimZoom;
+    const viewH = world.canvasH / world.aimZoom;
 
     ctx.fillStyle = COLOR_MAP_EDGE;
-    if (camX < 0) ctx.fillRect(camX, 0, -camX, world.canvasH);
+    if (camX < 0) ctx.fillRect(camX, 0, -camX, viewH);
     if (viewRight > world.mapW) {
-      ctx.fillRect(world.mapW, 0, viewRight - world.mapW, world.canvasH);
+      ctx.fillRect(world.mapW, 0, viewRight - world.mapW, viewH);
     }
 
     // Тонкая линия по самому краю карты.
     ctx.fillStyle = COLOR_MAP_EDGE_LINE;
-    if (camX < 0) ctx.fillRect(-2, 0, 2, world.canvasH);
-    if (viewRight > world.mapW) ctx.fillRect(world.mapW, 0, 2, world.canvasH);
+    if (camX < 0) ctx.fillRect(-2, 0, 2, viewH);
+    if (viewRight > world.mapW) ctx.fillRect(world.mapW, 0, 2, viewH);
   }
 
   // Рисует значок взрыва вектором: эмодзи в системе может не быть,
@@ -174,9 +178,10 @@ window.Jumper = window.Jumper || {};
     const infectedSet = infected.length > 0 ? new Set(infected.map((e) => e.block)) : null;
 
     // Карта может быть втрое шире экрана: блоки за кадром не рисуем.
+    // Во время замаха камера отъехала, поэтому кадр шире обычного.
     const cell = Jumper.utils.cellSize();
     const viewL = world.cameraX - cell;
-    const viewR = world.cameraX + world.canvasW + cell;
+    const viewR = world.cameraX + world.canvasW / world.aimZoom + cell;
 
     for (let i = 0; i < durableGroups.length; i++) durableGroups[i].length = 0;
 
@@ -1082,10 +1087,12 @@ window.Jumper = window.Jumper || {};
 
     // Мир сдвинут по горизонтали: карта шире экрана.
     // Масштаб кадра: мир всегда в эталонных пикселях, экран показывает его
-    // целиком — крупнее (десктоп) или мельче (телефон).
+    // целиком — крупнее (десктоп) или мельче (телефон). Во время замаха
+    // снайпера камера ещё и отъезжает: мир виден мельче, зато в кадр
+    // влезают дуга полёта и квадрат вместе.
     // Сдвиг камеры задаётся после масштаба, поэтому в мировых пикселях.
     ctx.save();
-    ctx.scale(world.viewScale, world.viewScale);
+    ctx.scale(world.viewScale * world.aimZoom, world.viewScale * world.aimZoom);
     ctx.translate(-camX, 0);
 
     drawHeightStripes(cam, camX);

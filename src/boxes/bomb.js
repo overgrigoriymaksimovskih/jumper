@@ -505,7 +505,7 @@ window.Jumper = window.Jumper || {};
       // камеры, поэтому одинаков на всех устройствах.
       const maxCamY = POWER_REF_HEIGHT - Jumper.utils.cameraHeadroom();
       const out =
-        shard.y > world.canvasH + BOMB_SHARD_CULL_MARGIN ||
+        shard.y > world.canvasH / world.aimZoom + BOMB_SHARD_CULL_MARGIN ||
         shard.y < -maxCamY - BOMB_SHARD_CULL_MARGIN ||
         shard.x < -BOMB_SHARD_CULL_MARGIN ||
         shard.x > world.mapW + BOMB_SHARD_CULL_MARGIN ||

@@ -33,6 +33,13 @@ window.Jumper = window.Jumper || {};
     groundTopY: 0,
     cameraY: 0,
     cameraX: 0,
+    // Камера режима снайпера: точка мира, вокруг которой строится кадр,
+    // её место на экране и масштаб (1 — как обычно, меньше — отъезд).
+    aimFocusX: 0,
+    aimFocusY: 0,
+    aimFocusScreenX: 0,
+    aimFocusScreenY: 0,
+    aimZoom: 1,
     // Режим пустого фона (?blank): игра рисует только заливку. Нужен для
     // сравнения: сколько кадра стоит сама игра, а сколько браузер.
     blankMode: false,
