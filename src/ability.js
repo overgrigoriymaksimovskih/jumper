@@ -681,16 +681,53 @@ window.Jumper = window.Jumper || {};
   // рисунка, а не от разброса шаров.
   function supportLine(resting) {
     const pts = [];
-    if (resting.length === 1) {
-      // Один шар: разряд уходит от него вниз, к земле.
-      const b = resting[0];
-      pts.push(b.x, b.y, b.x, world.groundY);
-      return pts;
-    }
-    for (let i = 0; i + 1 < resting.length; i++) {
-      pts.push(resting[i].x, resting[i].y, resting[i + 1].x, resting[i + 1].y);
+    for (let i = 0; i < resting.length; i++) {
+      pts.push(resting[i].x, resting[i].y);
     }
     return pts;
+  }
+
+  // Расстояние от точки до прямоугольника.
+  function pointRectDistance(px, py, rx, ry, rw, rh) {
+    const dx = Math.max(rx - px, 0, px - (rx + rw));
+    const dy = Math.max(ry - py, 0, py - (ry + rh));
+    return Math.sqrt(dx * dx + dy * dy);
+  }
+
+  // Расстояние от отрезка до прямоугольника: ноль, если они пересекаются.
+  function segmentRectDistance(x1, y1, x2, y2, rx, ry, rw, rh) {
+    // Отрезок заходит в прямоугольник — расстояние ноль.
+    if (segmentHitsRect(x1, y1, x2, y2, rx, ry, rx + rw, ry + rh) !== null) return 0;
+    let best = pointRectDistance(x1, y1, rx, ry, rw, rh);
+    const d2 = pointRectDistance(x2, y2, rx, ry, rw, rh);
+    if (d2 < best) best = d2;
+    // Углы прямоугольника до отрезка.
+    const c1 = pointSegmentDistance(rx, ry, x1, y1, x2, y2);
+    if (c1 < best) best = c1;
+    const c2 = pointSegmentDistance(rx + rw, ry, x1, y1, x2, y2);
+    if (c2 < best) best = c2;
+    const c3 = pointSegmentDistance(rx, ry + rh, x1, y1, x2, y2);
+    if (c3 < best) best = c3;
+    const c4 = pointSegmentDistance(rx + rw, ry + rh, x1, y1, x2, y2);
+    if (c4 < best) best = c4;
+    return best;
+  }
+
+  // Проходит ли разряд через блок.
+  //
+  // Расстояние считается до прямоугольника блока, а не до его середины:
+  // иначе блок, который разряд задел углом, остался бы целым, хотя
+  // молния явно прошла по нему.
+  function stripHit(b, path, segLen) {
+    for (let i = 0; i < segLen.length; i++) {
+      const d = segmentRectDistance(
+        path[i * 2], path[i * 2 + 1],
+        path[(i + 1) * 2], path[(i + 1) * 2 + 1],
+        b.x, b.y, b.width, b.height
+      );
+      if (d <= ABILITY_LIGHTNING_BLOCK_RADIUS) return true;
+    }
+    return false;
   }
 
   // Высота опорной линии в точке x.
@@ -798,6 +835,38 @@ window.Jumper = window.Jumper || {};
     a.zoomMs = ABILITY_ZOOM_HOLD_MS;
   }
 
+  // Подбор глубины лезвия под предел силы молнии.
+  //
+  // Молния не должна выбивать больше блоков, чем положено. Лезвие под
+  // разрядом — то, чем можно пожертвовать: чем оно мельче, тем меньше
+  // блоков выбивает удар. Глубина подбирается бинарным поиском: глубокое
+  // лезвие упирается в предел, мелкое бьёт слабее.
+  //
+  // Полоса вокруг разряда в предел не входит: блок, по которому молния
+  // прошла насквозь, ломается всегда.
+  function fitBladeDepth(blocks, support, strip, maxBlade) {
+    const countAt = (blade) => {
+      let n = 0;
+      for (const b of blocks) {
+        if (strip.has(b)) {
+          n++;
+          continue;
+        }
+        if (bladeHit(b, support, blade)) n++;
+      }
+      return n;
+    };
+    if (countAt(maxBlade) <= ABILITY_LIGHTNING_MAX_BLOCKS) return maxBlade;
+    let lo = 0;
+    let hi = maxBlade;
+    for (let i = 0; i < 12; i++) {
+      const mid = (lo + hi) / 2;
+      if (countAt(mid) <= ABILITY_LIGHTNING_MAX_BLOCKS) lo = mid;
+      else hi = mid;
+    }
+    return lo;
+  }
+
   // Молния бьёт между шарами: она соединяет те, что остались лежать, и
   // выбивает блоки на своём пути.
   function startLightning() {
@@ -806,8 +875,8 @@ window.Jumper = window.Jumper || {};
     // Разряд идёт слева направо: так видно, что он соединяет шары.
     resting.sort((p, q) => p.x - q.x);
 
-    if (resting.length === 0) {
-      // Все шары улетели: бить нечем, сразу обычный режим.
+    if (resting.length < 2) {
+      // Один шар: соединять нечего, разряда нет.
       deactivate();
       return;
     }
@@ -819,25 +888,22 @@ window.Jumper = window.Jumper || {};
     // шары и чем ниже другие, тем глубже молния режет стену лезвием под
     // разрядом.
     const shape = lightningShape(resting);
-    const blade = shape.blade;
 
     // Опорная линия: по ней считается всё разрушение.
     const support = supportLine(resting);
 
     // Путь разряда: от первого шара к последнему через промежуточные.
+    // Разряд ограничен шарами: за последним шаром он не идёт.
     // Это только рисунок: настоящий разрез идёт по опорной линии.
     const path = [];
     let minX = Infinity;
     let maxX = -Infinity;
     let minY = Infinity;
     let maxY = -Infinity;
-    for (let i = 0; i < resting.length; i++) {
+    for (let i = 0; i + 1 < resting.length; i++) {
       const from = resting[i];
-      const to = i + 1 < resting.length ? resting[i + 1] : null;
-      // Один шар остался: разряд уходит от него вниз, к земле.
-      const endX = to ? to.x : from.x;
-      const endY = to ? to.y : world.groundY;
-      const segment = makeBolt(from.x, from.y, endX, endY);
+      const to = resting[i + 1];
+      const segment = makeBolt(from.x, from.y, to.x, to.y);
       // Точка стыка двух разрядов — это уже начало следующего: её не
       // повторяем, иначе в пути появится лишний ноль.
       const start = i === 0 ? 0 : 2;
@@ -852,28 +918,40 @@ window.Jumper = window.Jumper || {};
 
     const { segLen, total } = pathMetrics(path);
 
+    // Полоса вокруг разряда: блоки, которых коснулся разряд — и на
+    // опорной линии, и на нарисованном зигзаге. Расстояние считается
+    // до прямоугольника блока, поэтому блок, задетый углом разряда,
+    // тоже ломается: молния явно прошла по нему.
+    const supportSegLen = pathMetrics(support).segLen;
+    const strip = new Set();
+    for (const b of level.blocks) {
+      if (stripHit(b, support, supportSegLen) || stripHit(b, path, segLen)) {
+        strip.add(b);
+      }
+    }
+
+    // Лезвие под разрядом: глубина подбирается под предел силы молнии.
+    // Лезвие режет весь путь разряда, а не только его начало.
+    const blade = fitBladeDepth(level.blocks, support, strip, shape.blade);
+
     // Блоки под разрядом: они ломаются по мере того, как молния доходит
     // до них. Ломается и тонкая полоса вокруг разряда, и лезвие под ним.
     const candidates = [];
     for (const b of level.blocks) {
-      const m = pointOnPath(b.x + b.width / 2, b.y + b.height / 2, path, segLen);
-      const inStrip = m.dist <= ABILITY_LIGHTNING_BLOCK_RADIUS + b.width / 2;
-      // Лезвие: вертикальный вырез под разрядом.
-      const inBlade = bladeHit(b, support, blade);
+      const inStrip = strip.has(b);
+      const inBlade = blade > 0 && bladeHit(b, support, blade);
       if (!inStrip && !inBlade) continue;
+      const m = pointOnPath(b.x + b.width / 2, b.y + b.height / 2, path, segLen);
       candidates.push({ block: b, along: m.along });
     }
 
     // Ломаются по ходу разряда: сначала то, до чего молния дошла.
     candidates.sort((p, q) => p.along - q.along);
-    // Сила молнии ограничена: больше этого числа блоков она не ломает.
-    // Разрез обрывается там, где сила кончилась.
-    const pending = candidates.slice(0, ABILITY_LIGHTNING_MAX_BLOCKS);
     a.lightning = {
       path,
       segLen,
       total,
-      pending,
+      pending: candidates,
       elapsed: 0,
       head: 0,
       centerX: (minX + maxX) / 2,
