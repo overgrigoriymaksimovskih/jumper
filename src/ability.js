@@ -8,13 +8,17 @@ window.Jumper = window.Jumper || {};
     ABILITY_PROJECTILE_RADIUS_RATIO,
     ABILITY_DRAG_MAX_PX,
     ABILITY_DRAG_MIN_RATIO,
+    ABILITY_AIM_DOT_STEP,
     ABILITY_SHOT_SPEED_MIN,
     ABILITY_SHOT_SPEED_MAX,
+    ABILITY_TRAJECTORY_MAX_STEPS,
+    ABILITY_EXIT_HOP_SPEED,
     ABILITY_PROJECTILE_LIFE_MS,
     ABILITY_CAMERA_HOLD_MS,
     GRAVITY,
     MAX_FALL_SPEED,
     MAX_JUMPS,
+    POWER_MIN,
     POWER_MAX,
   } = Jumper.config;
   const { world, level, fx, ui, ball } = Jumper.state;
@@ -88,8 +92,9 @@ window.Jumper = window.Jumper || {};
     a.aim.dx = 0;
     a.aim.dy = 0;
     a.aim.power = 0;
-    a.aim.px = 0;
-    a.aim.py = 0;
+    a.aim.startX = 0;
+    a.aim.startY = 0;
+    a.trajectory.length = 0;
     a.projectile = null;
     a.circle = null;
     a.circleTimer = ABILITY_CIRCLE_RESPAWN_MS;
@@ -111,15 +116,19 @@ window.Jumper = window.Jumper || {};
     a.active = false;
     a.aiming = false;
     a.projectile = null;
+    a.trajectory.length = 0;
     // Круг вернётся через несколько секунд после конца режима.
     a.circleTimer = ABILITY_CIRCLE_RESPAWN_MS;
     a.holdMs = 0;
     ball.airborne = true;
     ball.vx = 0;
-    ball.vy = 0;
+    // Небольшой подскок вверх: шарик не просто падает с высоты, а
+    // коротко подпрыгивает на месте.
+    ball.vy = -ABILITY_EXIT_HOP_SPEED;
     ball.jumpsLeft = MAX_JUMPS;
     ball.falling = false;
     ball.touchedGround = false;
+    ball.power = POWER_MIN;
     ui.activePointerId = null;
     ui.activeTapX = 0;
   }
@@ -136,42 +145,107 @@ window.Jumper = window.Jumper || {};
     activate();
   }
 
-  // Экранные координаты указателя в мировые.
-  function toWorldX(screenX) {
-    return screenX / world.viewScale + world.cameraX;
-  }
-
-  function toWorldY(screenY) {
-    return screenY / world.viewScale - world.cameraY;
-  }
-
   // Начало замаха: палец опустился, дальше его тянут.
   function handlePointerDown(x, y) {
     if (!fx.ability.active) return;
     fx.ability.aiming = true;
+    // Точка, от которой считается замах: сдвиг пальца задаёт и
+    // направление, и силу выстрела.
+    fx.ability.aim.startX = x;
+    fx.ability.aim.startY = y;
     updateAim(x, y);
   }
 
-  // Замах: вектор от указателя к квадрату задаёт направление выстрела
+  // Замах: сдвиг пальца от точки касания задаёт направление выстрела
   // (как в Angry Birds: тянешь назад — летит вперёд), длина — силу.
+  //
+  // Сдвиг считается в экранных координатах: во время замаха камера
+  // едет, показывая дугу, и мировая точка пальца от этого меняется.
+  // Экранный сдвиг от такого не зависит, поэтому прицел не «прыгает».
   function updateAim(x, y) {
     const a = fx.ability;
-    const px = toWorldX(x);
-    const py = toWorldY(y);
-    a.aim.px = px;
-    a.aim.py = py;
-    const dx = ball.x - px;
-    const dy = ball.y - py;
+    // Мировые пиксели: экран делится на масштаб кадра.
+    const dx = (a.aim.startX - x) / world.viewScale;
+    const dy = (a.aim.startY - y) / world.viewScale;
     const len = Math.sqrt(dx * dx + dy * dy);
     if (len < 1) {
       a.aim.dx = 0;
       a.aim.dy = 0;
       a.aim.power = 0;
+      a.trajectory.length = 0;
       return;
     }
     a.aim.dx = dx / len;
     a.aim.dy = dy / len;
     a.aim.power = Math.min(1, len / ABILITY_DRAG_MAX_PX);
+    computeTrajectory();
+  }
+
+  // Дуга полёта снаряда при текущем замахе: игрок видит, куда упадёт
+  // выстрел. Расчёт идёт тем же шагом, что и физика снаряда, поэтому
+  // дуга совпадает с реальным полётом.
+  function computeTrajectory() {
+    const a = fx.ability;
+    const points = a.trajectory;
+    points.length = 0;
+    if (!a.active || a.aim.power <= 0) return;
+
+    const speed = ABILITY_SHOT_SPEED_MIN
+      + a.aim.power * (ABILITY_SHOT_SPEED_MAX - ABILITY_SHOT_SPEED_MIN);
+    const radius = ball.radius * ABILITY_PROJECTILE_RADIUS_RATIO;
+    let x = ball.x;
+    let y = ball.y;
+    let vx = a.aim.dx * speed;
+    let vy = a.aim.dy * speed;
+    let sinceDot = ABILITY_AIM_DOT_STEP;
+
+    for (let i = 0; i < ABILITY_TRAJECTORY_MAX_STEPS; i++) {
+      const prevX = x;
+      const prevY = y;
+      vy += GRAVITY;
+      if (vy > MAX_FALL_SPEED) vy = MAX_FALL_SPEED;
+      x += vx;
+      y += vy;
+
+      // Точки ставятся по расстоянию, а не по шагам: так дуга выглядит
+      // одинаково на любом устройстве.
+      sinceDot += Math.sqrt(vx * vx + vy * vy);
+      if (sinceDot >= ABILITY_AIM_DOT_STEP) {
+        sinceDot = 0;
+        points.push(x, y);
+      }
+
+      // Снаряд попал в блок: дуга обрывается на точке удара.
+      const hit = findBlockHit(prevX, prevY, x, y, radius);
+      if (hit) {
+        points.push(hit.x + hit.width / 2, hit.y);
+        break;
+      }
+
+      // Снаряд улетел за карту или провалился под стену.
+      if (x < 0 || x > world.mapW || y > world.groundY) break;
+    }
+  }
+
+  // Границы дуги полёта: по ним камера понимает, что показать игроку.
+  // Если дуга не помещается в кадр, камера показывает её конец — место
+  // удара снаряда.
+  function trajectoryBounds() {
+    const pts = fx.ability.trajectory;
+    if (pts.length < 4) return null;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (let i = 0; i < pts.length; i += 2) {
+      const x = pts[i];
+      const y = pts[i + 1];
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+    return { minX, maxX, minY, maxY };
   }
 
   function handlePointerMove(x, y) {
@@ -249,16 +323,57 @@ window.Jumper = window.Jumper || {};
     }
   }
 
+  // Индекс блоков по колонкам: попадание снаряда ищется только рядом с
+  // отрезком полёта, а не по всей карте. На широком уровне блоков тысячи,
+  // и полный перебор в каждом шаге тормозил бы игру.
+  let colIndex = null;
+  let colIndexVersion = -1;
+  let colIndexCount = -1;
+
+  function columnIndex() {
+    // Кэш живёт, пока не изменились блоки или их раскладка по колонкам.
+    if (colIndex &&
+        colIndexVersion === level.blocksVersion &&
+        colIndexCount === level.blocks.length) {
+      return colIndex;
+    }
+    const cell = Jumper.utils.cellSize();
+    const map = new Map();
+    for (const b of level.blocks) {
+      const c = Math.round(b.x / cell);
+      let list = map.get(c);
+      if (!list) {
+        list = [];
+        map.set(c, list);
+      }
+      list.push(b);
+    }
+    colIndex = map;
+    colIndexVersion = level.blocksVersion;
+    colIndexCount = level.blocks.length;
+    return map;
+  }
+
   // Ищет блок, в который попал снаряд. Проверяется весь отрезок
   // движения: снаряд быстрый, за один шаг он может пройти сквозь блок.
   function findBlockHit(x1, y1, x2, y2, radius) {
-    for (const b of level.blocks) {
-      const cx = b.x + b.width / 2;
-      const cy = b.y + b.height / 2;
-      // Половина диагонали блока: снаряд считается зацепившим блок,
-      // если расстояние до его центра меньше этой величины.
-      const reach = (b.width + b.height) / 4 + radius;
-      if (pointSegmentDistance(cx, cy, x1, y1, x2, y2) <= reach) return b;
+    const cell = Jumper.utils.cellSize();
+    const map = columnIndex();
+    // Колонки, которые задел отрезок полёта, с запасом в одну клетку
+    // в каждую сторону: блок шире клетки смещается.
+    const c0 = Math.floor(Math.min(x1, x2) / cell) - 1;
+    const c1 = Math.floor(Math.max(x1, x2) / cell) + 1;
+    for (let c = c0; c <= c1; c++) {
+      const list = map.get(c);
+      if (!list) continue;
+      for (const b of list) {
+        const cx = b.x + b.width / 2;
+        const cy = b.y + b.height / 2;
+        // Половина диагонали блока: снаряд считается зацепившим блок,
+        // если расстояние до его центра меньше этой величины.
+        const reach = (b.width + b.height) / 4 + radius;
+        if (pointSegmentDistance(cx, cy, x1, y1, x2, y2) <= reach) return b;
+      }
     }
     return null;
   }
@@ -313,5 +428,6 @@ window.Jumper = window.Jumper || {};
     handlePointerUp,
     updateAbility,
     circleRadius,
+    trajectoryBounds,
   };
 })();

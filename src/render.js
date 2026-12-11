@@ -1,7 +1,7 @@
 window.Jumper = window.Jumper || {};
 
 (() => {
-  const { MAX_JUMPS, DURABLE_HP_MAX, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_COLOR_FILL, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_WARN_MS, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_LEVEL_MAX, UPGRADE_LEVEL_MAX, ABILITY_SHOTS, ABILITY_AIM_DOT_STEP, ABILITY_AIM_DOT_RADIUS, COLOR_PURPLE, COLOR_PURPLE_RING_BG, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, COLOR_INFECTED, COLOR_BG, COLOR_BLOCK, COLOR_MAP_EDGE, COLOR_MAP_EDGE_LINE, COLOR_STRIPE, STRIPE_PARALLAX, STRIPE_LAYOUT, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, TRAIL_SEGMENTS, TRAIL_SEGMENT_COLORS, COLOR_JUMP_DOT_ON, COLOR_JUMP_DOT_OFF, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_ABILITY_CIRCLE, COLOR_ABILITY_CIRCLE_FILL, COLOR_ABILITY_AIM, COLOR_ABILITY_PROJECTILE, COLOR_ABILITY_PROJECTILE_STROKE, COLOR_ABILITY_SQUARE, COLOR_ABILITY_SQUARE_STROKE, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_HEART, COLOR_ISLAND, COLOR_ISLAND_EDGE, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, durableColor } = Jumper.config;
+  const { MAX_JUMPS, DURABLE_HP_MAX, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_COLOR_FILL, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_WARN_MS, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_LEVEL_MAX, UPGRADE_LEVEL_MAX, ABILITY_SHOTS, ABILITY_AIM_DOT_RADIUS, ABILITY_DRAG_MAX_PX, COLOR_PURPLE, COLOR_PURPLE_RING_BG, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, COLOR_INFECTED, COLOR_BG, COLOR_BLOCK, COLOR_MAP_EDGE, COLOR_MAP_EDGE_LINE, COLOR_STRIPE, STRIPE_PARALLAX, STRIPE_LAYOUT, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, TRAIL_SEGMENTS, TRAIL_SEGMENT_COLORS, COLOR_JUMP_DOT_ON, COLOR_JUMP_DOT_OFF, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_ABILITY_CIRCLE, COLOR_ABILITY_CIRCLE_FILL, COLOR_ABILITY_AIM, COLOR_ABILITY_PROJECTILE, COLOR_ABILITY_PROJECTILE_STROKE, COLOR_ABILITY_SQUARE, COLOR_ABILITY_SQUARE_STROKE, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_HEART, COLOR_ISLAND, COLOR_ISLAND_EDGE, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, durableColor } = Jumper.config;
   const { world, level, fx, ui, ball, bonuses } = Jumper.state;
   const { ctx } = Jumper;
 
@@ -430,32 +430,27 @@ window.Jumper = window.Jumper || {};
     ctx.stroke();
   }
 
-  // Рисует прицел: точки вдоль направления выстрела и резинка от квадрата
-  // к пальцу. Точек больше — замах сильнее.
+  // Рисует прицел: дугу полёта снаряда и резинку, оттянутую от квадрата.
   function drawAbilityAim(cam) {
     const a = fx.ability;
     if (!a.active || !a.aiming || a.aim.power <= 0) return;
 
-    // Резинка: от квадрата к пальцу.
+    // Резинка: от квадрата назад, против направления выстрела — как
+    // в Angry Birds. Её длина равна замаху.
+    const pull = a.aim.power * ABILITY_DRAG_MAX_PX;
     ctx.strokeStyle = COLOR_ABILITY_AIM;
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(ball.x, ball.y + cam);
-    ctx.lineTo(a.aim.px, a.aim.py + cam);
+    ctx.lineTo(ball.x - a.aim.dx * pull, ball.y - a.aim.dy * pull + cam);
     ctx.stroke();
 
-    const count = Math.max(1, Math.round(a.aim.power * 12));
+    // Дуга полёта: точки по траектории снаряда.
+    const pts = a.trajectory;
     ctx.fillStyle = COLOR_ABILITY_AIM;
-    for (let i = 1; i <= count; i++) {
-      const d = i * ABILITY_AIM_DOT_STEP;
+    for (let i = 0; i < pts.length; i += 2) {
       ctx.beginPath();
-      ctx.arc(
-        ball.x + a.aim.dx * d,
-        ball.y + cam + a.aim.dy * d,
-        ABILITY_AIM_DOT_RADIUS,
-        0,
-        Math.PI * 2
-      );
+      ctx.arc(pts[i], pts[i + 1] + cam, ABILITY_AIM_DOT_RADIUS, 0, Math.PI * 2);
       ctx.fill();
     }
   }

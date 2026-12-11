@@ -162,6 +162,9 @@ window.Jumper = window.Jumper || {};
   // Пересчитывает число блоков в колонках: по нему работает подсветка
   // пустых колонок.
   function rebuildColumnCounts(cols, cell, rows) {
+    // Блоки переехали в другие колонки: кэши, привязанные к раскладке
+    // блоков (например, индекс колонок для прицела), должны пересобраться.
+    level.blocksVersion += 1;
     level.blockCountsByCol = new Array(cols).fill(0);
     for (const b of level.blocks) {
       const c = Math.round(b.x / cell);

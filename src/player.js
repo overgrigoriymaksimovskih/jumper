@@ -1,7 +1,7 @@
 window.Jumper = window.Jumper || {};
 
 (() => {
-  const { GRAVITY, MAX_FALL_SPEED, MAX_AIR_SPEED, AIR_CONTROL, AIR_DAMPING, MAX_JUMPS, BOUNCE_COUNT, BOUNCE_RESTITUTION, BOUNCE_MIN_SPEED, POWER_MIN, POWER_MAX, POWER_REF_HEIGHT, ABILITY_CAMERA_BOTTOM_RATIO, CAMERA_LERP, CAMERA_SOFT_FOLLOW, CAMERA_X_LERP, CAMERA_X_EDGE_MARGIN, BLACK_BOUNCE_VELOCITY, PARTICLE_GRAVITY, PARTICLE_TIME_SCALE, TRAIL_DURATION, TRAIL_FADE_ON_LAND, INDICATOR_SMOOTHING, LEVEL_SCREEN_SMOOTHING, FIXED_STEP_MS } = Jumper.config;
+  const { GRAVITY, MAX_FALL_SPEED, MAX_AIR_SPEED, AIR_CONTROL, AIR_DAMPING, MAX_JUMPS, BOUNCE_COUNT, BOUNCE_RESTITUTION, BOUNCE_MIN_SPEED, POWER_MIN, POWER_MAX, POWER_REF_HEIGHT, ABILITY_CAMERA_BOTTOM_RATIO, ABILITY_CAMERA_EDGE_MARGIN, CAMERA_LERP, CAMERA_SOFT_FOLLOW, CAMERA_X_LERP, CAMERA_X_EDGE_MARGIN, BLACK_BOUNCE_VELOCITY, PARTICLE_GRAVITY, PARTICLE_TIME_SCALE, TRAIL_DURATION, TRAIL_FADE_ON_LAND, INDICATOR_SMOOTHING, LEVEL_SCREEN_SMOOTHING, FIXED_STEP_MS } = Jumper.config;
   const { world, level, fx, ui, ball, bonuses } = Jumper.state;
 
   // Плавно доводит процент на экране завершения.
@@ -368,12 +368,43 @@ window.Jumper = window.Jumper || {};
     world.cameraX += (target - world.cameraX) * CAMERA_X_LERP;
   }
 
-  // Камера в режиме снайпера: пока снаряд летит — едет за ним, иначе стоит
-  // так, чтобы квадрат был низко на экране: сверху остаётся место, куда
-  // тянуть прицел.
+  // Кадр прицела: камера показывает дугу полёта целиком, если она влезает
+  // в экран. Если дуга длиннее экрана (квадрат стоит высоко, а стена внизу),
+  // камера показывает конец дуги — место, куда придётся снаряд.
+  function abilityAimFrame() {
+    const a = fx.ability;
+    const bounds = a.aiming && a.aim.power > 0
+      ? Jumper.ability.trajectoryBounds()
+      : null;
+    if (!bounds) {
+      // Замаха нет: квадрат стоит на своём месте, сверху место для замаха.
+      return {
+        x: ball.x,
+        y: world.canvasH * ABILITY_CAMERA_BOTTOM_RATIO - ball.y,
+        snap: true,
+      };
+    }
+    const margin = ABILITY_CAMERA_EDGE_MARGIN;
+    // Камера, при которой верх дуги у верхней кромки экрана...
+    const top = -bounds.minY + margin;
+    // ...и камера, при которой низ дуги у нижней кромки.
+    const bottom = world.canvasH - bounds.maxY - margin;
+    let y;
+    if (top <= bottom) {
+      // Дуга влезает в кадр: держим квадрат на его месте.
+      const preferred = world.canvasH * ABILITY_CAMERA_BOTTOM_RATIO - ball.y;
+      y = Math.max(top, Math.min(preferred, bottom));
+    } else {
+      // Дуга выше экрана: показываем место удара.
+      y = bottom;
+    }
+    return { x: bounds.maxX, y, snap: false };
+  }
+
+  // Камера в режиме снайпера: пока снаряд летит — едет за ним, при замахе —
+  // показывает дугу, а между выстрелами стоит на месте взрыва.
   function updateCameraAbility() {
     const projectile = fx.ability.projectile;
-    const target = projectile || ball;
 
     if (projectile) {
       const top = projectile.y - projectile.radius;
@@ -387,19 +418,23 @@ window.Jumper = window.Jumper || {};
       } else {
         world.cameraY += (camTarget - world.cameraY) * CAMERA_LERP;
       }
-    } else if (fx.ability.holdMs > 0) {
-      // Камера стоит на месте взрыва: игрок смотрит на результат выстрела.
+      updateCameraX(projectile.x);
       return;
-    } else {
-      const wanted = world.canvasH * ABILITY_CAMERA_BOTTOM_RATIO - ball.y;
-      if (world.cameraY < wanted) {
-        world.cameraY = wanted;
-      } else {
-        world.cameraY += (wanted - world.cameraY) * CAMERA_LERP;
-      }
     }
 
-    updateCameraX(target.x);
+    if (fx.ability.holdMs > 0) {
+      // Камера стоит на месте взрыва: игрок смотрит на результат выстрела.
+      return;
+    }
+
+    const frame = abilityAimFrame();
+    if (frame.snap && world.cameraY < frame.y) {
+      // Вверх камера прыгает сразу, вниз едет плавно.
+      world.cameraY = frame.y;
+    } else {
+      world.cameraY += (frame.y - world.cameraY) * CAMERA_LERP;
+    }
+    updateCameraX(frame.x);
   }
 
   // Плавно перемещает камеру за шариком.
