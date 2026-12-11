@@ -41,6 +41,8 @@ window.Jumper = window.Jumper || {};
       if (upgradeButton) {
         if (upgradeButton.action === 'close') {
           ui.gameState = ui.gameStateBeforeMenu || 'playing';
+        } else if (upgradeButton.action === 'toggle') {
+          Jumper.upgrades.toggleAbility();
         } else {
           Jumper.upgrades.changeLevel(upgradeButton.id, upgradeButton.delta);
         }
@@ -48,6 +50,12 @@ window.Jumper = window.Jumper || {};
       }
       // Тап вне панели закрывает меню.
       ui.gameState = ui.gameStateBeforeMenu || 'playing';
+      return;
+    }
+
+    // Режим снайпера: указатель работает как прицел, а не как прыжок.
+    if (Jumper.ability.isActive()) {
+      Jumper.ability.handlePointerDown(x, y);
       return;
     }
 
@@ -120,13 +128,23 @@ window.Jumper = window.Jumper || {};
   }
 
   // Обновляет сторону полёта по текущей позиции указателя.
-  function handlePointerMove(pointerId, x) {
+  function handlePointerMove(pointerId, x, y) {
+    // Режим снайпера: указатель тянут, как резинку.
+    if (Jumper.ability.isActive()) {
+      Jumper.ability.handlePointerMove(x, y);
+      return;
+    }
     if (ui.activePointerId !== pointerId) return;
     ui.activeTapX = x;
   }
 
   // Завершает удержание указателя.
   function handlePointerUp() {
+    // В режиме снайпера отпускание — это выстрел.
+    if (Jumper.ability.isActive() && ui.gameState === 'playing') {
+      Jumper.ability.handlePointerUp();
+      return;
+    }
     ui.activePointerId = null;
     ui.activeTapX = 0;
   }

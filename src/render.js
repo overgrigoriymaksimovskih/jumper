@@ -1,7 +1,7 @@
 window.Jumper = window.Jumper || {};
 
 (() => {
-  const { MAX_JUMPS, DURABLE_HP_MAX, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_COLOR_FILL, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_WARN_MS, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_LEVEL_MAX, UPGRADE_LEVEL_MAX, COLOR_PURPLE, COLOR_PURPLE_RING_BG, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, COLOR_INFECTED, COLOR_BG, COLOR_BLOCK, COLOR_MAP_EDGE, COLOR_MAP_EDGE_LINE, COLOR_STRIPE, STRIPE_PARALLAX, STRIPE_LAYOUT, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, TRAIL_SEGMENTS, TRAIL_SEGMENT_COLORS, COLOR_JUMP_DOT_ON, COLOR_JUMP_DOT_OFF, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_HEART, COLOR_ISLAND, COLOR_ISLAND_EDGE, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, durableColor } = Jumper.config;
+  const { MAX_JUMPS, DURABLE_HP_MAX, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_COLOR_FILL, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_WARN_MS, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_LEVEL_MAX, UPGRADE_LEVEL_MAX, ABILITY_SHOTS, ABILITY_AIM_DOT_STEP, ABILITY_AIM_DOT_RADIUS, COLOR_PURPLE, COLOR_PURPLE_RING_BG, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, COLOR_INFECTED, COLOR_BG, COLOR_BLOCK, COLOR_MAP_EDGE, COLOR_MAP_EDGE_LINE, COLOR_STRIPE, STRIPE_PARALLAX, STRIPE_LAYOUT, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, TRAIL_SEGMENTS, TRAIL_SEGMENT_COLORS, COLOR_JUMP_DOT_ON, COLOR_JUMP_DOT_OFF, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_ABILITY_CIRCLE, COLOR_ABILITY_CIRCLE_FILL, COLOR_ABILITY_AIM, COLOR_ABILITY_PROJECTILE, COLOR_ABILITY_PROJECTILE_STROKE, COLOR_ABILITY_SQUARE, COLOR_ABILITY_SQUARE_STROKE, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_HEART, COLOR_ISLAND, COLOR_ISLAND_EDGE, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, durableColor } = Jumper.config;
   const { world, level, fx, ui, ball, bonuses } = Jumper.state;
   const { ctx } = Jumper;
 
@@ -393,6 +393,21 @@ window.Jumper = window.Jumper || {};
 
   // Рисует основной шарик.
   function drawBall(cam) {
+    // В режиме снайпера шарик — квадрат.
+    if (Jumper.ability.isActive()) {
+      const half = ball.radius;
+      ctx.fillStyle = COLOR_ABILITY_SQUARE;
+      ctx.fillRect(ball.x - half, ball.y + cam - half, half * 2, half * 2);
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = COLOR_ABILITY_SQUARE_STROKE;
+      ctx.strokeRect(
+        ball.x - half + 1.5,
+        ball.y + cam - half + 1.5,
+        half * 2 - 3,
+        half * 2 - 3
+      );
+      return;
+    }
     ctx.beginPath();
     ctx.arc(ball.x, ball.y + cam, ball.radius, 0, Math.PI * 2);
     ctx.fillStyle = COLOR_BALL_FILL;
@@ -400,6 +415,81 @@ window.Jumper = window.Jumper || {};
     ctx.lineWidth = 3;
     ctx.strokeStyle = COLOR_BALL_STROKE;
     ctx.stroke();
+  }
+
+  // Рисует круг-портал абилки: в него залетает шарик.
+  function drawAbilityCircle(cam) {
+    const circle = fx.ability.circle;
+    if (!circle) return;
+    ctx.beginPath();
+    ctx.arc(circle.x, circle.y + cam, circle.radius, 0, Math.PI * 2);
+    ctx.fillStyle = COLOR_ABILITY_CIRCLE_FILL;
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = COLOR_ABILITY_CIRCLE;
+    ctx.stroke();
+  }
+
+  // Рисует прицел: точки вдоль направления выстрела и резинка от квадрата
+  // к пальцу. Точек больше — замах сильнее.
+  function drawAbilityAim(cam) {
+    const a = fx.ability;
+    if (!a.active || !a.aiming || a.aim.power <= 0) return;
+
+    // Резинка: от квадрата к пальцу.
+    ctx.strokeStyle = COLOR_ABILITY_AIM;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(ball.x, ball.y + cam);
+    ctx.lineTo(a.aim.px, a.aim.py + cam);
+    ctx.stroke();
+
+    const count = Math.max(1, Math.round(a.aim.power * 12));
+    ctx.fillStyle = COLOR_ABILITY_AIM;
+    for (let i = 1; i <= count; i++) {
+      const d = i * ABILITY_AIM_DOT_STEP;
+      ctx.beginPath();
+      ctx.arc(
+        ball.x + a.aim.dx * d,
+        ball.y + cam + a.aim.dy * d,
+        ABILITY_AIM_DOT_RADIUS,
+        0,
+        Math.PI * 2
+      );
+      ctx.fill();
+    }
+  }
+
+  // Рисует снаряд снайпера.
+  function drawAbilityProjectile(cam) {
+    const p = fx.ability.projectile;
+    if (!p) return;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y + cam, p.radius, 0, Math.PI * 2);
+    ctx.fillStyle = COLOR_ABILITY_PROJECTILE;
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = COLOR_ABILITY_PROJECTILE_STROKE;
+    ctx.stroke();
+  }
+
+  // Рисует точки оставшихся выстрелов и подсказку под квадратом.
+  function drawAbilityShots(cam) {
+    const a = fx.ability;
+    if (!a.active) return;
+    const y = ball.y + cam - ball.radius - 26;
+    for (let i = 0; i < ABILITY_SHOTS; i++) {
+      const x = ball.x + (i - (ABILITY_SHOTS - 1) / 2) * 18;
+      ctx.beginPath();
+      ctx.arc(x, y, 5, 0, Math.PI * 2);
+      ctx.fillStyle = i < a.shotsLeft ? COLOR_ABILITY_CIRCLE : COLOR_JUMP_DOT_OFF;
+      ctx.fill();
+    }
+    ctx.fillStyle = COLOR_HINT;
+    ctx.font = '12px Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('тяни и отпусти', ball.x, ball.y + cam + ball.radius + 18);
   }
 
   // Рисует мини-шары.
@@ -888,6 +978,23 @@ window.Jumper = window.Jumper || {};
       );
 
       const btnY = rowY + layout.rowH / 2 - layout.btnSize / 2;
+
+      // Переключатель: одна кнопка «вкл/выкл» вместо пары «−»/«+».
+      if (item.toggle) {
+        const bw = Math.max(layout.btnSize * 1.7, 58);
+        const bx = layout.incX + layout.btnSize - bw;
+        drawPanelButton(g, bx, btnY, bw, layout.btnSize, item.on ? 'вкл' : 'выкл');
+        buttons.push({
+          id: item.id,
+          action: 'toggle',
+          x: bx,
+          y: btnY,
+          w: bw,
+          h: layout.btnSize,
+        });
+        continue;
+      }
+
       drawPanelButton(g, layout.decX, btnY, layout.btnSize, layout.btnSize, '−');
       drawPanelButton(g, layout.incX, btnY, layout.btnSize, layout.btnSize, '+');
       buttons.push({
@@ -995,8 +1102,12 @@ window.Jumper = window.Jumper || {};
     drawParticles(cam);
     Jumper.boxes.glow.drawBoxGlow();
     Jumper.boxes.black.drawPlatforms(cam);
+    drawAbilityCircle(cam);
     drawTrail(cam);
     drawBall(cam);
+    drawAbilityAim(cam);
+    drawAbilityProjectile(cam);
+    drawAbilityShots(cam);
     drawMiniBalls(cam);
     drawArcadeBalls(cam);
     Jumper.boxes.bomb.drawCircles(cam);

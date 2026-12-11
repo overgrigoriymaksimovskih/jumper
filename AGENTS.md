@@ -17,6 +17,7 @@ src/level.js            # resize, генерация уровня, заверш�
 src/input.js            # Pointer Events и управление
 src/player.js           # физика шарика, камера, частицы, игровой update
 src/bonuses.js          # спавн, подбор и множители бонусов
+src/ability.js          # абилка «снайпер»: круг-портал, замах и выстрелы
 src/render.js           # отрисовка мира и HUD
 src/boxes/index.js      # типы ящиков и openBox
 src/boxes/miniballs.js  # режим мини-шаров
@@ -51,6 +52,7 @@ sites.yaml              # конфиг деплоя
 | Генерация поля | `src/level.js`, `src/state.js` |
 | Урон и удаление блоков | `src/combat.js`, `src/utils.js` |
 | Бонусы | `src/bonuses.js`, при необходимости `src/player.js` |
+| Абилка «снайпер» | `src/ability.js`, `src/upgrades.js`, `src/input.js` |
 | Один тип ящика | соответствующий `src/boxes/*.js` и `src/boxes/index.js` |
 | Типы и открытие ящиков | `src/boxes/index.js` |
 | Паттерны и их раскладка | `src/pattern-api.js`, `data/patterns.js` |
@@ -67,7 +69,7 @@ sites.yaml              # конфиг деплоя
 - Общее пространство — `window.Jumper`: `Jumper.config`, `Jumper.state`, а также API по подсистемам.
 - Каждый файл изолирован IIFE. Межмодульные вызовы делаются явно через `Jumper.*`.
 - Состояние хранится в объектах `Jumper.state`; модули работают с ними через ссылки.
-- Порядок подключения важен: `config` → `state` → `utils/combat` → эффекты ящиков → `boxes/index` → `bonuses/level/input/player/render` → `main`.
+- Порядок подключения важен: `config` → `state` → `utils/combat` → эффекты ящиков → `boxes/index` → `bonuses/ability/level/input/player/render` → `main`.
 
 ## Правила
 

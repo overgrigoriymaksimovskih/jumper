@@ -2,7 +2,6 @@ window.Jumper = window.Jumper || {};
 
 (() => {
   const {
-    POWER_REF_HEIGHT,
     JUMP_CHAIN_HEIGHT,
     BONUS_ZONE_BOTTOM_CELLS,
     BONUS_MIN_DIST_TO_BLOCKS,
@@ -17,6 +16,9 @@ window.Jumper = window.Jumper || {};
     BONUS_MULTIPLIER_WEIGHTS,
     BONUS_LIFETIME_MS,
     BONUS_EXPIRE_WARN_MS,
+    BONUS_REACH_SAFETY,
+    MAX_JUMPS,
+    GRAVITY,
     blinkRate,
     BONUS_SPAWN_POOL,
   } = Jumper.config;
@@ -98,38 +100,79 @@ window.Jumper = window.Jumper || {};
     }
   }
 
+  // Самая высокая точка, до которой шарик может долететь от текущего места:
+  // текущий подъём плюс прыжки, которые ещё остались. С запасом: игрок
+  // редко жмёт в самых вершинах, поэтому усилитель должен быть достижим
+  // не впритык.
+  function reachableTopY() {
+    const used = Math.max(0, Math.min(MAX_JUMPS, MAX_JUMPS - ball.jumpsLeft));
+    const riseLeft = JUMP_CHAIN_HEIGHT[MAX_JUMPS - 1]
+      - (used > 0 ? JUMP_CHAIN_HEIGHT[used - 1] : 0);
+    let topY = ball.y - ball.radius;
+    if (ball.vy < 0) {
+      const apex = ball.y - ball.radius - (ball.vy * ball.vy) / (2 * GRAVITY);
+      topY = Math.min(topY, apex);
+    }
+    return topY - riseLeft * BONUS_REACH_SAFETY;
+  }
+
+  // Масштаб целей появления: если шарик не допрыгнет до самой верхней цели
+  // (x4), все цели опускаются пропорционально. Так они остаются на разных
+  // высотах, и каждый усилитель остаётся достижимым.
+  function heightScale() {
+    const topHeight = JUMP_CHAIN_HEIGHT[JUMP_CHAIN_HEIGHT.length - 1];
+    const reachHeight = world.groundTopY - reachableTopY();
+    if (reachHeight >= topHeight) return 1;
+    return Math.max(0.3, reachHeight / topHeight);
+  }
+
   // Высота, на которой появляется усилитель с данным множителем: чем
   // больше коэффициент, тем выше. Задана цепочкой прыжков: x2 — второй
-  // прыжок, x3 — третий, x4 — четвёртый.
-  function targetHeight(multIndex) {
+  // прыжок, x3 — третий, x4 — четвёртый. Цели опускаются, если шарик не
+  // допрыгнет до них.
+  function targetHeight(multIndex, scale) {
     const jumps = Math.max(1, Math.min(
       JUMP_CHAIN_HEIGHT.length,
       BONUS_MULTIPLIER_JUMPS[multIndex] || JUMP_CHAIN_HEIGHT.length
     ));
-    return world.groundTopY - JUMP_CHAIN_HEIGHT[jumps - 1];
+    return world.groundTopY - JUMP_CHAIN_HEIGHT[jumps - 1] * scale;
+  }
+
+  // Высота самого сильного усилителя (x4): на ней появляется круг-портал.
+  function topHeight() {
+    return targetHeight(BONUS_MULTIPLIER_JUMPS.length - 1, heightScale());
   }
 
   // Нижняя граница полосы появления множителя: для самого слабого это низ
   // зоны над стеной, для остальных — высота предыдущего, более слабого
   // прыжка. Полосы не пересекаются, поэтому сильный множитель всегда
   // выше слабого.
-  function bandBottom(multIndex) {
+  function bandBottom(multIndex, scale) {
     if (multIndex <= 0) {
       return world.groundTopY - BONUS_ZONE_BOTTOM_CELLS * Jumper.utils.cellSize();
     }
-    return targetHeight(multIndex - 1);
+    return targetHeight(multIndex - 1, scale);
   }
 
   // Высота появления: в BONUS_HEIGHT_PEAK_PROB случаев усилитель стоит
   // ровно на высоте своего прыжка, остальное время — ниже, в своей полосе.
-  function pickHeight(multIndex, minY, maxY) {
-    const top = targetHeight(multIndex);
-    const bottom = bandBottom(multIndex);
+  // Полоса подрезается по разрешённой зоне: выше достижимого предела
+  // усилитель не ставится, но и остальные множители не слипаются на
+  // одной высоте.
+  function pickHeight(multIndex, minY, maxY, scale) {
+    let top = targetHeight(multIndex, scale);
+    let bottom = bandBottom(multIndex, scale);
+    if (top < minY) top = minY;
+    if (bottom < minY) bottom = minY;
+    if (top > maxY) top = maxY;
+    if (bottom > maxY) bottom = maxY;
+    if (bottom > top) bottom = top;
+
     let y = top;
     if (Math.random() >= BONUS_HEIGHT_PEAK_PROB) {
       y = bottom + Math.random() * (top - bottom);
     }
-    return Math.max(minY, Math.min(maxY, y));
+    return y;
   }
 
   // Множитель выбирается по весам: сильный выпадает реже слабого.
@@ -158,18 +201,17 @@ window.Jumper = window.Jumper || {};
       if (b.y < topBlockY) topBlockY = b.y;
     }
 
-    // Полоса появления: сверху — высота цепочки прыжков (выше шарик не
-    // допрыгнет в любом случае), снизу — низ зоны над стеной.
-    const zoneTop = world.groundTopY - JUMP_CHAIN_HEIGHT[JUMP_CHAIN_HEIGHT.length - 1];
+    // Полоса появления: сверху — высота цепочки прыжков, снизу — низ зоны
+    // над стеной. Если шарик не допрыгнет до верхней цели, все цели
+    // опускаются пропорционально.
+    const scale = heightScale();
+    const zoneTop = world.groundTopY
+      - JUMP_CHAIN_HEIGHT[JUMP_CHAIN_HEIGHT.length - 1] * scale;
     const zoneBottom = world.groundTopY - BONUS_ZONE_BOTTOM_CELLS * cell;
 
-    // Шарик не допрыгнет выше своей текущей точки: туда усилитель не
-    // ставим, иначе он висел бы недостижимым.
-    const maxReachY = (ball.y - ball.radius) - POWER_REF_HEIGHT;
-
-    // Усилитель может висеть выше текущего кадра: камера поднимется, когда
-    // шарик прыгнет, и усилитель будет виден.
-    const minY = Math.max(zoneTop, maxReachY);
+    // Усилитель не должен висеть выше того, до чего шарик дотянется:
+    // иначе он был бы недостижим и висел бы впустую.
+    const minY = Math.max(zoneTop, reachableTopY());
     const maxY = Math.min(
       zoneBottom - radius,
       topBlockY - BONUS_MIN_DIST_TO_BLOCKS - radius,
@@ -207,7 +249,7 @@ window.Jumper = window.Jumper || {};
     for (let attempt = 0; attempt < 12; attempt++) {
       const slot = pool[Math.floor(Math.random() * pool.length)];
       const x = slot.left + Math.random() * Math.max(0, slot.right - slot.left);
-      const y = pickHeight(multIndex, minY, maxY);
+      const y = pickHeight(multIndex, minY, maxY, scale);
       if (isBlockedByIsland(x, y)) continue;
 
       // Усилители не слипаются: между ними держится минимальная дистанция.
@@ -260,5 +302,6 @@ window.Jumper = window.Jumper || {};
     resetBonusTimer,
     pruneOffscreen,
     updateBonuses,
+    topHeight,
   };
 })();

@@ -267,7 +267,7 @@ window.Jumper = window.Jumper || {};
   canvas.addEventListener('pointermove', (e) => {
     if (activePointers.has(e.pointerId)) {
       const pos = pointerPos(e);
-      Jumper.input.handlePointerMove(e.pointerId, pos.x);
+      Jumper.input.handlePointerMove(e.pointerId, pos.x, pos.y);
     }
   });
 

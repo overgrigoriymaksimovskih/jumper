@@ -48,6 +48,18 @@ window.Jumper = window.Jumper || {};
     return getLevel('radius') * RADIUS_UPGRADE_STEP_PX;
   }
 
+  // Включена ли абилка «снайпер».
+  function abilityEnabled() {
+    return upgrades.ability ? 1 : 0;
+  }
+
+  // Переключает абилку «снайпер».
+  function toggleAbility() {
+    upgrades.ability = upgrades.ability ? 0 : 1;
+    upgrades.version += 1;
+    return upgrades.ability;
+  }
+
   // Урон от одного удара шарика: столько прочности снимает удар.
   // На десятом пункте удар ломает даже блоки прочности 10.
   function craterDamage() {
@@ -76,6 +88,15 @@ window.Jumper = window.Jumper || {};
         hint: 'урон ' + damage + ': блоки прочности ≤' + damage + ' ломаются сразу',
         level: getLevel('damage'),
       },
+      {
+        id: 'ability',
+        label: 'Абилка «снайпер»',
+        hint: abilityEnabled()
+          ? 'включена: круг на высоте x4, три выстрела'
+          : 'выключена: включи — появится круг-портал',
+        toggle: true,
+        on: abilityEnabled(),
+      },
     ];
   }
 
@@ -85,6 +106,8 @@ window.Jumper = window.Jumper || {};
     setLevel,
     changeLevel,
     radiusBonusPx,
+    abilityEnabled,
+    toggleAbility,
     craterDamage,
     craterRadii,
     getList,

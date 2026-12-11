@@ -483,6 +483,20 @@ window.Jumper = window.Jumper || {};
     fx.ballStunned = false;
     fx.ballStunTime = 0;
 
+    // Абилка «снайпер» начинается заново: круг появится на новом уровне.
+    fx.ability.active = false;
+    fx.ability.circle = null;
+    fx.ability.circleTimer = 0;
+    fx.ability.shotsLeft = 0;
+    fx.ability.aiming = false;
+    fx.ability.aim.dx = 0;
+    fx.ability.aim.dy = 0;
+    fx.ability.aim.power = 0;
+    fx.ability.aim.px = 0;
+    fx.ability.aim.py = 0;
+    fx.ability.projectile = null;
+    fx.ability.holdMs = 0;
+
     ui.activePointerId = null;
     ui.activeTapX = 0;
 

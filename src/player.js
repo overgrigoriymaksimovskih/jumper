@@ -1,7 +1,7 @@
 window.Jumper = window.Jumper || {};
 
 (() => {
-  const { GRAVITY, MAX_FALL_SPEED, MAX_AIR_SPEED, AIR_CONTROL, AIR_DAMPING, MAX_JUMPS, BOUNCE_COUNT, BOUNCE_RESTITUTION, BOUNCE_MIN_SPEED, POWER_MIN, POWER_MAX, POWER_REF_HEIGHT, CAMERA_LERP, CAMERA_SOFT_FOLLOW, CAMERA_X_LERP, CAMERA_X_EDGE_MARGIN, BLACK_BOUNCE_VELOCITY, PARTICLE_GRAVITY, PARTICLE_TIME_SCALE, TRAIL_DURATION, TRAIL_FADE_ON_LAND, INDICATOR_SMOOTHING, LEVEL_SCREEN_SMOOTHING, FIXED_STEP_MS } = Jumper.config;
+  const { GRAVITY, MAX_FALL_SPEED, MAX_AIR_SPEED, AIR_CONTROL, AIR_DAMPING, MAX_JUMPS, BOUNCE_COUNT, BOUNCE_RESTITUTION, BOUNCE_MIN_SPEED, POWER_MIN, POWER_MAX, POWER_REF_HEIGHT, ABILITY_CAMERA_BOTTOM_RATIO, CAMERA_LERP, CAMERA_SOFT_FOLLOW, CAMERA_X_LERP, CAMERA_X_EDGE_MARGIN, BLACK_BOUNCE_VELOCITY, PARTICLE_GRAVITY, PARTICLE_TIME_SCALE, TRAIL_DURATION, TRAIL_FADE_ON_LAND, INDICATOR_SMOOTHING, LEVEL_SCREEN_SMOOTHING, FIXED_STEP_MS } = Jumper.config;
   const { world, level, fx, ui, ball, bonuses } = Jumper.state;
 
   // Плавно доводит процент на экране завершения.
@@ -340,7 +340,9 @@ window.Jumper = window.Jumper || {};
   }
 
   // Горизонтальная камера: карта шире экрана, камера едет за шариком.
-  function updateCameraX() {
+  // followX — точка, за которой едет камера; по умолчанию сам шарик.
+  function updateCameraX(followX) {
+    const x = followX === undefined ? ball.x : followX;
     const bounds = Jumper.utils.cameraXBounds();
     if (bounds.max <= bounds.min) {
       // Карта уже помещается в экран: она стоит по центру.
@@ -353,21 +355,61 @@ window.Jumper = window.Jumper || {};
     const right = world.cameraX + world.canvasW - margin;
 
     // Шарик у края экрана: камера переезжает мгновенно, чтобы он не пропал.
-    if (ball.x < left || ball.x > right) {
-      const wanted = ball.x < left
-        ? ball.x - margin
-        : ball.x - world.canvasW + margin;
+    if (x < left || x > right) {
+      const wanted = x < left
+        ? x - margin
+        : x - world.canvasW + margin;
       world.cameraX = Math.max(bounds.min, Math.min(bounds.max, wanted));
       return;
     }
 
     // Иначе камера мягко догоняет шарик и держит его ближе к центру.
-    const target = Math.max(bounds.min, Math.min(bounds.max, ball.x - world.canvasW / 2));
+    const target = Math.max(bounds.min, Math.min(bounds.max, x - world.canvasW / 2));
     world.cameraX += (target - world.cameraX) * CAMERA_X_LERP;
+  }
+
+  // Камера в режиме снайпера: пока снаряд летит — едет за ним, иначе стоит
+  // так, чтобы квадрат был низко на экране: сверху остаётся место, куда
+  // тянуть прицел.
+  function updateCameraAbility() {
+    const projectile = fx.ability.projectile;
+    const target = projectile || ball;
+
+    if (projectile) {
+      const top = projectile.y - projectile.radius;
+      const groundTop = world.groundTopY - ball.radius * 2;
+      const rise = Math.max(0, groundTop - top);
+      const softTarget = rise * CAMERA_SOFT_FOLLOW;
+      const hardTarget = Math.max(0, rise - Jumper.utils.cameraHeadroom());
+      const camTarget = Math.max(softTarget, hardTarget);
+      if (world.cameraY < camTarget) {
+        world.cameraY = camTarget;
+      } else {
+        world.cameraY += (camTarget - world.cameraY) * CAMERA_LERP;
+      }
+    } else if (fx.ability.holdMs > 0) {
+      // Камера стоит на месте взрыва: игрок смотрит на результат выстрела.
+      return;
+    } else {
+      const wanted = world.canvasH * ABILITY_CAMERA_BOTTOM_RATIO - ball.y;
+      if (world.cameraY < wanted) {
+        world.cameraY = wanted;
+      } else {
+        world.cameraY += (wanted - world.cameraY) * CAMERA_LERP;
+      }
+    }
+
+    updateCameraX(target.x);
   }
 
   // Плавно перемещает камеру за шариком.
   function updateCamera() {
+    // В режиме снайпера камера ведёт себя по-своему.
+    if (Jumper.ability.isActive()) {
+      updateCameraAbility();
+      return;
+    }
+
     const ballTop = ball.y - ball.radius;
     const groundTop = world.groundTopY - ball.radius * 2;
     const rise = Math.max(0, groundTop - ballTop);
@@ -391,7 +433,7 @@ window.Jumper = window.Jumper || {};
       world.cameraY += (camTarget - world.cameraY) * CAMERA_LERP;
     }
 
-    updateCameraX();
+    updateCameraX(ball.x);
   }
 
   // Обновляет все активные подсистемы игры.
@@ -404,7 +446,7 @@ window.Jumper = window.Jumper || {};
     // Меню улучшений: игра стоит на месте, пока открыто меню.
     if (ui.gameState === 'menu') return;
 
-    if (ball.airborne) {
+    if (ball.airborne && !Jumper.ability.isActive()) {
       updateBall();
     }
 
@@ -422,6 +464,8 @@ window.Jumper = window.Jumper || {};
     // Ящики, которые вовремя не взяли, меняют цвет и тип.
     Jumper.boxes.updateBoxes(dt);
     updateBonusSpawning(dt);
+    // Абилка «снайпер»: круг-портал, попадание в него и полёт снаряда.
+    Jumper.ability.updateAbility(dt);
 
     updateIndicator();
     // Во время дождя «Последнего удара» камера стоит на месте.
