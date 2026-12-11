@@ -1,7 +1,7 @@
 window.Jumper = window.Jumper || {};
 
 (() => {
-  const { MAX_JUMPS, DURABLE_HP_MAX, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_COLOR_FILL, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_WARN_MS, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_LEVEL_MAX, UPGRADE_LEVEL_MAX, ABILITY_LIGHTNING_MARKS, COLOR_PURPLE, COLOR_PURPLE_RING_BG, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, COLOR_INFECTED, COLOR_BG, COLOR_BLOCK, COLOR_MAP_EDGE, COLOR_MAP_EDGE_LINE, COLOR_STRIPE, STRIPE_PARALLAX, STRIPE_LAYOUT, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, TRAIL_SEGMENTS, TRAIL_SEGMENT_COLORS, COLOR_JUMP_DOT_ON, COLOR_JUMP_DOT_OFF, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_ABILITY_CHARGE, COLOR_ABILITY_MARK, COLOR_ABILITY_MARK_STROKE, COLOR_ABILITY_MARK_BOLT, COLOR_ABILITY_LIGHTNING, COLOR_ABILITY_LIGHTNING_GLOW, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_HEART, COLOR_ISLAND, COLOR_ISLAND_EDGE, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, durableColor } = Jumper.config;
+  const { MAX_JUMPS, DURABLE_HP_MAX, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_COLOR_FILL, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_WARN_MS, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_LEVEL_MAX, UPGRADE_LEVEL_MAX, COLOR_PURPLE, COLOR_PURPLE_RING_BG, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, COLOR_INFECTED, COLOR_BG, COLOR_BLOCK, COLOR_MAP_EDGE, COLOR_MAP_EDGE_LINE, COLOR_STRIPE, STRIPE_PARALLAX, STRIPE_LAYOUT, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, TRAIL_SEGMENTS, TRAIL_SEGMENT_COLORS, COLOR_JUMP_DOT_ON, COLOR_JUMP_DOT_OFF, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_ABILITY_CHARGE, COLOR_ABILITY_MARK, COLOR_ABILITY_MARK_STROKE, COLOR_ABILITY_MARK_BOLT, COLOR_ABILITY_LIGHTNING, COLOR_ABILITY_LIGHTNING_GLOW, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_HEART, COLOR_ISLAND, COLOR_ISLAND_EDGE, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, durableColor } = Jumper.config;
   const { world, level, fx, ui, ball, bonuses } = Jumper.state;
   const { ctx } = Jumper;
 
@@ -26,9 +26,9 @@ window.Jumper = window.Jumper || {};
   function drawHeightStripes(cam, camX) {
     // Камера дальнего плана: доля настоящего сдвига.
     const stripeCam = cam * STRIPE_PARALLAX;
-    // Видимая часть мира: во время разряда молнии кадр шире и выше.
-    const viewW = world.canvasW / world.aimZoom;
-    const viewH = world.canvasH / world.aimZoom;
+    // Видимая часть мира: она совпадает с кадром.
+    const viewW = world.canvasW;
+    const viewH = world.canvasH;
 
     ctx.fillStyle = COLOR_STRIPE;
     // Низ шкалы — низ экрана, верх — высота пятого прыжка (в мире полос
@@ -57,10 +57,10 @@ window.Jumper = window.Jumper || {};
   // Если сдвигать заливку вместе с миром, её низ отрывался бы от низа
   // экрана и граница карты «скакала» по вертикали.
   function drawMapEdges(camX) {
-    // Во время разряда молнии кадр шире и выше: за краем карты видно
-    // больше, а полоса за краем должна доставать до низа экрана.
-    const viewRight = camX + world.canvasW / world.aimZoom;
-    const viewH = world.canvasH / world.aimZoom;
+    // За краем карты видно чуть больше, а полоса за краем должна доставать
+    // до низа экрана.
+    const viewRight = camX + world.canvasW;
+    const viewH = world.canvasH;
 
     ctx.fillStyle = COLOR_MAP_EDGE;
     if (camX < 0) ctx.fillRect(camX, 0, -camX, viewH);
@@ -178,10 +178,9 @@ window.Jumper = window.Jumper || {};
     const infectedSet = infected.length > 0 ? new Set(infected.map((e) => e.block)) : null;
 
     // Карта может быть втрое шире экрана: блоки за кадром не рисуем.
-    // Во время разряда камера отъехала, поэтому кадр шире обычного.
     const cell = Jumper.utils.cellSize();
     const viewL = world.cameraX - cell;
-    const viewR = world.cameraX + world.canvasW / world.aimZoom + cell;
+    const viewR = world.cameraX + world.canvasW + cell;
 
     for (let i = 0; i < durableGroups.length; i++) durableGroups[i].length = 0;
 
@@ -408,8 +407,7 @@ window.Jumper = window.Jumper || {};
   }
 
   // Рисует заряд абилки вокруг шарика: кольцо заполняется по мере
-  // накопления. Когда заряд полон, под шариком видно, сколько меток
-  // осталось поставить.
+  // накопления.
   function drawAbilityCharge(cam) {
     const a = fx.ability;
     if (!Jumper.ability.isEnabled()) return;
@@ -432,19 +430,6 @@ window.Jumper = window.Jumper || {};
       ctx.lineCap = 'round';
       ctx.stroke();
       ctx.lineCap = 'butt';
-    }
-
-    // Метки, которые ещё нужно поставить: по одной точке на удар.
-    if (a.armed && a.dropsLeft > 0) {
-      const spacing = 12;
-      const startX = cx - ((ABILITY_LIGHTNING_MARKS - 1) / 2) * spacing;
-      const dotsY = cy + ball.radius + 12;
-      for (let i = 0; i < ABILITY_LIGHTNING_MARKS; i++) {
-        ctx.beginPath();
-        ctx.arc(startX + i * spacing, dotsY, 4, 0, Math.PI * 2);
-        ctx.fillStyle = i < a.dropsLeft ? COLOR_ABILITY_MARK : COLOR_JUMP_DOT_OFF;
-        ctx.fill();
-      }
     }
   }
 
@@ -1143,7 +1128,7 @@ window.Jumper = window.Jumper || {};
     // влезают все метки сразу.
     // Сдвиг камеры задаётся после масштаба, поэтому в мировых пикселях.
     ctx.save();
-    ctx.scale(world.viewScale * world.aimZoom, world.viewScale * world.aimZoom);
+    ctx.scale(world.viewScale, world.viewScale);
     ctx.translate(-camX, 0);
 
     drawHeightStripes(cam, camX);

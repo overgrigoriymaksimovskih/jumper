@@ -44,7 +44,7 @@ window.Jumper = window.Jumper || {};
     const radius = fx.arcadeBallRadius;
     const speed = fx.arcadeBallSpeed;
     const spawnX = Math.max(radius, Math.min(sx, world.mapW - radius));
-    const spawnY = world.canvasH / world.aimZoom - radius;
+    const spawnY = world.canvasH - radius;
 
     const angleDeg = ARCADE_ANGLE_MIN_DEG +
       Math.random() * (ARCADE_ANGLE_MAX_DEG - ARCADE_ANGLE_MIN_DEG);
@@ -74,8 +74,8 @@ window.Jumper = window.Jumper || {};
 
       if (ab.x - ab.radius < 0) { ab.x = ab.radius; ab.vx = Math.abs(ab.vx); }
       if (ab.x + ab.radius > world.mapW) { ab.x = world.mapW - ab.radius; ab.vx = -Math.abs(ab.vx); }
-      if (ab.y + ab.radius > world.canvasH / world.aimZoom) {
-        ab.y = world.canvasH / world.aimZoom - ab.radius;
+      if (ab.y + ab.radius > world.canvasH) {
+        ab.y = world.canvasH - ab.radius;
         ab.angleDeg = ARCADE_ANGLE_MIN_DEG +
           Math.random() * (ARCADE_ANGLE_MAX_DEG - ARCADE_ANGLE_MIN_DEG);
         const dir = ab.vx < 0 ? -1 : 1;

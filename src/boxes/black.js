@@ -65,7 +65,7 @@ window.Jumper = window.Jumper || {};
     for (const p of level.platforms) {
       // Белая полоса на всю высоту экрана по ширине платформы.
       ctx.fillStyle = COLOR_PLATFORM_COLUMN;
-      ctx.fillRect(p.x, 0, p.width, world.canvasH / world.aimZoom);
+      ctx.fillRect(p.x, 0, p.width, world.canvasH);
 
       // Мягкий ореол вокруг платформы.
       ctx.save();

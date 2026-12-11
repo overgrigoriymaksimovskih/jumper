@@ -501,12 +501,6 @@ window.Jumper = window.Jumper || {};
     ball.power = POWER_MIN;
     ball.falling = false;
 
-    // Камера абилки на новом уровне обычная: отъезд и фокус сброшены.
-    world.aimZoom = 1;
-    world.aimFocusX = ball.x;
-    world.aimFocusY = ball.y;
-    world.aimFocusScreenX = world.screenW / 2;
-    world.aimFocusScreenY = world.screenH / 2;
     // Камера показывает середину карты, где стартует шарик.
     world.cameraX = clampCameraX(world.mapW / 2 - world.canvasW / 2);
 

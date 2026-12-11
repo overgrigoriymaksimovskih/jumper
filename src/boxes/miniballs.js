@@ -69,7 +69,7 @@ window.Jumper = window.Jumper || {};
         }
       }
 
-      if (mb.y - mb.radius > world.canvasH / world.aimZoom) {
+      if (mb.y - mb.radius > world.canvasH) {
         fx.miniBalls.splice(i, 1);
       }
     }

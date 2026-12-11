@@ -15,11 +15,8 @@ window.Jumper = window.Jumper || {};
     ABILITY_LIGHTNING_ZIG_AMP,
     ABILITY_LIGHTNING_BLOCK_RADIUS,
     ABILITY_LIGHTNING_MAX_BLOCKS,
-    ABILITY_FIT_MARGIN_PX,
-    ABILITY_MIN_ZOOM,
-    ABILITY_ZOOM_HOLD_MS,
-    ABILITY_ZOOM_HOLD_RESTRIKE_MS,
-    ABILITY_RETURN_MS,
+    ABILITY_STRIKE_HOLD_MS,
+    ABILITY_RESTRIKE_HOLD_MS,
     GRAVITY,
     MAX_FALL_SPEED,
   } = Jumper.config;
@@ -36,13 +33,6 @@ window.Jumper = window.Jumper || {};
     return Jumper.upgrades.abilityEnabled() === 1;
   }
 
-  // Камерой сейчас управляет абилка: она отъезжает под метки и показывает
-  // разряд.
-  function isCameraBusy() {
-    const phase = fx.ability.phase;
-    return phase === 'zoom' || phase === 'lightning' || phase === 'return';
-  }
-
   // Живые метки: провалившиеся под стену в разряде не участвуют.
   function liveMarks() {
     return fx.ability.marks.filter((m) => m.alive);
@@ -51,7 +41,6 @@ window.Jumper = window.Jumper || {};
   // Сбрасывает абилку в исходное состояние: заряд пуст, меток нет.
   function resetCycle() {
     const a = fx.ability;
-    const wasBusy = isCameraBusy();
     a.charge = 0;
     a.armed = false;
     a.marks.length = 0;
@@ -60,14 +49,9 @@ window.Jumper = window.Jumper || {};
     a.strikes = 0;
     a.lightning = null;
     a.phase = 'idle';
-    a.zoomMs = 0;
-    a.returnMs = 0;
-    a.fit = null;
+    a.strikeMs = 0;
     a.needStrike = false;
     a.restrike = false;
-    a.ending = false;
-    // Камера могла остаться отъехавшей: возвращаем обычный вид.
-    if (wasBusy && Jumper.player) Jumper.player.resetAbilityCamera();
   }
 
   // Публичный сброс: новый уровень начинается с пустым зарядом.
@@ -80,6 +64,10 @@ window.Jumper = window.Jumper || {};
   // support — прямоугольник, по которому шарик ударил. Метка кладётся на
   // его верх и прижимается к его краям: шарик может ударить углом блока,
   // и метка не должна сразу соскальзывать с него.
+  //
+  // Метка сразу получает физику: она падает под тяжестью с первого кадра
+  // и оседает на ближайшем блоке под собой. Висит в воздухе она только
+  // до первого обновления.
   function placeMark(x, support) {
     const a = fx.ability;
     const radius = ball.radius * ABILITY_MARK_RADIUS_RATIO;
@@ -95,24 +83,14 @@ window.Jumper = window.Jumper || {};
       vy: 0,
       radius,
       alive: true,
-      // Стоит ли метка на месте: пока да — она не падает.
+      // Метка ещё не стоит: она падает, пока не найдёт опору.
       resting: false,
       // Опора, на которой метка лежит.
       support: null,
       // Откуда метка начала падать: по этому месту видно, что она
-      // провалилась по-настоящему. Изначально метка стоит на месте
-      // удара, поэтому падать ей некуда.
+      // провалилась по-настоящему.
       fallFrom: support.y - radius,
     });
-  }
-
-  // Камера уезжает под метки: сначала она встаёт в текущий обычный вид,
-  // чтобы отъезд начался без рывка.
-  function beginZoom() {
-    const a = fx.ability;
-    a.phase = 'zoom';
-    a.normalCamX = world.cameraX;
-    if (Jumper.player) Jumper.player.beginAbilityCamera();
   }
 
   // Удар шарика о опору: ставит метку и считает удары каскада.
@@ -127,31 +105,17 @@ window.Jumper = window.Jumper || {};
         // Третья метка поставлена: цикл начинается, каскад отсчитывает
         // следующие удары шарика о землю.
         a.cascadeLeft = ABILITY_CASCADE_IMPACTS;
-        a.fit = fitZoomFor(liveMarks());
-        a.zoomMs = ABILITY_ZOOM_HOLD_MS;
         a.restrike = false;
-        beginZoom();
+        a.phase = 'strike';
+        a.strikeMs = ABILITY_STRIKE_HOLD_MS;
       }
       return;
     }
     // Во время каскада каждый удар шарика о землю продвигает разряд.
     if (a.phase === 'cascade') {
       a.cascadeLeft -= 1;
-      if (a.cascadeLeft <= 0) endCycle();
+      if (a.cascadeLeft <= 0) resetCycle();
     }
-  }
-
-  // Цикл закончен: метки исчезают, заряд начинает копиться заново.
-  function endCycle() {
-    const a = fx.ability;
-    if (a.phase === 'return') {
-      // Камера ещё возвращается к шарику: сбросим, когда доедет.
-      a.ending = true;
-      a.marks.length = 0;
-      a.lightning = null;
-      return;
-    }
-    resetCycle();
   }
 
   // Ищет опору под меткой: самый верхний прямоугольник, чей верх не выше
@@ -532,55 +496,18 @@ window.Jumper = window.Jumper || {};
     return cand;
   }
 
-  // Масштаб кадра, при котором все метки входят в кадр, и его центр.
-  //
-  // Кадр должен вместить сами метки, запас вокруг них и весь разряд с его
-  // зигзагом. Масштаб меньше единицы — это отъезд камеры: мир на экране
-  // становится мельче.
-  function fitZoomFor(resting) {
-    let minX = Infinity;
-    let maxX = -Infinity;
-    let minY = Infinity;
-    let maxY = -Infinity;
-    for (const b of resting) {
-      minX = Math.min(minX, b.x - b.radius);
-      maxX = Math.max(maxX, b.x + b.radius);
-      minY = Math.min(minY, b.y - b.radius);
-      maxY = Math.max(maxY, b.y + b.radius);
-    }
-    if (!Number.isFinite(minX) || !Number.isFinite(minY)) {
-      return { zoom: 1, centerX: ball.x, centerY: ball.y };
-    }
-    // Зигзаг уходит вбок от разряда: нужен запас со всех сторон.
-    minX -= ABILITY_LIGHTNING_ZIG_AMP;
-    maxX += ABILITY_LIGHTNING_ZIG_AMP;
-    minY -= ABILITY_LIGHTNING_ZIG_AMP;
-    maxY += ABILITY_LIGHTNING_ZIG_AMP + ABILITY_LIGHTNING_BLOCK_RADIUS;
-    const width = (maxX - minX) + ABILITY_FIT_MARGIN_PX * 2;
-    const height = (maxY - minY) + ABILITY_FIT_MARGIN_PX * 2;
-    const zoom = Math.min(1, world.canvasW / width, world.canvasH / height);
-    return {
-      zoom: Math.max(ABILITY_MIN_ZOOM, zoom),
-      centerX: (minX + maxX) / 2,
-      // Центр кадра — середина этого прямоугольника: выжженная разрядом
-      // стена важнее, чем пустое небо над метками.
-      centerY: (minY + maxY) / 2,
-    };
-  }
-
-  // Готовит разряд: камера отъезжает под метки, потом бьёт молния.
+  // Готовит разряд: короткая пауза, потом бьёт молния.
   function startStrike(restrike) {
     const a = fx.ability;
     const marks = liveMarks();
     if (marks.length < 2) {
       // Соединять нечего: цикл заканчивается.
-      endCycle();
+      resetCycle();
       return;
     }
-    a.fit = fitZoomFor(marks);
-    a.zoomMs = restrike ? ABILITY_ZOOM_HOLD_RESTRIKE_MS : ABILITY_ZOOM_HOLD_MS;
     a.restrike = restrike;
-    beginZoom();
+    a.phase = 'strike';
+    a.strikeMs = restrike ? ABILITY_RESTRIKE_HOLD_MS : ABILITY_STRIKE_HOLD_MS;
   }
 
   // Молния бьёт между метками: она соединяет их и выбивает блоки на своём
@@ -596,12 +523,9 @@ window.Jumper = window.Jumper || {};
 
     if (resting.length < 2) {
       // Одна метка: соединять нечего, разряда нет.
-      endCycle();
+      resetCycle();
       return;
     }
-
-    // Камера отъезжает так, чтобы все метки вошли в кадр.
-    const fit = a.fit || fitZoomFor(resting);
 
     // Рисунок зигзага на каждый участок пути: свой, чтобы разряды не
     // выглядели одинаковыми. Число зубцов — от длины участка: зубцы идут
@@ -657,17 +581,6 @@ window.Jumper = window.Jumper || {};
     const { path } = boltPath(resting, patterns, ABILITY_LIGHTNING_ZIG_AMP);
     const { segLen, total } = pathMetrics(path);
 
-    let minX = Infinity;
-    let maxX = -Infinity;
-    let minY = Infinity;
-    let maxY = -Infinity;
-    for (let i = 0; i < path.length; i += 2) {
-      if (path[i] < minX) minX = path[i];
-      if (path[i] > maxX) maxX = path[i];
-      if (path[i + 1] < minY) minY = path[i + 1];
-      if (path[i + 1] > maxY) maxY = path[i + 1];
-    }
-
     // Ломаются только блоки, которых разряд касается, и узкий коридор
     // вокруг него. Никакого «лезвия»: молния выжигает след вдоль
     // разряда, а не вырубает стену под ним. Расстояние считается до
@@ -697,12 +610,6 @@ window.Jumper = window.Jumper || {};
       pending: candidates,
       elapsed: 0,
       head: 0,
-      centerX: (minX + maxX) / 2,
-      centerY: (minY + maxY) / 2,
-      // Отъезд камеры: масштаб и центр, в котором видны все метки.
-      zoom: fit.zoom,
-      fitCenterX: fit.centerX,
-      fitCenterY: fit.centerY,
       // Длительность анимации: перебитый разряд идёт быстрее.
       duration: a.restrike ? ABILITY_LIGHTNING_RESTRIKE_MS : ABILITY_LIGHTNING_MS,
     };
@@ -729,13 +636,10 @@ window.Jumper = window.Jumper || {};
       Jumper.utils.removeBlocks((b) => doomed.has(b), false, Infinity, null);
     }
 
-    // Анимация кончилась: камера возвращается к шарику.
+    // Анимация кончилась: цикл переходит в каскад.
     if (L.elapsed >= L.duration) {
       a.lightning = null;
-      // Кадр под метки больше не нужен: камера едет обратно к шарику.
-      a.fit = null;
-      a.phase = 'return';
-      a.returnMs = ABILITY_RETURN_MS;
+      a.phase = 'cascade';
     }
   }
 
@@ -794,6 +698,11 @@ window.Jumper = window.Jumper || {};
       return;
     }
 
+    // Метки живут всегда: они падают под тяжестью с первого кадра после
+    // постановки и оседают на блоке. Ждать третьей метки они не могут —
+    // висят в воздухе только до первого обновления.
+    updateMarks();
+
     if (a.phase === 'idle') {
       // Копится заряд на шарике.
       if (!a.armed) {
@@ -807,31 +716,15 @@ window.Jumper = window.Jumper || {};
       return;
     }
 
-    // Идёт цикл: метки живут, разряд может перебиваться.
-    updateMarks();
-
-    if (a.phase === 'zoom') {
-      // Камера едет под метки: кадр всё время подстраивается под них.
-      a.fit = fitZoomFor(liveMarks());
-      a.zoomMs -= dt;
-      if (a.zoomMs <= 0) startLightning();
+    if (a.phase === 'strike') {
+      // Пауза перед разрядом: игрок видит метки и то, куда ударит молния.
+      a.strikeMs -= dt;
+      if (a.strikeMs <= 0) startLightning();
       return;
     }
 
     if (a.phase === 'lightning') {
       updateLightning(dt);
-      return;
-    }
-
-    if (a.phase === 'return') {
-      a.returnMs -= dt;
-      if (a.returnMs <= 0) {
-        if (a.ending) {
-          resetCycle();
-        } else {
-          a.phase = 'cascade';
-        }
-      }
       return;
     }
 
@@ -847,7 +740,6 @@ window.Jumper = window.Jumper || {};
 
   Jumper.ability = {
     isEnabled,
-    isCameraBusy,
     onImpact,
     updateAbility,
     reset,

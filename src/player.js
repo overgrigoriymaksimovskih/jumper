@@ -379,14 +379,6 @@ window.Jumper = window.Jumper || {};
     world.cameraX += (target - world.cameraX) * CAMERA_X_LERP;
   }
 
-  // Ставит камеру по фокусу: точка мира aimFocus должна оказаться в
-  // aimFocusScreen на экране.
-  function applyAimCamera() {
-    const scale = world.viewScale * world.aimZoom;
-    world.cameraX = world.aimFocusX - world.aimFocusScreenX / scale;
-    world.cameraY = world.aimFocusScreenY / scale - world.aimFocusY;
-  }
-
   // Прокрутка обычной камеры: насколько высоко над землёй шарик.
   function normalCameraTargetY() {
     const ballTop = ball.y - ball.radius;
@@ -400,77 +392,8 @@ window.Jumper = window.Jumper || {};
     return Math.max(softTarget, hardTarget);
   }
 
-  // Готовит камеру абилки: фокус ставится так, чтобы кадр совпал с
-  // текущим обычным видом — отъезд под метки начинается без рывка.
-  function beginAbilityCamera() {
-    world.aimZoom = 1;
-    world.aimFocusX = ball.x;
-    world.aimFocusY = ball.y;
-    world.aimFocusScreenX = (ball.x - world.cameraX) * world.viewScale;
-    world.aimFocusScreenY = (ball.y + world.cameraY) * world.viewScale;
-  }
-
-  // Камера абилки: кадр строится вокруг меток и разряда.
-  //
-  // Во время разряда камера отъезжает так, чтобы все метки вошли в кадр.
-  // После разряда она плавно возвращается к шарику: мир въезжает обратно,
-  // а сам шарик остаётся на своём месте в кадре.
-  function updateCameraAbility() {
-    const a = fx.ability;
-
-    // Куда смотрит камера и в каком масштабе.
-    let targetZoom = 1;
-    let targetFocusX = ball.x;
-    let targetFocusY = ball.y;
-    let targetScreenX = world.screenW / 2;
-    let targetScreenY = world.screenH / 2;
-
-    if (a.fit) {
-      // Кадр под метки: они и разряд должны быть видны целиком.
-      targetZoom = a.fit.zoom;
-      targetFocusX = a.fit.centerX;
-      targetFocusY = a.fit.centerY;
-      targetScreenY = world.screenH / 2;
-    } else {
-      // Возврат: мир въезжает обратно к шарику, сам шарик стоит на месте.
-      targetZoom = 1;
-      targetFocusX = ball.x;
-      targetFocusY = ball.y;
-      targetScreenX = (ball.x - a.normalCamX) * world.viewScale;
-      targetScreenY = (ball.y + normalCameraTargetY()) * world.viewScale;
-    }
-
-    // Фокус и его экранное место переезжают плавно.
-    world.aimFocusX += (targetFocusX - world.aimFocusX) * CAMERA_LERP;
-    world.aimFocusY += (targetFocusY - world.aimFocusY) * CAMERA_LERP;
-    world.aimFocusScreenX += (targetScreenX - world.aimFocusScreenX) * CAMERA_LERP;
-    world.aimFocusScreenY += (targetScreenY - world.aimFocusScreenY) * CAMERA_LERP;
-    // Масштаб меняется плавно: отъезд под метки и возврат к обычному
-    // кадру не должны быть рывком.
-    world.aimZoom += (targetZoom - world.aimZoom) * CAMERA_LERP;
-
-    applyAimCamera();
-  }
-
-  // Возвращает камеру в обычный вид после абилки.
-  function resetAbilityCamera() {
-    world.aimZoom = 1;
-    world.aimFocusX = ball.x;
-    world.aimFocusY = ball.y;
-    world.aimFocusScreenX = world.screenW / 2;
-    world.aimFocusScreenY = world.screenH / 2;
-    world.cameraY = normalCameraTargetY();
-    updateCameraX(ball.x);
-  }
-
   // Плавно перемещает камеру за шариком.
   function updateCamera() {
-    // Во время разряда камера ведёт себя по-своему.
-    if (Jumper.ability.isCameraBusy()) {
-      updateCameraAbility();
-      return;
-    }
-
     const camTarget = normalCameraTargetY();
 
     if (world.cameraY < camTarget) {
@@ -518,5 +441,5 @@ window.Jumper = window.Jumper || {};
     if (!Jumper.boxes.last.isRaining()) updateCamera();
   }
 
-  Jumper.player = { updateLevelComplete, updateBall, updateParticles, updateIndicator, updateCamera, beginAbilityCamera, applyAimCamera, resetAbilityCamera, update };
+  Jumper.player = { updateLevelComplete, updateBall, updateParticles, updateIndicator, updateCamera, update };
 })();
