@@ -399,6 +399,13 @@ window.Jumper = window.Jumper || {};
       // уезжает из-под пальца — масштаб кадра не меняется.
       targetFocusX = ball.x;
       targetFocusY = ball.y;
+    } else if (a.phase === 'zoom' && a.fit) {
+      // Камера отъезжает под все шары: молния бьёт между ними, и
+      // игрок должен увидеть все шары сразу.
+      targetZoom = a.fit.zoom;
+      targetFocusX = a.fit.centerX;
+      targetFocusY = a.fit.centerY;
+      targetScreenY = world.screenH / 2;
     } else if (a.lightning) {
       // Камера показывает разряд молнии и все шары сразу.
       targetZoom = a.lightning.zoom;

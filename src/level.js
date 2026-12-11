@@ -503,6 +503,8 @@ window.Jumper = window.Jumper || {};
     fx.ability.holdX = 0;
     fx.ability.holdY = 0;
     fx.ability.returnMs = 0;
+    fx.ability.zoomMs = 0;
+    fx.ability.fit = null;
 
     ui.activePointerId = null;
     ui.activeTapX = 0;

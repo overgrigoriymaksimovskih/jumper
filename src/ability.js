@@ -10,9 +10,8 @@ window.Jumper = window.Jumper || {};
     ABILITY_DRAG_MIN_RATIO,
     ABILITY_POWER_CURVE,
     ABILITY_POWER_GAIN,
+    abilityShotSpeed,
     ABILITY_AIM_DOT_STEP,
-    ABILITY_SHOT_SPEED_MIN,
-    ABILITY_SHOT_SPEED_MAX,
     ABILITY_TRAJECTORY_MAX_STEPS,
     ABILITY_EXIT_HOP_SPEED,
     ABILITY_PROJECTILE_LIFE_MS,
@@ -31,6 +30,7 @@ window.Jumper = window.Jumper || {};
     ABILITY_LIGHTNING_BLOCK_RADIUS,
     ABILITY_FIT_MARGIN_PX,
     ABILITY_MIN_ZOOM,
+    ABILITY_ZOOM_HOLD_MS,
     ABILITY_RETURN_MS,
     ABILITY_CAMERA_TOP_RATIO,
     GRAVITY,
@@ -111,6 +111,8 @@ window.Jumper = window.Jumper || {};
     a.holdX = 0;
     a.holdY = 0;
     a.returnMs = 0;
+    a.zoomMs = 0;
+    a.fit = null;
     a.circle = null;
     a.circleTimer = ABILITY_CIRCLE_RESPAWN_MS;
 
@@ -145,6 +147,8 @@ window.Jumper = window.Jumper || {};
     a.phase = 'aim';
     a.holdMs = 0;
     a.returnMs = 0;
+    a.zoomMs = 0;
+    a.fit = null;
     // Круг вернётся через несколько секунд после конца режима.
     a.circleTimer = ABILITY_CIRCLE_RESPAWN_MS;
     ball.airborne = true;
@@ -222,10 +226,14 @@ window.Jumper = window.Jumper || {};
     // Сила растёт быстрее замаха: показатель меньше единицы, поэтому
     // половина замаха даёт больше половины силы, а полный замах — полную.
     // Множитель ABILITY_POWER_GAIN добавляет тройной рост: небольшой
-    // замах уже даёт почти полную мощность.
+    // замах уже даёт заметную часть мощности.
+    //
+    // Сверху сила не ограничена: чем дальше оттянут палец, тем сильнее
+    // выстрел. Раньше сила насыщалась на четверти замаха, и сильный замах
+    // выглядел ровно так же, как средний — прицел почти не менялся.
     const t = Math.min(1, len / ABILITY_DRAG_MAX_PX);
     a.aim.drag = len;
-    a.aim.power = Math.min(1, ABILITY_POWER_GAIN * Math.pow(t, ABILITY_POWER_CURVE));
+    a.aim.power = ABILITY_POWER_GAIN * Math.pow(t, ABILITY_POWER_CURVE);
     computeTrajectory();
   }
 
@@ -255,8 +263,7 @@ window.Jumper = window.Jumper || {};
     points.length = 0;
     if (!a.active || a.aim.power <= 0) return;
 
-    const speed = ABILITY_SHOT_SPEED_MIN
-      + a.aim.power * (ABILITY_SHOT_SPEED_MAX - ABILITY_SHOT_SPEED_MIN);
+    const speed = abilityShotSpeed(a.aim.power);
     const radius = ball.radius * ABILITY_PROJECTILE_RADIUS_RATIO;
     // Полёт считается так же, как настоящий: те же отскоки от краёв карты,
     // поэтому дуга совпадает с полётом снаряда.
@@ -312,8 +319,9 @@ window.Jumper = window.Jumper || {};
     if (a.lightning) return;
     if (a.phase !== 'aim') return;
     if (a.shotsLeft <= 0) return;
-    // Слишком короткий замах выстрелом не считается.
-    if (a.aim.power < ABILITY_DRAG_MIN_RATIO) return;
+    // Слишком короткий замах выстрелом не считается: сравнивается длина
+    // замаха, а не сила: сила теперь растёт с замахом нелинейно.
+    if (a.aim.drag < ABILITY_DRAG_MIN_RATIO * ABILITY_DRAG_MAX_PX) return;
     fire();
   }
 
@@ -321,8 +329,7 @@ window.Jumper = window.Jumper || {};
   // и останавливается там, где встретил блок.
   function fire() {
     const a = fx.ability;
-    const speed = ABILITY_SHOT_SPEED_MIN
-      + a.aim.power * (ABILITY_SHOT_SPEED_MAX - ABILITY_SHOT_SPEED_MIN);
+    const speed = abilityShotSpeed(a.aim.power);
     a.shotsLeft -= 1;
     a.balls.push({
       x: ball.x,
@@ -606,6 +613,22 @@ window.Jumper = window.Jumper || {};
     };
   }
 
+  // Камера отъезжает под все шары: масштаб и центр, в котором видны
+  // все шары. Считается один раз, перед паузой, — иначе разряд бьёт
+  // в тот же кадр, в который камера только отъехала.
+  function startZoom() {
+    const a = fx.ability;
+    const resting = a.balls.filter((b) => b.alive && b.resting);
+    if (resting.length === 0) {
+      // Все шары улетели: бить нечем, сразу обычный режим.
+      deactivate();
+      return;
+    }
+    a.fit = fitZoomFor(resting);
+    a.phase = 'zoom';
+    a.zoomMs = ABILITY_ZOOM_HOLD_MS;
+  }
+
   // Молния бьёт между шарами: она соединяет те, что остались лежать, и
   // выбивает блоки на своём пути.
   function startLightning() {
@@ -621,7 +644,7 @@ window.Jumper = window.Jumper || {};
     }
 
     // Камера отъезжает так, чтобы все шары вошли в кадр.
-    const fit = fitZoomFor(resting);
+    const fit = a.fit || fitZoomFor(resting);
 
     // Путь разряда: от первого шара к последнему через промежуточные.
     const path = [];
@@ -675,6 +698,7 @@ window.Jumper = window.Jumper || {};
       fitCenterX: fit.centerX,
       fitCenterY: fit.centerY,
     };
+    a.phase = 'lightning';
   }
 
   // Анимация молнии: разряд проходит по своему пути и ломает блоки.
@@ -797,6 +821,13 @@ window.Jumper = window.Jumper || {};
       if (a.returnMs <= 0) deactivate();
       return;
     }
+    // Камера отъехала под все шары: пауза перед разрядом. Игрок видит
+    // кадр целиком и только потом видит, куда бьёт молния.
+    if (a.phase === 'zoom') {
+      a.zoomMs -= dt;
+      if (a.zoomMs <= 0) startLightning();
+      return;
+    }
     // Молния идёт: игрок просто ждёт, пока всё доиграет.
     if (a.lightning) {
       updateLightning(dt);
@@ -808,13 +839,14 @@ window.Jumper = window.Jumper || {};
       a.holdMs -= dt;
       if (a.holdMs < 0) a.holdMs = 0;
     }
-    // Все три шара выстрелены и остановились: между ними проскакивает
+    // Все три шара выстрелены и остановились: камера отъезжает под
+    // них, потом проходит пауза, после неё между шарами проскакивает
     // молния, и после неё режим заканчивается.
     if (a.shotsLeft <= 0 &&
         a.balls.length >= ABILITY_SHOTS &&
         allBallsSettled() &&
         a.holdMs <= 0) {
-      startLightning();
+      startZoom();
     }
   }
 
