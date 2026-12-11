@@ -1,7 +1,7 @@
 window.Jumper = window.Jumper || {};
 
 (() => {
-  const { MAX_JUMPS, DURABLE_HP_MAX, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_COLOR_FILL, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_WARN_MS, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_LEVEL_MAX, UPGRADE_LEVEL_MAX, ABILITY_SHOTS, ABILITY_AIM_DOT_STEP, ABILITY_AIM_DOT_RADIUS, ABILITY_AIM_DOT_COUNT, ABILITY_AIM_DOT_MIN_ALPHA, ABILITY_DRAG_MAX_PX, COLOR_PURPLE, COLOR_PURPLE_RING_BG, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, COLOR_INFECTED, COLOR_BG, COLOR_BLOCK, COLOR_MAP_EDGE, COLOR_MAP_EDGE_LINE, COLOR_STRIPE, STRIPE_PARALLAX, STRIPE_LAYOUT, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, TRAIL_SEGMENTS, TRAIL_SEGMENT_COLORS, COLOR_JUMP_DOT_ON, COLOR_JUMP_DOT_OFF, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_ABILITY_CIRCLE, COLOR_ABILITY_CIRCLE_FILL, COLOR_ABILITY_AIM, COLOR_ABILITY_PROJECTILE, COLOR_ABILITY_PROJECTILE_STROKE, COLOR_ABILITY_SQUARE, COLOR_ABILITY_SQUARE_STROKE, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_HEART, COLOR_ISLAND, COLOR_ISLAND_EDGE, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, durableColor } = Jumper.config;
+  const { MAX_JUMPS, DURABLE_HP_MAX, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_COLOR_FILL, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_WARN_MS, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_LEVEL_MAX, UPGRADE_LEVEL_MAX, ABILITY_SHOTS, ABILITY_AIM_DOT_STEP, ABILITY_AIM_DOT_RADIUS, ABILITY_AIM_DOT_COUNT, ABILITY_AIM_DOT_MIN_ALPHA, ABILITY_DRAG_MAX_PX, ABILITY_BALL_TRAIL_WIDTH_RATIO, COLOR_PURPLE, COLOR_PURPLE_RING_BG, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, COLOR_INFECTED, COLOR_BG, COLOR_BLOCK, COLOR_MAP_EDGE, COLOR_MAP_EDGE_LINE, COLOR_STRIPE, STRIPE_PARALLAX, STRIPE_LAYOUT, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, TRAIL_SEGMENTS, TRAIL_SEGMENT_COLORS, COLOR_JUMP_DOT_ON, COLOR_JUMP_DOT_OFF, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_ABILITY_CIRCLE, COLOR_ABILITY_CIRCLE_FILL, COLOR_ABILITY_AIM, COLOR_ABILITY_PROJECTILE, COLOR_ABILITY_PROJECTILE_STROKE, COLOR_ABILITY_LIGHTNING, COLOR_ABILITY_LIGHTNING_GLOW, COLOR_ABILITY_SQUARE, COLOR_ABILITY_SQUARE_STROKE, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_HEART, COLOR_ISLAND, COLOR_ISLAND_EDGE, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, durableColor } = Jumper.config;
   const { world, level, fx, ui, ball, bonuses } = Jumper.state;
   const { ctx } = Jumper;
 
@@ -510,7 +510,7 @@ window.Jumper = window.Jumper || {};
     // Резинка: от квадрата назад, против направления выстрела — как
     // в Angry Birds. Её длина на экране равна замаху: конец резинки
     // доходит до пальца.
-    const pull = a.aim.power * ABILITY_DRAG_MAX_PX * world.viewScale;
+    const pull = Math.min(a.aim.drag, ABILITY_DRAG_MAX_PX) * world.viewScale;
     ctx.strokeStyle = COLOR_ABILITY_AIM;
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -534,17 +534,114 @@ window.Jumper = window.Jumper || {};
     ctx.globalAlpha = 1;
   }
 
-  // Рисует снаряд снайпера.
-  function drawAbilityProjectile(cam) {
-    const p = fx.ability.projectile;
-    if (!p) return;
+  // Рисует тонкий хвост маленького шара: такой же, как у основного
+  // шарика, только втрое тоньше.
+  function drawBallTrail(b, cam) {
+    const pts = b.trail;
+    if (pts.length < 2) return;
+    const segs = Math.min(TRAIL_SEGMENTS, pts.length - 1);
+    const lastIndex = TRAIL_SEGMENT_COLORS.length - 1;
+
+    ctx.lineCap = 'butt';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = b.radius * ABILITY_BALL_TRAIL_WIDTH_RATIO;
+
+    for (let s = 0; s < segs; s++) {
+      const from = Math.floor((s * pts.length) / segs);
+      const to = Math.min(pts.length - 1, Math.floor(((s + 1) * pts.length) / segs));
+      if (to <= from) continue;
+      // Прозрачность отрезка — по его началу: так ступеньки повторяют градиент.
+      const colorIndex = (segs === 1 || s === segs - 1)
+        ? lastIndex
+        : Math.round((s * lastIndex) / (segs - 1));
+
+      ctx.beginPath();
+      ctx.moveTo(pts[from].x, pts[from].y + cam);
+      for (let i = from + 1; i <= to; i++) {
+        ctx.lineTo(pts[i].x, pts[i].y + cam);
+      }
+      ctx.strokeStyle = TRAIL_SEGMENT_COLORS[colorIndex];
+      ctx.stroke();
+    }
+  }
+
+  // Рисует раскиданные шары снайпера и их тонкие хвосты.
+  function drawAbilityBalls(cam) {
+    for (const b of fx.ability.balls) {
+      if (!b.alive) continue;
+      drawBallTrail(b, cam);
+      ctx.beginPath();
+      ctx.arc(b.x, b.y + cam, b.radius, 0, Math.PI * 2);
+      ctx.fillStyle = COLOR_ABILITY_PROJECTILE;
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = COLOR_ABILITY_PROJECTILE_STROKE;
+      ctx.stroke();
+    }
+  }
+
+  // Часть разряда, которая уже успела прорисоваться: точки до головы
+  // молнии и сама голова.
+  function lightningHead(path, segLen, head) {
+    const pts = [path[0], path[1]];
+    let passed = 0;
+    for (let i = 0; i < segLen.length; i++) {
+      const len = segLen[i];
+      if (passed + len >= head) {
+        const t = len > 0 ? (head - passed) / len : 0;
+        const x1 = path[i * 2];
+        const y1 = path[i * 2 + 1];
+        const x2 = path[(i + 1) * 2];
+        const y2 = path[(i + 1) * 2 + 1];
+        pts.push(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t);
+        break;
+      }
+      passed += len;
+      pts.push(path[(i + 1) * 2], path[(i + 1) * 2 + 1]);
+    }
+    return pts;
+  }
+
+  // Обводит ломаную линию.
+  function strokePath(pts, cam) {
     ctx.beginPath();
-    ctx.arc(p.x, p.y + cam, p.radius, 0, Math.PI * 2);
-    ctx.fillStyle = COLOR_ABILITY_PROJECTILE;
-    ctx.fill();
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = COLOR_ABILITY_PROJECTILE_STROKE;
+    ctx.moveTo(pts[0], pts[1] + cam);
+    for (let i = 2; i < pts.length; i += 2) {
+      ctx.lineTo(pts[i], pts[i + 1] + cam);
+    }
     ctx.stroke();
+  }
+
+  // Рисует молнию между шарами: яркая сердцевина и мягкое свечение.
+  function drawAbilityLightning(cam) {
+    const L = fx.ability.lightning;
+    if (!L) return;
+    const pts = lightningHead(L.path, L.segLen, L.head);
+    if (pts.length < 4) return;
+
+    // Молния дрожит: промежуточные точки слегка смещаются каждый кадр.
+    for (let i = 2; i < pts.length - 2; i += 2) {
+      pts[i] += (Math.random() * 2 - 1) * 2.5;
+      pts[i + 1] += (Math.random() * 2 - 1) * 2.5;
+    }
+
+    // Разряд мигает: яркость скачет от кадра к кадру.
+    const flicker = 0.75 + 0.25 * Math.abs(Math.sin(ui.nowMs / 40));
+    ctx.globalAlpha = flicker;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    // Свечение вокруг разряда.
+    ctx.strokeStyle = COLOR_ABILITY_LIGHTNING_GLOW;
+    ctx.lineWidth = 10;
+    strokePath(pts, cam);
+
+    // Яркая сердцевина.
+    ctx.strokeStyle = COLOR_ABILITY_LIGHTNING;
+    ctx.lineWidth = 3;
+    strokePath(pts, cam);
+
+    ctx.globalAlpha = 1;
   }
 
   // Рисует точки оставшихся выстрелов и подсказку под квадратом.
@@ -1184,7 +1281,8 @@ window.Jumper = window.Jumper || {};
     drawAbilityCircle(cam);
     drawTrail(cam);
     drawBall(cam);
-    drawAbilityProjectile(cam);
+    drawAbilityBalls(cam);
+    drawAbilityLightning(cam);
     drawMiniBalls(cam);
     drawArcadeBalls(cam);
     Jumper.boxes.bomb.drawCircles(cam);

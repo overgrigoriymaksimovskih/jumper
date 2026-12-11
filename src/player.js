@@ -377,14 +377,14 @@ window.Jumper = window.Jumper || {};
   }
 
   // Камера в режиме снайпера: кадр строится вокруг точки, за которой мы
-  // следим, — снаряда или квадрата.
+  // следим, — летящего шара, разряда молнии или квадрата.
   //
   // Масштаб кадра в режиме снайпера не меняется: мир не уменьшается и не
   // увеличивается, камера только переезжает. Поэтому прицел выглядит
   // одинаково на любой высоте квадрата.
   function updateCameraAbility() {
     const a = fx.ability;
-    const projectile = a.projectile;
+    const flying = Jumper.ability.flyingBall();
 
     // Масштаб всегда 1: в снайперском режиме кадр не отдаляется.
     world.aimZoom = 1;
@@ -394,11 +394,15 @@ window.Jumper = window.Jumper || {};
       // уезжает из-под пальца — масштаб кадра не меняется.
       world.aimFocusX = ball.x;
       world.aimFocusY = ball.y;
-    } else if (projectile) {
-      // Камера едет за снарядом.
-      world.aimFocusX += (projectile.x - world.aimFocusX) * CAMERA_LERP;
-      world.aimFocusY += (projectile.y - world.aimFocusY) * CAMERA_LERP;
-    } else if (a.holdMs <= 0) {
+    } else if (a.lightning) {
+      // Камера показывает разряд молнии.
+      world.aimFocusX += (a.lightning.centerX - world.aimFocusX) * CAMERA_LERP;
+      world.aimFocusY += (a.lightning.centerY - world.aimFocusY) * CAMERA_LERP;
+    } else if (flying) {
+      // Камера едет за летящим шаром.
+      world.aimFocusX += (flying.x - world.aimFocusX) * CAMERA_LERP;
+      world.aimFocusY += (flying.y - world.aimFocusY) * CAMERA_LERP;
+    } else {
       // Между выстрелами камера возвращается к квадрату.
       world.aimFocusX += (ball.x - world.aimFocusX) * CAMERA_LERP;
       world.aimFocusY += (ball.y - world.aimFocusY) * CAMERA_LERP;
@@ -406,10 +410,10 @@ window.Jumper = window.Jumper || {};
 
     // Экранное место фокуса. Во время замаха оно неподвижно: квадрат
     // остаётся под пальцем. В остальное время фокус переезжает — сначала
-    // в середину кадра (снаряд), потом на место квадрата.
+    // в середину кадра (шар или разряд), потом на место квадрата.
     if (!a.aiming) {
       const targetX = world.screenW / 2;
-      const targetY = projectile
+      const targetY = (flying || a.lightning)
         ? world.screenH / 2
         : world.screenH * ABILITY_CAMERA_TOP_RATIO;
       world.aimFocusScreenX += (targetX - world.aimFocusScreenX) * CAMERA_LERP;

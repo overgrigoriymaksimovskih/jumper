@@ -492,11 +492,12 @@ window.Jumper = window.Jumper || {};
     fx.ability.aim.dx = 0;
     fx.ability.aim.dy = 0;
     fx.ability.aim.power = 0;
+    fx.ability.aim.drag = 0;
     fx.ability.aim.startX = 0;
     fx.ability.aim.startY = 0;
     fx.ability.trajectory.length = 0;
-    fx.ability.projectile = null;
-    fx.ability.holdMs = 0;
+    fx.ability.balls.length = 0;
+    fx.ability.lightning = null;
 
     ui.activePointerId = null;
     ui.activeTapX = 0;
