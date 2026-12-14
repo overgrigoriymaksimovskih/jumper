@@ -151,10 +151,25 @@ window.Jumper = window.Jumper || {};
     });
   }
 
+  // Опора — остров: на островах шарики молнии не ставятся.
+  //
+  // Остров — отдельная неразрушаемая площадка, шарик на ней не стоит.
+  // Такой удар для молнии ничего не значит: метки нет и один из трёх
+  // шариков не тратится.
+  function isIsland(support) {
+    if (!support) return false;
+    for (const isl of level.islands) {
+      if (isl === support) return true;
+    }
+    return false;
+  }
+
   // Удар шарика о опору: ставит один шарик молнии.
   function onImpact(x, support) {
     const a = fx.ability;
     if (a.phase !== 'idle') return;
+    // Удар об остров шарика молнии не ставит.
+    if (isIsland(support)) return;
     // Шарики кончились: новых меток не будет.
     if (a.pending <= 0) return;
     placeMark(x, support);
@@ -189,8 +204,9 @@ window.Jumper = window.Jumper || {};
         if (!best || b.y < best.y) best = b;
       }
     }
-    // Ящики, платформы и острова в индексе нет: их мало, перебираем напрямую.
-    for (const list of [level.boxes, level.platforms, level.islands]) {
+    // Ящики и платформы в индексе нет: их мало, перебираем напрямую.
+    // Островов тут нет: шарики молнии на островах не стоят.
+    for (const list of [level.boxes, level.platforms]) {
       for (const r of list) {
         if (r.x + r.width < x - radius || r.x > x + radius) continue;
         if (r.y < minTop) continue;

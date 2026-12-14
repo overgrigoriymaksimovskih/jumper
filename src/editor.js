@@ -72,7 +72,6 @@ window.Jumper = window.Jumper || {};
     windowFrom: document.getElementById('editor-window-from'),
     windowTo: document.getElementById('editor-window-to'),
     windowNone: document.getElementById('editor-window-none'),
-    windowAll: document.getElementById('editor-window-all'),
     frequencyValue: document.getElementById('editor-frequency-value'),
     frequencyDown: document.getElementById('editor-frequency-down'),
     frequencyUp: document.getElementById('editor-frequency-up'),
@@ -1946,24 +1945,6 @@ window.Jumper = window.Jumper || {};
   for (const btn of document.querySelectorAll('[data-window-from]')) {
     btn.addEventListener('click', () => {
       setWindow(Number(btn.dataset.windowFrom), Number(btn.dataset.windowTo));
-    });
-  }
-
-  // Окно всем паттернам сразу: у каждого паттерна своё окно, а прочные
-  // блоки из паттернов должны появляться на всех уровнях. Частоты не
-  // трогаем — у каждого паттерна она своя. Точечные уровни и исключения
-  // тоже остаются как есть.
-  if (els.windowAll) {
-    els.windowAll.addEventListener('click', () => {
-      for (const p of state.patterns) {
-        p.window = { from: LEVEL_MIN, to: LEVEL_MAX };
-      }
-      setWindow(LEVEL_MIN, LEVEL_MAX);
-      renderList();
-      renderVariants();
-      updateWindowFields();
-      setStatus('Окно 1–50 применено ко всем паттернам (' + state.patterns.length + '). '
-        + 'Сохрани черновик или файл, чтобы окно уехало в игру.');
     });
   }
 
