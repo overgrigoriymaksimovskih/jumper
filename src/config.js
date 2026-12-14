@@ -280,10 +280,10 @@ Jumper.ctx = Jumper.canvas ? Jumper.canvas.getContext('2d', { alpha: false }) : 
   const ABILITY_LIGHTNING_ZIG_MIN = 1;
   const ABILITY_LIGHTNING_ZIG_MAX = 260;
   // Глубина зуба зигзага: она одинакова на всём разряде. На первом
-  // уровне ящика зубец неглубокий, на десятом — вдвое глубже: прокачка
+  // уровне ящика зубец неглубокий, на десятом — втрое глубже: прокачка
   // ящика расширяет область поражения.
   const ABILITY_LIGHTNING_ZIG_AMP_MIN = 12;
-  const ABILITY_LIGHTNING_ZIG_AMP_MAX = 26;
+  const ABILITY_LIGHTNING_ZIG_AMP_MAX = 39;
   // Ширина коридора вокруг разряда: ломаются блоки, которых разряд
   // касается, и полоса вокруг него. Коридор тонкий: молния выжигает
   // след, а не вырубает стену. Ширина покрывает дрожание разряда на
