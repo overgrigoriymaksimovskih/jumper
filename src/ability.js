@@ -48,6 +48,8 @@ window.Jumper = window.Jumper || {};
     // заряд не мешают новому циклу.
     resetCycle();
     a.active = true;
+    // Отсчёт времени ещё не идёт: он стартует с последней метки.
+    a.started = false;
     a.durationMs = duration;
     a.timeLeft = duration;
     a.chargeMs = ABILITY_CHARGE_MS;
@@ -56,6 +58,7 @@ window.Jumper = window.Jumper || {};
   // Выключает молнию: время эффекта вышло.
   function deactivate() {
     fx.ability.active = false;
+    fx.ability.started = false;
     fx.ability.timeLeft = 0;
     resetCycle();
   }
@@ -92,6 +95,7 @@ window.Jumper = window.Jumper || {};
   function reset() {
     resetCycle();
     fx.ability.active = false;
+    fx.ability.started = false;
     fx.ability.timeLeft = 0;
     fx.ability.durationMs = 0;
     fx.ability.chargeMs = 0;
@@ -146,7 +150,9 @@ window.Jumper = window.Jumper || {};
     placeMark(x, support);
     a.dropsLeft -= 1;
     if (a.dropsLeft <= 0) {
-      // Третья метка поставлена: цикл начинается, молния бьёт с частотой.
+      // Третья метка поставлена: с этого момента идёт отсчёт времени
+      // эффекта, и цикл начинается — молния бьёт с частотой.
+      a.started = true;
       a.phase = 'strike';
       a.strikeMs = ABILITY_STRIKE_HOLD_MS;
     }
@@ -737,12 +743,15 @@ window.Jumper = window.Jumper || {};
       return;
     }
 
-    // Время эффекта тикает, пока идёт молния. Оно закончилось — молния
-    // гаснет вместе с метками и зарядом.
-    a.timeLeft -= dt;
-    if (a.timeLeft <= 0) {
-      deactivate();
-      return;
+    // Время эффекта тикает только после постановки последней метки:
+    // до неё молния вооружается, и ждать её не нужно. Когда время
+    // кончилось, молния гаснет вместе с метками и зарядом.
+    if (a.started) {
+      a.timeLeft -= dt;
+      if (a.timeLeft <= 0) {
+        deactivate();
+        return;
+      }
     }
 
     // Метки живут всегда: они падают под тяжестью с первого кадра после
@@ -750,8 +759,8 @@ window.Jumper = window.Jumper || {};
     updateMarks(dt);
 
     if (a.phase === 'idle') {
-      // Копится заряд на шарике. Время заряда — часть времени эффекта:
-      // чем дольше молния, тем позже она взводится.
+      // Копится заряд на шарике. Заряд всегда одинаковый: прокачка
+      // ящика удлиняет сам разряд, а не ожидание.
       if (!a.armed) {
         a.charge += dt / Math.max(1, a.chargeMs);
         if (a.charge >= 1) {
