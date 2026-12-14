@@ -278,6 +278,8 @@ window.Jumper = window.Jumper || {};
         if (topKind === 'box') {
           // Ящик открывается при любой силе удара: даже минимальный удар
           // его разбивает.
+          // Удар, который открывает ящик, шарика молнии не ставит: иначе
+          // шарик появлялся бы в тот же миг, когда игрок забирает ящик.
           Jumper.boxes.openBox(topBlock);
         } else if (hitPower >= 1) {
           if (ui.boxGlowHits > 0) ui.boxGlowHits -= 1;
@@ -287,7 +289,7 @@ window.Jumper = window.Jumper || {};
           Jumper.combat.destroyCrater(cx, cy, hitPower, m.rxIndex, m.ryIndex);
           Jumper.boxes.arcade.spawnArcadeBall(cx, cy);
         }
-        if (firstContact) Jumper.ability.onImpact(ball.x, topBlock);
+        if (firstContact && topKind !== 'box') Jumper.ability.onImpact(ball.x, topBlock);
         bonuses.on = null;
 
         ball.power = POWER_MIN;
