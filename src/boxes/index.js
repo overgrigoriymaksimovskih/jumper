@@ -1,7 +1,7 @@
 window.Jumper = window.Jumper || {};
 
 (() => {
-  const { COLOR_PURPLE, COLOR_BROWN, COLOR_WHITE, COLOR_BLACK, COLOR_BOMB, COLOR_LAST_BOX, BOX_GLOW_HITS, BOX_COLOR_ACCENT, BOX_COLOR_CHANGE_MS, BOX_COLOR_CHANGE_RANDOM_MS, BOX_COLOR_WARN_MS, BOX_COLOR_CHANGE_POOL, BOX_LEVEL_MIN, BOX_LEVEL_MAX, boxLevelPower, blinkRate, PARTICLE_LIFE_MS, PARTICLE_COLORS, MINI_BALLS_ACTIVATIONS } = Jumper.config;
+  const { COLOR_PURPLE, COLOR_BROWN, COLOR_WHITE, COLOR_BLACK, COLOR_BOMB, COLOR_LAST_BOX, COLOR_LIGHTNING_BOX, BOX_GLOW_HITS, BOX_COLOR_ACCENT, BOX_COLOR_CHANGE_MS, BOX_COLOR_CHANGE_RANDOM_MS, BOX_COLOR_WARN_MS, BOX_COLOR_CHANGE_POOL, BOX_LEVEL_MIN, BOX_LEVEL_MAX, boxLevelPower, blinkRate, PARTICLE_LIFE_MS, PARTICLE_COLORS, MINI_BALLS_ACTIVATIONS } = Jumper.config;
   const { level, fx, ui, world } = Jumper.state;
 
   Jumper.boxes = Jumper.boxes || {};
@@ -75,6 +75,13 @@ window.Jumper = window.Jumper || {};
         Jumper.boxes.bomb.startBomb(box, box.level);
       },
     },
+    lightning: {
+      color: COLOR_LIGHTNING_BOX,
+      label: 'Молния',
+      onOpen(box) {
+        Jumper.boxes.lightning.activateLightning(box.level);
+      },
+    },
     last: {
       color: COLOR_LAST_BOX,
       label: 'Последний удар',
@@ -83,7 +90,7 @@ window.Jumper = window.Jumper || {};
       },
     },
   };
-  const ALL_BOX_SPAWN_POOL = ['miniballs', 'glow', 'teleport', 'infection', 'purple', 'brown', 'white', 'black', 'bomb', 'last'];
+  const ALL_BOX_SPAWN_POOL = ['miniballs', 'glow', 'teleport', 'infection', 'purple', 'brown', 'white', 'black', 'bomb', 'lightning', 'last'];
   const BOX_TYPE_IDS = new Set(ALL_BOX_SPAWN_POOL);
   // Телепорт не прокачивается: у него нет уровня.
   const UPGRADABLE_BOX_TYPES = ALL_BOX_SPAWN_POOL.filter((type) => type !== 'teleport');
@@ -225,6 +232,8 @@ window.Jumper = window.Jumper || {};
         bomb: !!fx.bomb,
         bombCircles: fx.bombCircles.length,
         bombShards: fx.bombShards.length,
+        lightning: Jumper.ability.isEnabled(),
+        lightningTimeLeft: Math.round(Jumper.ability.timeLeft()),
         lastStrike: fx.lastStrike ? fx.lastStrike.phase : null,
       },
     };

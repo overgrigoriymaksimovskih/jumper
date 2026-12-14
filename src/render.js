@@ -407,30 +407,44 @@ window.Jumper = window.Jumper || {};
   }
 
   // Рисует заряд абилки вокруг шарика: кольцо заполняется по мере
-  // накопления.
+  // накопления. Снаружи — тонкая дуга времени: сколько молнии ещё
+  // осталось.
   function drawAbilityCharge(cam) {
     const a = fx.ability;
     if (!Jumper.ability.isEnabled()) return;
-    if (a.phase !== 'idle' && a.phase !== 'cascade') return;
     const radius = ball.radius + 8;
     const cx = ball.x;
     const cy = ball.y + cam;
 
-    ctx.beginPath();
-    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-    ctx.lineWidth = 4;
-    ctx.strokeStyle = COLOR_RING_BG;
-    ctx.stroke();
-
-    const frac = Math.max(0, Math.min(1, a.charge));
-    if (frac > 0) {
+    // Кольцо заряда есть только пока копится заряд.
+    if (a.phase === 'idle') {
       ctx.beginPath();
-      ctx.arc(cx, cy, radius, -Math.PI / 2, -Math.PI / 2 + frac * Math.PI * 2);
-      ctx.strokeStyle = COLOR_ABILITY_CHARGE;
-      ctx.lineCap = 'round';
+      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = COLOR_RING_BG;
       ctx.stroke();
-      ctx.lineCap = 'butt';
+
+      const frac = Math.max(0, Math.min(1, a.charge));
+      if (frac > 0) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius, -Math.PI / 2, -Math.PI / 2 + frac * Math.PI * 2);
+        ctx.strokeStyle = COLOR_ABILITY_CHARGE;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+        ctx.lineCap = 'butt';
+      }
     }
+
+    // Дуга времени видна во всех фазах: игрок видит, когда молния погаснет.
+    const left = a.durationMs > 0
+      ? Math.max(0, Math.min(1, a.timeLeft / a.durationMs))
+      : 0;
+    if (left <= 0) return;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius + 5, -Math.PI / 2, -Math.PI / 2 + left * Math.PI * 2);
+    ctx.strokeStyle = COLOR_ABILITY_MARK;
+    ctx.lineWidth = 2;
+    ctx.stroke();
   }
 
   // Рисует метку: маленький шарик с молнией внутри.
@@ -1029,22 +1043,6 @@ window.Jumper = window.Jumper || {};
       );
 
       const btnY = rowY + layout.rowH / 2 - layout.btnSize / 2;
-
-      // Переключатель: одна кнопка «вкл/выкл» вместо пары «−»/«+».
-      if (item.toggle) {
-        const bw = Math.max(layout.btnSize * 1.7, 58);
-        const bx = layout.incX + layout.btnSize - bw;
-        drawPanelButton(g, bx, btnY, bw, layout.btnSize, item.on ? 'вкл' : 'выкл');
-        buttons.push({
-          id: item.id,
-          action: 'toggle',
-          x: bx,
-          y: btnY,
-          w: bw,
-          h: layout.btnSize,
-        });
-        continue;
-      }
 
       drawPanelButton(g, layout.decX, btnY, layout.btnSize, layout.btnSize, '−');
       drawPanelButton(g, layout.incX, btnY, layout.btnSize, layout.btnSize, '+');

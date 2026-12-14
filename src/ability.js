@@ -10,6 +10,7 @@ window.Jumper = window.Jumper || {};
     ABILITY_MARK_WARN_MS,
     ABILITY_STRIKE_INTERVAL_MS,
     ABILITY_LIGHTNING_MS,
+    ABILITY_LIGHTNING_LINGER_MS,
     ABILITY_LIGHTNING_ZIG_SPACING,
     ABILITY_LIGHTNING_ZIG_MIN,
     ABILITY_LIGHTNING_ZIG_MAX,
@@ -26,9 +27,37 @@ window.Jumper = window.Jumper || {};
   // Допуск, в пределах которого метка считается стоящей на опоре.
   const MARK_SUPPORT_EPS = 2;
 
-  // Включена ли абилка в меню улучшений.
+  // Активна ли молния: её включил ящик «Молния», и время ещё не вышло.
   function isEnabled() {
-    return Jumper.upgrades.abilityEnabled() === 1;
+    return fx.ability.active;
+  }
+
+  // Сколько миллисекунд осталось до конца эффекта.
+  function timeLeft() {
+    return Math.max(0, fx.ability.timeLeft);
+  }
+
+  // Включает молнию на указанное время: это делает ящик «Молния».
+  //
+  // Заряд копится фиксированное время, остальное время эффекта игрок
+  // тратит на метки и на разряд.
+  function activate(durationMs) {
+    const a = fx.ability;
+    const duration = Math.max(1, Math.round(durationMs));
+    // Новый запуск начинается с чистого листа: старые метки и старый
+    // заряд не мешают новому циклу.
+    resetCycle();
+    a.active = true;
+    a.durationMs = duration;
+    a.timeLeft = duration;
+    a.chargeMs = ABILITY_CHARGE_MS;
+  }
+
+  // Выключает молнию: время эффекта вышло.
+  function deactivate() {
+    fx.ability.active = false;
+    fx.ability.timeLeft = 0;
+    resetCycle();
   }
 
   // Живые метки: провалившиеся под стену и истёкшие по таймеру в разряде
@@ -62,6 +91,10 @@ window.Jumper = window.Jumper || {};
   // Публичный сброс: новый уровень начинается с пустым зарядом.
   function reset() {
     resetCycle();
+    fx.ability.active = false;
+    fx.ability.timeLeft = 0;
+    fx.ability.durationMs = 0;
+    fx.ability.chargeMs = 0;
   }
 
   // Ставит метку на месте удара шарика: маленький шарик с молнией.
@@ -607,6 +640,9 @@ window.Jumper = window.Jumper || {};
       pending: candidates,
       elapsed: 0,
       head: 0,
+      // Сколько миллисекунд разряд висит на месте, дойдя до последней
+      // метки.
+      hold: 0,
       // Длительность анимации одного удара.
       duration: ABILITY_LIGHTNING_MS,
     };
@@ -632,12 +668,17 @@ window.Jumper = window.Jumper || {};
       Jumper.utils.removeBlocks((b) => doomed.has(b), false, Infinity, null);
     }
 
-    // Анимация кончилась: цикл продолжается, следующий удар — через
-    // интервал.
+    // Анимация кончилась: разряд дошёл до последней метки и ещё короткое
+    // время висит на месте. Без этой паузы молния гаснет за пару кадров
+    // до последнего шарика, и кажется, что она до него не доходит.
     if (L.elapsed >= L.duration) {
-      a.lightning = null;
-      a.phase = 'cycle';
-      a.strikeTimer = ABILITY_STRIKE_INTERVAL_MS;
+      L.head = L.total;
+      L.hold += dt;
+      if (L.hold >= ABILITY_LIGHTNING_LINGER_MS) {
+        a.lightning = null;
+        a.phase = 'cycle';
+        a.strikeTimer = ABILITY_STRIKE_INTERVAL_MS;
+      }
     }
   }
 
@@ -691,8 +732,16 @@ window.Jumper = window.Jumper || {};
   function updateAbility(dt) {
     const a = fx.ability;
     if (!isEnabled()) {
-      // Выключили в меню: всё сбрасывается, цикл начинается заново.
+      // Молния не активна: всё сбрасывается, ждём нового ящика.
       if (a.phase !== 'idle' || a.charge > 0 || a.marks.length > 0) resetCycle();
+      return;
+    }
+
+    // Время эффекта тикает, пока идёт молния. Оно закончилось — молния
+    // гаснет вместе с метками и зарядом.
+    a.timeLeft -= dt;
+    if (a.timeLeft <= 0) {
+      deactivate();
       return;
     }
 
@@ -701,9 +750,10 @@ window.Jumper = window.Jumper || {};
     updateMarks(dt);
 
     if (a.phase === 'idle') {
-      // Копится заряд на шарике.
+      // Копится заряд на шарике. Время заряда — часть времени эффекта:
+      // чем дольше молния, тем позже она взводится.
       if (!a.armed) {
-        a.charge += dt / ABILITY_CHARGE_MS;
+        a.charge += dt / Math.max(1, a.chargeMs);
         if (a.charge >= 1) {
           a.charge = 1;
           a.armed = true;
@@ -740,6 +790,9 @@ window.Jumper = window.Jumper || {};
 
   Jumper.ability = {
     isEnabled,
+    activate,
+    deactivate,
+    timeLeft,
     onImpact,
     updateAbility,
     reset,

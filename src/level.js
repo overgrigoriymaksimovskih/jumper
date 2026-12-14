@@ -483,7 +483,7 @@ window.Jumper = window.Jumper || {};
     fx.ballStunned = false;
     fx.ballStunTime = 0;
 
-    // Абилка «молния» начинается заново: заряд пуст, меток нет.
+    // Молния начинается заново: заряд пуст, меток нет, эффект выключен.
     Jumper.ability.reset();
 
     ui.activePointerId = null;

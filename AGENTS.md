@@ -29,6 +29,7 @@ src/boxes/arcade.js     # арканоидные шарики
 src/boxes/white.js      # белый режим проникновения
 src/boxes/black.js      # дополнительная жизнь и неразрушаемая платформа
 src/boxes/bomb.js       # ящик-бомба: кольца взрыва и осколки-ракеты
+src/boxes/lightning.js  # ящик «Молния»: включает абилку на 10–20 с
 src/boxes/last.js       # «Последний удар»: дождь бомб перед экраном завершения
 src/main.js             # цикл и подключение событий
 src/pattern-api.js      # модель паттернов, хранилище, раскладка по уровням
@@ -52,7 +53,7 @@ sites.yaml              # конфиг деплоя
 | Генерация поля | `src/level.js`, `src/state.js` |
 | Урон и удаление блоков | `src/combat.js`, `src/utils.js` |
 | Бонусы | `src/bonuses.js`, при необходимости `src/player.js` |
-| Абилка «молния» | `src/ability.js`, `src/upgrades.js`, `src/input.js` |
+| Абилка «молния» | `src/ability.js`, `src/boxes/lightning.js`, `src/boxes/index.js` |
 | Один тип ящика | соответствующий `src/boxes/*.js` и `src/boxes/index.js` |
 | Типы и открытие ящиков | `src/boxes/index.js` |
 | Паттерны и их раскладка | `src/pattern-api.js`, `data/patterns.js` |

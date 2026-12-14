@@ -41,8 +41,6 @@ window.Jumper = window.Jumper || {};
       if (upgradeButton) {
         if (upgradeButton.action === 'close') {
           ui.gameState = ui.gameStateBeforeMenu || 'playing';
-        } else if (upgradeButton.action === 'toggle') {
-          Jumper.upgrades.toggleAbility();
         } else {
           Jumper.upgrades.changeLevel(upgradeButton.id, upgradeButton.delta);
         }
