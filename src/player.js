@@ -433,7 +433,7 @@ window.Jumper = window.Jumper || {};
     // Ящики, которые вовремя не взяли, меняют цвет и тип.
     Jumper.boxes.updateBoxes(dt);
     updateBonusSpawning(dt);
-    // Абилка «молния»: заряд, метки и разряд.
+    // Абилка «молния»: шарики молнии, метки и разряд.
     Jumper.ability.updateAbility(dt);
 
     updateIndicator();

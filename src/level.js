@@ -483,7 +483,7 @@ window.Jumper = window.Jumper || {};
     fx.ballStunned = false;
     fx.ballStunTime = 0;
 
-    // Молния начинается заново: заряд пуст, меток нет, эффект выключен.
+    // Молния начинается заново: шариков молнии нет, эффект выключен.
     Jumper.ability.reset();
 
     ui.activePointerId = null;

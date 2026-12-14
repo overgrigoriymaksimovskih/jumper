@@ -1,7 +1,7 @@
 window.Jumper = window.Jumper || {};
 
 (() => {
-  const { MAX_JUMPS, DURABLE_HP_MAX, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_COLOR_FILL, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_WARN_MS, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_LEVEL_MAX, UPGRADE_LEVEL_MAX, ABILITY_MARK_WARN_MS, COLOR_PURPLE, COLOR_PURPLE_RING_BG, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, COLOR_INFECTED, COLOR_BG, COLOR_BLOCK, COLOR_MAP_EDGE, COLOR_MAP_EDGE_LINE, COLOR_STRIPE, STRIPE_PARALLAX, STRIPE_LAYOUT, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, TRAIL_SEGMENTS, TRAIL_SEGMENT_COLORS, COLOR_JUMP_DOT_ON, COLOR_JUMP_DOT_OFF, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_ABILITY_MARK, COLOR_ABILITY_MARK_STROKE, COLOR_ABILITY_MARK_BOLT, COLOR_ABILITY_LIGHTNING, COLOR_ABILITY_LIGHTNING_GLOW, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_HEART, COLOR_ISLAND, COLOR_ISLAND_EDGE, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, durableColor } = Jumper.config;
+  const { MAX_JUMPS, DURABLE_HP_MAX, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_COLOR_FILL, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_WARN_MS, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_LEVEL_MAX, UPGRADE_LEVEL_MAX, ABILITY_MARK_WARN_MS, ABILITY_MARK_RADIUS_RATIO, COLOR_PURPLE, COLOR_PURPLE_RING_BG, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, COLOR_INFECTED, COLOR_BG, COLOR_BLOCK, COLOR_MAP_EDGE, COLOR_MAP_EDGE_LINE, COLOR_STRIPE, STRIPE_PARALLAX, STRIPE_LAYOUT, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, TRAIL_SEGMENTS, TRAIL_SEGMENT_COLORS, COLOR_JUMP_DOT_ON, COLOR_JUMP_DOT_OFF, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_ABILITY_MARK, COLOR_ABILITY_MARK_STROKE, COLOR_ABILITY_MARK_BOLT, COLOR_ABILITY_LIGHTNING, COLOR_ABILITY_LIGHTNING_GLOW, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_HEART, COLOR_ISLAND, COLOR_ISLAND_EDGE, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, durableColor } = Jumper.config;
   const { world, level, fx, ui, ball, bonuses } = Jumper.state;
   const { ctx } = Jumper;
 
@@ -406,6 +406,30 @@ window.Jumper = window.Jumper || {};
     ctx.stroke();
   }
 
+  // Рисует шарик молнии: маленький шар с молнией внутри.
+  function drawLightningBall(x, y, r, fill, stroke) {
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = stroke;
+    ctx.stroke();
+
+    // Молния внутри шарика: маленький зигзаг.
+    ctx.beginPath();
+    ctx.moveTo(x + r * 0.25, y - r * 0.65);
+    ctx.lineTo(x - r * 0.15, y + r * 0.05);
+    ctx.lineTo(x + r * 0.12, y + r * 0.05);
+    ctx.lineTo(x - r * 0.2, y + r * 0.68);
+    ctx.strokeStyle = COLOR_ABILITY_MARK_BOLT;
+    ctx.lineWidth = Math.max(1.5, r * 0.28);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.stroke();
+    ctx.lineCap = 'butt';
+  }
+
   // Рисует метку: маленький шарик с молнией внутри.
   function drawAbilityMarks(cam) {
     for (const m of fx.ability.marks) {
@@ -414,11 +438,11 @@ window.Jumper = window.Jumper || {};
       const y = m.y + cam;
       const r = m.radius;
 
-      // Метка мигает перед исчезновением — как техно-ящик перед сменой:
-      // тёмная половина цикла — тёмный шар, светлая — обычный.
+      // Метка мигает в конце действия шариков — как техно-ящик перед
+      // сменой: тёмная половина цикла — тёмный шар, светлая — обычный.
       let fill = COLOR_ABILITY_MARK;
       let stroke = COLOR_ABILITY_MARK_STROKE;
-      if (m.lifeMs <= ABILITY_MARK_WARN_MS) {
+      if (fx.ability.started && fx.ability.timeLeft <= ABILITY_MARK_WARN_MS) {
         const phase = ((m.blinkPhase || 0) + (m.blinkOffset || 0)) % 1;
         if (phase < 0.5) {
           fill = blinkColor(COLOR_ABILITY_MARK, BOX_BLINK_FACTOR);
@@ -426,26 +450,25 @@ window.Jumper = window.Jumper || {};
         }
       }
 
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fillStyle = fill;
-      ctx.fill();
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = stroke;
-      ctx.stroke();
+      drawLightningBall(x, y, r, fill, stroke);
+    }
+  }
 
-      // Молния внутри шарика: маленький зигзаг.
-      ctx.beginPath();
-      ctx.moveTo(x + r * 0.25, y - r * 0.65);
-      ctx.lineTo(x - r * 0.15, y + r * 0.05);
-      ctx.lineTo(x + r * 0.12, y + r * 0.05);
-      ctx.lineTo(x - r * 0.2, y + r * 0.68);
-      ctx.strokeStyle = COLOR_ABILITY_MARK_BOLT;
-      ctx.lineWidth = Math.max(1.5, r * 0.28);
-      ctx.lineJoin = 'round';
-      ctx.lineCap = 'round';
-      ctx.stroke();
-      ctx.lineCap = 'butt';
+  // Рисует шарики молнии, которые ещё не поставлены: они висят над
+  // шариком и исчезают по одному после каждого удара.
+  function drawAbilityPending(cam) {
+    const a = fx.ability;
+    if (!a.active || a.started || a.pending <= 0) return;
+    const r = ball.radius * ABILITY_MARK_RADIUS_RATIO;
+    const gap = r * 2.6;
+    const bob = Math.sin(ui.nowMs / 240) * r * 0.25;
+    // Шарики висят над красным шариком, но ниже точек прыжков: иначе
+    // они сливаются с индикатором прыжков.
+    const y = ball.y + cam - ball.radius - r * 1.4 + bob;
+    const n = a.pending;
+    for (let i = 0; i < n; i++) {
+      const x = ball.x + (i - (n - 1) / 2) * gap;
+      drawLightningBall(x, y, r, COLOR_ABILITY_MARK, COLOR_ABILITY_MARK_STROKE);
     }
   }
 
@@ -1114,6 +1137,7 @@ window.Jumper = window.Jumper || {};
     Jumper.boxes.black.drawPlatforms(cam);
     drawTrail(cam);
     drawAbilityMarks(cam);
+    drawAbilityPending(cam);
     drawBall(cam);
     drawAbilityLightning(cam);
     drawMiniBalls(cam);

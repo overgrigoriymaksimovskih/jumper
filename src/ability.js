@@ -2,20 +2,14 @@ window.Jumper = window.Jumper || {};
 
 (() => {
   const {
-    ABILITY_CHARGE_MS,
     ABILITY_LIGHTNING_MARKS,
     ABILITY_MARK_RADIUS_RATIO,
-    ABILITY_MARK_LIFETIME_MS,
-    ABILITY_MARK_LIFETIME_RANDOM_MS,
     ABILITY_MARK_WARN_MS,
-    ABILITY_STRIKE_INTERVAL_MS,
     ABILITY_LIGHTNING_MS,
     ABILITY_LIGHTNING_LINGER_MS,
     ABILITY_LIGHTNING_ZIG_SPACING,
     ABILITY_LIGHTNING_ZIG_MIN,
     ABILITY_LIGHTNING_ZIG_MAX,
-    ABILITY_LIGHTNING_ZIG_AMP,
-    ABILITY_LIGHTNING_BLOCK_RADIUS,
     ABILITY_LIGHTNING_MAX_BLOCKS,
     ABILITY_STRIKE_HOLD_MS,
     blinkRate,
@@ -37,25 +31,34 @@ window.Jumper = window.Jumper || {};
     return Math.max(0, fx.ability.timeLeft);
   }
 
-  // Включает молнию на указанное время: это делает ящик «Молния».
+  // Включает молнию: это делает ящик «Молния».
   //
-  // Заряд копится фиксированное время, остальное время эффекта игрок
-  // тратит на метки и на разряд.
-  function activate(durationMs) {
+  // Шарику сразу выдаются три шарика молнии. Каждый удар шарика ставит
+  // один шарик на опору. Как только поставлен третий, шарики
+  // активируются, начинают бить молниями, и с этого момента идёт
+  // отсчёт времени их действия.
+  //
+  // params — параметры от уровня ящика: пауза между ударами, глубина
+  // зигзага и ширина коридора поражения.
+  function activate(durationMs, params) {
     const a = fx.ability;
     const duration = Math.max(1, Math.round(durationMs));
-    // Новый запуск начинается с чистого листа: старые метки и старый
-    // заряд не мешают новому циклу.
+    // Новый запуск начинается с чистого листа: старые метки не мешают
+    // новому циклу.
     resetCycle();
     a.active = true;
-    // Отсчёт времени ещё не идёт: он стартует с последней метки.
+    // Отсчёт времени ещё не идёт: он стартует с третьего шарика.
     a.started = false;
     a.durationMs = duration;
     a.timeLeft = duration;
-    a.chargeMs = ABILITY_CHARGE_MS;
+    // Сколько шариков молнии ещё предстоит поставить.
+    a.pending = ABILITY_LIGHTNING_MARKS;
+    a.strikeIntervalMs = params.strikeIntervalMs;
+    a.zigAmp = params.zigAmp;
+    a.blockRadius = params.blockRadius;
   }
 
-  // Выключает молнию: время эффекта вышло.
+  // Выключает молнию: время действия шариков вышло.
   function deactivate() {
     fx.ability.active = false;
     fx.ability.started = false;
@@ -63,8 +66,7 @@ window.Jumper = window.Jumper || {};
     resetCycle();
   }
 
-  // Живые метки: провалившиеся под стену и истёкшие по таймеру в разряде
-  // не участвуют.
+  // Живые метки: провалившиеся под стену в разряде не участвуют.
   function liveMarks() {
     return fx.ability.marks.filter((m) => m.alive);
   }
@@ -78,27 +80,37 @@ window.Jumper = window.Jumper || {};
     return n;
   }
 
-  // Сбрасывает абилку в исходное состояние: заряд пуст, меток нет.
+  // Сбрасывает абилку в исходное состояние: шариков нет, ударов нет.
   function resetCycle() {
     const a = fx.ability;
-    a.charge = 0;
-    a.armed = false;
+    a.pending = 0;
     a.marks.length = 0;
-    a.dropsLeft = 0;
     a.lightning = null;
     a.phase = 'idle';
     a.strikeMs = 0;
     a.strikeTimer = 0;
   }
 
-  // Публичный сброс: новый уровень начинается с пустым зарядом.
+  // Останавливает удары, но оставляет метки на месте: время их действия
+  // ещё не вышло, они исчезнут вместе с таймером.
+  function stopStrikes() {
+    const a = fx.ability;
+    a.lightning = null;
+    a.phase = 'idle';
+    a.strikeMs = 0;
+    a.strikeTimer = 0;
+  }
+
+  // Публичный сброс: новый уровень начинается без шариков молнии.
   function reset() {
     resetCycle();
     fx.ability.active = false;
     fx.ability.started = false;
     fx.ability.timeLeft = 0;
     fx.ability.durationMs = 0;
-    fx.ability.chargeMs = 0;
+    fx.ability.strikeIntervalMs = 0;
+    fx.ability.zigAmp = 0;
+    fx.ability.blockRadius = 0;
   }
 
   // Ставит метку на месте удара шарика: маленький шарик с молнией.
@@ -111,8 +123,8 @@ window.Jumper = window.Jumper || {};
   // и оседает на ближайшем блоке под собой. Висит в воздухе она только
   // до первого обновления.
   //
-  // У каждой метки свой таймер жизни: базовое время плюс случайная
-  // добавка, поэтому метки гаснут не одновременно.
+  // Своего таймера жизни у метки нет: она живёт до конца действия
+  // шариков и исчезает вместе с ним.
   function placeMark(x, support) {
     const a = fx.ability;
     const radius = ball.radius * ABILITY_MARK_RADIUS_RATIO;
@@ -132,8 +144,6 @@ window.Jumper = window.Jumper || {};
       resting: false,
       // Опора, на которой метка лежит.
       support: null,
-      // Сколько метке ещё жить: таймер тикает, как у техно-ящика.
-      lifeMs: ABILITY_MARK_LIFETIME_MS + Math.random() * ABILITY_MARK_LIFETIME_RANDOM_MS,
       // Фаза мигания перед исчезновением и её случайный сдвиг: метки
       // мигают вразнобой, а не синхронно.
       blinkPhase: 0,
@@ -141,20 +151,21 @@ window.Jumper = window.Jumper || {};
     });
   }
 
-  // Удар шарика о опору: ставит метку.
+  // Удар шарика о опору: ставит один шарик молнии.
   function onImpact(x, support) {
     const a = fx.ability;
     if (a.phase !== 'idle') return;
-    // Метки ставятся только по заряженному шарику.
-    if (!a.armed || a.dropsLeft <= 0) return;
+    // Шарики кончились: новых меток не будет.
+    if (a.pending <= 0) return;
     placeMark(x, support);
-    a.dropsLeft -= 1;
-    if (a.dropsLeft <= 0) {
-      // Третья метка поставлена: с этого момента идёт отсчёт времени
-      // эффекта, и цикл начинается — молния бьёт с частотой.
+    a.pending -= 1;
+    if (a.pending <= 0) {
+      // Третий шарик поставлен: с этого момента шарики активируются,
+      // начинают бить молниями, и идёт отсчёт времени их действия.
       a.started = true;
       a.phase = 'strike';
       a.strikeMs = ABILITY_STRIKE_HOLD_MS;
+      a.timeLeft = a.durationMs;
     }
   }
 
@@ -189,22 +200,23 @@ window.Jumper = window.Jumper || {};
     return best;
   }
 
-  // Обновляет метки: таймер жизни, мигание перед исчезновением и падение,
-  // если под меткой рушат блоки.
+  // Обновляет метки: мигание перед исчезновением и падение, если под
+  // меткой рушат блоки.
+  //
+  // Своего таймера жизни у меток нет: они живут до конца действия
+  // шариков. Мигают они только в конце этого времени — как техно-ящики
+  // перед сменой.
   function updateMarks(dt) {
     const a = fx.ability;
+    // Мигание: в начале окна редко, к концу быстро.
+    const warn = a.started && a.timeLeft <= ABILITY_MARK_WARN_MS;
+    const rate = warn
+      ? blinkRate(ABILITY_MARK_WARN_MS - a.timeLeft, ABILITY_MARK_WARN_MS)
+      : 0;
     for (const m of a.marks) {
       if (!m.alive) continue;
 
-      // Таймер жизни: метка гаснет сама, как техно-ящик перед сменой.
-      m.lifeMs -= dt;
-      if (m.lifeMs <= 0) {
-        m.alive = false;
-        continue;
-      }
-      // Мигание перед исчезновением: в начале окна редко, к концу быстро.
-      if (m.lifeMs <= ABILITY_MARK_WARN_MS) {
-        const rate = blinkRate(ABILITY_MARK_WARN_MS - m.lifeMs, ABILITY_MARK_WARN_MS);
+      if (rate > 0) {
         m.blinkPhase = (m.blinkPhase + (dt / 1000) * rate) % 1;
       }
 
@@ -408,7 +420,7 @@ window.Jumper = window.Jumper || {};
   // не проверять по расстоянию. Рамки считаются для каждого отрезка
   // один раз за проход подбора глубины.
   function segmentBoxes(path) {
-    const r = ABILITY_LIGHTNING_BLOCK_RADIUS;
+    const r = fx.ability.blockRadius;
     const boxes = [];
     for (let i = 0; i + 1 < path.length / 2; i++) {
       const x1 = path[i * 2];
@@ -503,7 +515,7 @@ window.Jumper = window.Jumper || {};
   // иначе блок, который разряд задел углом, остался бы целым, хотя
   // молния явно прошла по нему.
   function stripHit(b, path, segs, boxes) {
-    const r = ABILITY_LIGHTNING_BLOCK_RADIUS;
+    const r = fx.ability.blockRadius;
     const bx0 = b.x - r;
     const bx1 = b.x + b.width + r;
     const by0 = b.y - r;
@@ -553,13 +565,17 @@ window.Jumper = window.Jumper || {};
   // пути.
   function startLightning() {
     const a = fx.ability;
+    // Глубина зигзага и ширина коридора заданы уровнем ящика.
+    const amp = a.zigAmp;
+    const radius = a.blockRadius;
     const resting = liveMarks();
     // Разряд идёт слева направо: так видно, что он соединяет метки.
     resting.sort((p, q) => p.x - q.x);
 
     if (resting.length < 2) {
-      // Одна метка: соединять нечего, разряда нет.
-      resetCycle();
+      // Одна метка: соединять нечего, разряда нет. Метки остаются на
+      // месте до конца действия шариков.
+      stopStrikes();
       return;
     }
 
@@ -577,7 +593,7 @@ window.Jumper = window.Jumper || {};
     // База разряда и отрезки пути по ней: по базе отбираются блоки, до
     // которых разряд дотянется.
     const bases = boltBases(resting);
-    const { segBase } = boltPath(resting, patterns, ABILITY_LIGHTNING_ZIG_AMP);
+    const { segBase } = boltPath(resting, patterns, amp);
     const groups = segmentsByBase(segBase, bases.length / 4);
 
     // Дальний вылет разряда от базы: по нему отбираются блоки, до которых
@@ -587,11 +603,11 @@ window.Jumper = window.Jumper || {};
     for (const p of patterns) {
       for (const q of p) maxOff = Math.max(maxOff, Math.abs(q.off));
     }
-    let reach = maxOff * ABILITY_LIGHTNING_ZIG_AMP + ABILITY_LIGHTNING_BLOCK_RADIUS;
+    let reach = maxOff * amp + radius;
     for (let i = 0; i + 1 < resting.length; i++) {
       const wide = makeBolt(
         resting[i].x, resting[i].y, resting[i + 1].x, resting[i + 1].y,
-        patterns[i], ABILITY_LIGHTNING_ZIG_AMP
+        patterns[i], amp
       );
       const ax = bases[i * 4];
       const ay = bases[i * 4 + 1];
@@ -599,8 +615,8 @@ window.Jumper = window.Jumper || {};
       const by = bases[i * 4 + 3];
       for (let k = 0; k + 1 < wide.length; k += 2) {
         const d = pointSegmentDistance(wide[k], wide[k + 1], ax, ay, bx, by);
-        if (d + ABILITY_LIGHTNING_BLOCK_RADIUS > reach) {
-          reach = d + ABILITY_LIGHTNING_BLOCK_RADIUS;
+        if (d + radius > reach) {
+          reach = d + radius;
         }
       }
     }
@@ -614,7 +630,7 @@ window.Jumper = window.Jumper || {};
     // идёт. Глубина зубьев фиксированная: разряд выглядит одинаково
     // на любом расстоянии, а разница высот между метками на силу удара
     // не влияет.
-    const { path } = boltPath(resting, patterns, ABILITY_LIGHTNING_ZIG_AMP);
+    const { path } = boltPath(resting, patterns, amp);
     const { segLen, total } = pathMetrics(path);
 
     // Ломаются только блоки, которых разряд касается, и узкий коридор
@@ -683,7 +699,8 @@ window.Jumper = window.Jumper || {};
       if (L.hold >= ABILITY_LIGHTNING_LINGER_MS) {
         a.lightning = null;
         a.phase = 'cycle';
-        a.strikeTimer = ABILITY_STRIKE_INTERVAL_MS;
+        // Пауза до следующего удара задана уровнем ящика.
+        a.strikeTimer = a.strikeIntervalMs;
       }
     }
   }
@@ -734,18 +751,18 @@ window.Jumper = window.Jumper || {};
     return Math.sqrt((px - cx) * (px - cx) + (py - cy) * (py - cy));
   }
 
-  // Обновляет всю абилку: заряд, метки и разряд.
+  // Обновляет всю абилку: шарики молнии, метки и разряд.
   function updateAbility(dt) {
     const a = fx.ability;
     if (!isEnabled()) {
       // Молния не активна: всё сбрасывается, ждём нового ящика.
-      if (a.phase !== 'idle' || a.charge > 0 || a.marks.length > 0) resetCycle();
+      if (a.phase !== 'idle' || a.marks.length > 0) resetCycle();
       return;
     }
 
-    // Время эффекта тикает только после постановки последней метки:
-    // до неё молния вооружается, и ждать её не нужно. Когда время
-    // кончилось, молния гаснет вместе с метками и зарядом.
+    // Время действия тикает только после постановки третьего шарика:
+    // до него шарики ждут ударов. Когда время кончилось, шарики
+    // пропадают вместе с метками.
     if (a.started) {
       a.timeLeft -= dt;
       if (a.timeLeft <= 0) {
@@ -755,27 +772,18 @@ window.Jumper = window.Jumper || {};
     }
 
     // Метки живут всегда: они падают под тяжестью с первого кадра после
-    // постановки, оседают на блоке и тикают своим таймером жизни.
+    // постановки и оседают на блоке.
     updateMarks(dt);
 
     if (a.phase === 'idle') {
-      // Копится заряд на шарике. Заряд всегда одинаковый: прокачка
-      // ящика удлиняет сам разряд, а не ожидание.
-      if (!a.armed) {
-        a.charge += dt / Math.max(1, a.chargeMs);
-        if (a.charge >= 1) {
-          a.charge = 1;
-          a.armed = true;
-          a.dropsLeft = ABILITY_LIGHTNING_MARKS;
-        }
-      }
+      // Ждём ударов шарика: каждый удар ставит один шарик молнии.
       return;
     }
 
-    // Цикл идёт: метки могли истекнуть по таймеру или провалиться под
-    // стену. Соединять меньше двух меток нечего — цикл закончен.
+    // Метки могли провалиться под стену. Соединять меньше двух меток
+    // нечего — удары прекращаются, но метки остаются до конца таймера.
     if (aliveCount() < 2) {
-      resetCycle();
+      stopStrikes();
       return;
     }
 
