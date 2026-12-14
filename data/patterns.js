@@ -9,13 +9,13 @@
 // Якорь: top — сверху стены, bottom — снизу стены, random — где получится.
 window.JumperPatterns = {
   "version": 6,
-  "updated": "2026-12-07T08:36:05.655Z",
+  "updated": "2026-12-14T09:19:23.771Z",
   "patterns": [
     {
       "id": "pmxd0kkj3l4",
       "name": "Порог",
       "anchor": "top",
-      "window": { "from": 1, "to": 10 },
+      "window": { "from": 1, "to": 50 },
       "frequency": 10,
       "levels": [],
       "exclude": [],

@@ -361,28 +361,39 @@ window.Jumper = window.Jumper || {};
 
   // Сливает два набора паттернов. Паттерн считается тем же самым,
   // если совпадает его id или название: при совпадении побеждает
-  // черновик — он свежее файла.
+  // более свежий источник — у файла и у черновика своя дата.
+  //
+  // Раньше черновик побеждал всегда, и старый черновик в браузере мог
+  // навсегда затенить свежий файл: правки из редактора просто не
+  // доходили до игры.
   function mergeSources(file, draft) {
     const patterns = [];
     const indexById = new Map();
     const indexByName = new Map();
-    const add = (p) => {
+    // Дата источника: 0 — неизвестно.
+    const fileTime = file ? (file.time || 0) : 0;
+    const draftTime = draft ? (draft.time || 0) : 0;
+    const add = (p, sourceTime) => {
       const byId = indexById.get(p.id);
       const byName = indexByName.get(p.name);
       const at = byId !== undefined ? byId : byName;
       if (at !== undefined) {
-        patterns[at] = p;
+        // Такой паттерн уже есть: побеждает более свежий источник.
+        // При равных датах побеждает черновик — так было и раньше.
+        if (sourceTime >= patterns[at].time) {
+          patterns[at] = { pattern: p, time: sourceTime };
+        }
         indexById.set(p.id, at);
         indexByName.set(p.name, at);
         return;
       }
       indexById.set(p.id, patterns.length);
       indexByName.set(p.name, patterns.length);
-      patterns.push(p);
+      patterns.push({ pattern: p, time: sourceTime });
     };
-    if (file) for (const p of file.patterns) add(p);
-    if (draft) for (const p of draft.patterns) add(p);
-    return patterns;
+    if (file) for (const p of file.patterns) add(p, fileTime);
+    if (draft) for (const p of draft.patterns) add(p, draftTime);
+    return patterns.map((entry) => entry.pattern);
   }
 
   // Текущий набор паттернов: файл и черновик объединяются, а не
@@ -390,7 +401,8 @@ window.Jumper = window.Jumper || {};
   // набор из одного источника полностью скрывал другой: новые
   // паттерны в файле были не видны, пока в браузере лежал черновик.
   // Теперь видны оба, а при совпадении id или названия побеждает
-  // черновик — он свежее.
+  // более свежий источник: файл, если он обновлён позже черновика,
+  // иначе черновик.
   function currentSource() {
     const file = readFileSource();
     const draft = readDraftSource();
