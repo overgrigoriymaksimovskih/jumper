@@ -561,6 +561,55 @@ window.Jumper = window.Jumper || {};
     return cand;
   }
 
+  // Соседи блока слева и справа: тот же ряд, соседние клетки сетки.
+  //
+  // Блоки стоят на сетке, поэтому сосед по ряду — это блок из соседней
+  // колонки с той же высотой.
+  function sideNeighbors(block) {
+    const cell = Jumper.utils.cellSize();
+    const map = columnIndex();
+    const c = Math.round(block.x / cell);
+    const list = [];
+    for (const col of [c - 1, c + 1]) {
+      const inCol = map.get(col);
+      if (!inCol) continue;
+      for (const b of inCol) {
+        if (Math.abs(b.y - block.y) < 1) list.push(b);
+      }
+    }
+    return list;
+  }
+
+  // Блоки, которые разряд не ломает: блок под шариком и по паре соседей
+  // слева и справа от него.
+  //
+  // Шарик стоит на своём блоке, и разряд проходит совсем рядом с ним.
+  // Если блок под шариком разбить, шарик провалится вниз сам, а молния
+  // будет бить уже по всей стене снизу доверху: на прокачке выше
+  // первого уровня так выжигался весь уровень. Соседи защищены тоже:
+  // иначе рядом с опорой получается провал, и шарик всё равно сползает.
+  function markSupports(marks) {
+    const set = new Set();
+    for (const m of marks) {
+      if (!m.alive) continue;
+      // Опора, на которой шарик стоит прямо сейчас.
+      const found = supportUnder(
+        m.x,
+        m.radius,
+        m.y + m.radius - MARK_SUPPORT_EPS
+      );
+      // Метка должна реально стоять на блоке: если найденный блок ниже
+      // метки, это не опора (метка ещё падает или уже провалилась).
+      const base = found && found.y <= m.y + m.radius + MARK_SUPPORT_EPS
+        ? found
+        : m.support;
+      if (!base) continue;
+      set.add(base);
+      for (const b of sideNeighbors(base)) set.add(b);
+    }
+    return set;
+  }
+
   // Молния бьёт между метками: она соединяет их и выбивает блоки на своём
   // пути.
   function startLightning() {
@@ -638,9 +687,14 @@ window.Jumper = window.Jumper || {};
     // разряда, а не вырубает стену под ним. Расстояние считается до
     // прямоугольника блока, поэтому блок, задетый углом разряда, тоже
     // ломается: молния явно прошла по нему.
+    //
+    // Блоки под самими шариками молнии разряд не трогает: шарик должен
+    // устоять на месте, иначе он провалится вниз сам.
+    const protectedBlocks = markSupports(resting);
     const candidates = [];
     const boxes = segmentBoxes(path);
     for (const c of cand) {
+      if (protectedBlocks.has(c.block)) continue;
       if (!stripHit(c.block, path, c.segs, boxes)) continue;
       const b = c.block;
       const m = pointOnPath(b.x + b.width / 2, b.y + b.height / 2, path, segLen);
