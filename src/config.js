@@ -1063,7 +1063,10 @@ Jumper.ctx = Jumper.canvas ? Jumper.canvas.getContext('2d', { alpha: false }) : 
   //   — вокруг неё пусто в радиусе LONELY_CLEARANCE_CELLS.
   const LONELY_MAX_BLOCKS = 4;
   const LONELY_MAX_WIDTH = 2;
-  const LONELY_CLEARANCE_CELLS = 2;
+  // Радиус пустоты вокруг группы: ни один чужой блок не должен быть ближе
+  // этого числа клеток (по Чебышёву). Отрыв от стены должен быть заметным,
+  // поэтому радиус большой — шесть клеток.
+  const LONELY_CLEARANCE_CELLS = 6;
 
   // Очки за обычный сбитый блок.
   const SCORE_BLOCK = 1;
