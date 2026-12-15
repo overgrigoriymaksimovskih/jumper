@@ -16,6 +16,7 @@ window.Jumper = window.Jumper || {};
     WHITE_DRILL_SPARK_LIFE,
     WHITE_DRILL_GLOW_RADIUS,
     DAMAGE_DRILL,
+    fallHeightPx,
     boxLevelPower,
     boxLevelSizeScale,
     COLOR_WHITE,
@@ -150,7 +151,9 @@ window.Jumper = window.Jumper || {};
         if (b.y < fromY) return false; // выше пройденных строк
         if (b.y > tipY) return false;  // ниже бура
         return b.x < maxX && b.x + b.width > minX;
-      }, false, DAMAGE_DRILL).destroyed;
+      }, false, DAMAGE_DRILL, null, {
+        fallHeight: fallHeightPx(impact.entrySpeed),
+      }).destroyed;
     }
 
     spawnDrillSparks(tipY, WHITE_DRILL_SPARKS + (destroyed > 0 ? WHITE_DRILL_SPARKS : 0));
@@ -178,6 +181,8 @@ window.Jumper = window.Jumper || {};
       ryIndex: impact.ryIndex,
       bounceY,
       bounceSpeed: speed,
+      // Высота падения шарика: по ней считается множитель за одинокие блоки.
+      fallHeight: fallHeightPx(impact.entrySpeed),
       penetrationHeight: Math.max(0, ball.y - impact.surfaceY),
       entryVx: impact.entryVx,
       radiusMultiplier: impact.radiusMultiplier,

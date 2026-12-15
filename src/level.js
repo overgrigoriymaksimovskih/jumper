@@ -399,6 +399,7 @@ window.Jumper = window.Jumper || {};
     level.totalBlocks = level.blocks.length;
     level.destroyedThisLevel = 0;
     level.damagedThisLevel = 0;
+    level.score = 0;
   }
 
   // Записывает текущий уровень в адресную строку.
@@ -441,6 +442,7 @@ window.Jumper = window.Jumper || {};
     fx.miniBallsLeft = 0;
     fx.miniBallQueue = 0;
     fx.miniBallLevel = 1;
+    fx.labels = [];
     fx.infection = null;
     fx.purpleActive = false;
     fx.purpleTimeLeft = 0;

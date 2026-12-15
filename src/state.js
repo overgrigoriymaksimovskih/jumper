@@ -52,12 +52,18 @@ window.Jumper = window.Jumper || {};
     destroyedThisLevel: 0,
     totalDestroyed: 0,
     damagedThisLevel: 0,
+    // Очки за уровень и за всю игру. Начисляются за сбитые блоки, а за
+    // одинокие — с множителем за высоту падения.
+    score: 0,
+    totalScore: 0,
     blocksVersion: 0,
   };
 
   // Активные эффекты и режимы ящиков.
   const fx = {
     particles: [],
+    // Всплывающие надписи за одинокие блоки: «ЧИСТО! +30».
+    labels: [],
     miniBalls: [],
     miniBallsLeft: 0,
     miniBallQueue: 0,

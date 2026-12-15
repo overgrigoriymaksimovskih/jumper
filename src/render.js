@@ -1,7 +1,7 @@
 window.Jumper = window.Jumper || {};
 
 (() => {
-  const { MAX_JUMPS, DURABLE_HP_MAX, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_COLOR_FILL, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_WARN_MS, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_LEVEL_MAX, UPGRADE_LEVEL_MAX, ABILITY_MARK_WARN_MS, ABILITY_MARK_RADIUS_RATIO, COLOR_PURPLE, COLOR_PURPLE_RING_BG, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, COLOR_INFECTED, COLOR_BG, COLOR_MAP_EDGE, COLOR_MAP_EDGE_LINE, COLOR_STRIPE, STRIPE_PARALLAX, STRIPE_LAYOUT, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, TRAIL_SEGMENTS, TRAIL_SEGMENT_COLORS, COLOR_JUMP_DOT_ON, COLOR_JUMP_DOT_OFF, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_ABILITY_MARK, COLOR_ABILITY_MARK_STROKE, COLOR_ABILITY_MARK_BOLT, COLOR_ABILITY_LIGHTNING, COLOR_ABILITY_LIGHTNING_GLOW, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_HEART, COLOR_ISLAND, COLOR_ISLAND_EDGE, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, UNIT_BY_SIZE, UNIT_FLASH_COLOR, UNIT_EDGE_WIDTH, UNIT_TEXT_HALO, UNIT_TEXT_FONT, UNIT_TEXT_RATIO, UNIT_TEXT_MIN_PX, UNIT_TEXT_MAX_PX, UNIT_TEXT_MAX_WIDTH_RATIO, UNIT_TEXT_HALO_WIDTH, UNIT_TEXT_GRADIENT, BLOCK_DEPTH_MAX, blockDepthColor, blockCornerColor, unitDepthFactor, unitCornerFactor, shadeColor, durableColor } = Jumper.config;
+  const { MAX_JUMPS, DURABLE_HP_MAX, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_COLOR_FILL, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_WARN_MS, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_LEVEL_MAX, UPGRADE_LEVEL_MAX, ABILITY_MARK_WARN_MS, ABILITY_MARK_RADIUS_RATIO, COLOR_PURPLE, COLOR_PURPLE_RING_BG, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, COLOR_INFECTED, COLOR_BG, COLOR_MAP_EDGE, COLOR_MAP_EDGE_LINE, COLOR_STRIPE, STRIPE_PARALLAX, STRIPE_LAYOUT, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, TRAIL_SEGMENTS, TRAIL_SEGMENT_COLORS, COLOR_JUMP_DOT_ON, COLOR_JUMP_DOT_OFF, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_ABILITY_MARK, COLOR_ABILITY_MARK_STROKE, COLOR_ABILITY_MARK_BOLT, COLOR_ABILITY_LIGHTNING, COLOR_ABILITY_LIGHTNING_GLOW, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_HEART, COLOR_ISLAND, COLOR_ISLAND_EDGE, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, UNIT_BY_SIZE, UNIT_FLASH_COLOR, UNIT_EDGE_WIDTH, UNIT_TEXT_HALO, UNIT_TEXT_FONT, UNIT_TEXT_RATIO, UNIT_TEXT_MIN_PX, UNIT_TEXT_MAX_PX, UNIT_TEXT_MAX_WIDTH_RATIO, UNIT_TEXT_HALO_WIDTH, UNIT_TEXT_GRADIENT, BLOCK_DEPTH_MAX, blockDepthColor, blockCornerColor, unitDepthFactor, unitCornerFactor, shadeColor, durableColor, COLOR_LONELY_EDGE, COLOR_SCORE_LABEL, COLOR_SCORE_LABEL_SHADOW, LONELY_EDGE_WIDTH, LABEL_RISE_PX, LABEL_FONT_SIZE } = Jumper.config;
   const { world, level, fx, ui, ball, bonuses } = Jumper.state;
   const { ctx } = Jumper;
 
@@ -121,6 +121,11 @@ window.Jumper = window.Jumper || {};
     hctx.fillStyle = COLOR_HUD_TOTAL;
     hctx.fillText('всего: ' + level.totalDestroyed, 12, 32);
 
+    // Очки за уровень: обычные блоки и одинокие с множителем.
+    hctx.font = 'bold 12px Arial, sans-serif';
+    hctx.fillStyle = COLOR_SCORE_LABEL;
+    hctx.fillText('очки: ' + level.score, 12, 48);
+
     // Номер уровня: он же задан в адресной строке.
     hctx.textAlign = 'right';
     hctx.font = 'bold 13px Arial, sans-serif';
@@ -143,7 +148,7 @@ window.Jumper = window.Jumper || {};
       ui.hudKey = '';
     }
 
-    const key = level.destroyedThisLevel + '|' + level.totalDestroyed + '|' + fx.lives + '|' + level.number;
+    const key = level.destroyedThisLevel + '|' + level.totalDestroyed + '|' + fx.lives + '|' + level.number + '|' + level.score;
     if (key !== ui.hudKey) {
       ui.hudKey = key;
       renderHudCache();
@@ -180,6 +185,10 @@ window.Jumper = window.Jumper || {};
   // Угловые блоки — те, что упираются в диагональный край стены.
   // Они рисуются усреднённым цветом между краем и глубиной.
   const cornerBlocks = [];
+
+  // Одинокие блоки — оторванные от стены кусочки. Их обводят золотом:
+  // игрок видит, что осталось дочистить, и целится в них сам.
+  const lonelyBlocks = [];
 
   // Затенение юнита по глубине в стене. Юнит состоит из тех же
   // одиночных блоков, поэтому темнеет не целиком, а по клеткам:
@@ -372,12 +381,15 @@ window.Jumper = window.Jumper || {};
     const corner = Jumper.utils.wallDepthCorner();
     // Ширина градиента: короткий переход от края к тёмному центру.
     const ramp = Jumper.utils.wallDepthRamp();
+    // Карта одиноких блоков: пересчитывается только при изменении стены.
+    const lonely = Jumper.utils.lonelyMap();
     const cols = Jumper.utils.colsCount();
     const topY = world.groundTopY;
 
     for (let i = 0; i < durableGroups.length; i++) durableGroups[i].length = 0;
     for (let i = 0; i < depthGroups.length; i++) depthGroups[i].length = 0;
     cornerBlocks.length = 0;
+    lonelyBlocks.length = 0;
 
     // Обычные блоки складываются в группы по глубине: блок на периметре
     // стены остаётся базового цвета, блок в глубине темнее.
@@ -397,6 +409,8 @@ window.Jumper = window.Jumper || {};
       const c = Math.round(b.x / cell);
       const r = Math.round((b.y - topY) / cell);
       const i = r * cols + c;
+      // Одинокий блок: вокруг пусто, за него дают награду. Обводка золотом.
+      if (lonely[i] === 1) lonelyBlocks.push(b);
       const d = depth[i] || 1;
       // Угловой блок: усреднённый цвет, чтобы диагональный край стены
       // читался ровным, а не ступенкой.
@@ -436,6 +450,18 @@ window.Jumper = window.Jumper || {};
       for (const b of list) ctx.rect(b.x, b.y + cam, b.width, b.height);
       ctx.fillStyle = durableColor(hp);
       ctx.fill();
+    }
+
+    // Одинокие блоки обведены золотом: их видно издалека, и понятно,
+    // что за них дают награду.
+    if (lonelyBlocks.length > 0) {
+      ctx.lineWidth = LONELY_EDGE_WIDTH;
+      ctx.strokeStyle = COLOR_LONELY_EDGE;
+      ctx.beginPath();
+      for (const b of lonelyBlocks) {
+        ctx.rect(b.x + 0.5, b.y + cam + 0.5, b.width - 1, b.height - 1);
+      }
+      ctx.stroke();
     }
 
     if (!infectedSet) return;
@@ -576,6 +602,28 @@ window.Jumper = window.Jumper || {};
       ctx.beginPath();
       ctx.arc(p.x, p.y + cam, p.size * (0.5 + t * 0.5), 0, Math.PI * 2);
       ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // Рисует всплывающие надписи за одинокие блоки: «ЧИСТО! +30».
+  // Надпись поднимается вверх и гаснет.
+  function drawLabels(cam) {
+    if (fx.labels.length === 0) return;
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold ' + LABEL_FONT_SIZE + 'px Arial, sans-serif';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = COLOR_SCORE_LABEL_SHADOW;
+    for (const label of fx.labels) {
+      const t = Math.max(0, Math.min(1, (ui.nowMs - label.born) / label.life));
+      ctx.globalAlpha = 1 - t;
+      const y = label.y + cam - LABEL_RISE_PX * t;
+      ctx.strokeText(label.text, label.x, y);
+      ctx.fillStyle = COLOR_SCORE_LABEL;
+      ctx.fillText(label.text, label.x, y);
     }
     ctx.globalAlpha = 1;
   }
@@ -965,11 +1013,19 @@ window.Jumper = window.Jumper || {};
     g.fillStyle = COLOR_INDICATOR;
     g.fillRect(layout.x + layout.pad, layout.barY, barW * frac, 8);
 
-    // Подпись панели прокачки.
+    // Подпись панели прокачки и очки за уровень.
     g.textAlign = 'left';
-    g.font = '13px Arial, sans-serif';
+    g.font = 'bold 13px Arial, sans-serif';
+    g.fillStyle = COLOR_SCORE_LABEL;
+    const scoreText = 'очки: ' + level.score;
+    g.fillText(scoreText, layout.x + layout.pad, layout.subtitleY);
+    const scoreW = g.measureText(scoreText).width;
+    g.font = '12px Arial, sans-serif';
     g.fillStyle = COLOR_HINT;
-    g.fillText('Уровни ящиков (тест)', layout.x + layout.pad, layout.subtitleY);
+    g.fillText('всего очков: ' + level.totalScore, layout.x + layout.pad + scoreW + 12, layout.subtitleY);
+    g.textAlign = 'right';
+    g.fillText('Уровни ящиков (тест)', layout.x + layout.w - layout.pad, layout.subtitleY);
+    g.textAlign = 'left';
 
     // Строки: тип ящика, его уровень и кнопки «−»/«+».
     const buttons = [];
@@ -1359,6 +1415,7 @@ window.Jumper = window.Jumper || {};
     drawBoxes(cam);
     Jumper.boxes.bomb.drawBomb(cam);
     drawParticles(cam);
+    drawLabels(cam);
     Jumper.boxes.glow.drawBoxGlow();
     Jumper.boxes.black.drawPlatforms(cam);
     drawTrail(cam);

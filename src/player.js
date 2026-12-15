@@ -1,13 +1,19 @@
 window.Jumper = window.Jumper || {};
 
 (() => {
-  const { GRAVITY, MAX_FALL_SPEED, MAX_AIR_SPEED, AIR_CONTROL, AIR_DAMPING, MAX_JUMPS, BOUNCE_COUNT, BOUNCE_RESTITUTION, BOUNCE_MIN_SPEED, POWER_MIN, POWER_MAX, POWER_REF_HEIGHT, CAMERA_LERP, CAMERA_SOFT_FOLLOW, CAMERA_X_LERP, CAMERA_X_EDGE_MARGIN, BLACK_BOUNCE_VELOCITY, PARTICLE_GRAVITY, PARTICLE_TIME_SCALE, TRAIL_DURATION, TRAIL_FADE_ON_LAND, INDICATOR_SMOOTHING, LEVEL_SCREEN_SMOOTHING, FIXED_STEP_MS } = Jumper.config;
+  const { GRAVITY, MAX_FALL_SPEED, MAX_AIR_SPEED, AIR_CONTROL, AIR_DAMPING, MAX_JUMPS, BOUNCE_COUNT, BOUNCE_RESTITUTION, BOUNCE_MIN_SPEED, POWER_MIN, POWER_MAX, POWER_REF_HEIGHT, CAMERA_LERP, CAMERA_SOFT_FOLLOW, CAMERA_X_LERP, CAMERA_X_EDGE_MARGIN, BLACK_BOUNCE_VELOCITY, PARTICLE_GRAVITY, PARTICLE_TIME_SCALE, TRAIL_DURATION, TRAIL_FADE_ON_LAND, INDICATOR_SMOOTHING, LEVEL_SCREEN_SMOOTHING, FIXED_STEP_MS, fallHeightPx } = Jumper.config;
   const { world, level, fx, ui, ball, bonuses } = Jumper.state;
 
   // Плавно доводит процент на экране завершения.
   function updateLevelComplete() {
     ui.levelPercent += (ui.levelPercentTarget - ui.levelPercent) * LEVEL_SCREEN_SMOOTHING;
     if (Math.abs(ui.levelPercentTarget - ui.levelPercent) < 0.5) ui.levelPercent = ui.levelPercentTarget;
+  }
+
+  // Высота падения шарика: длина спуска восстанавливается по скорости.
+  // Чем выше шарик падает на стену, тем дороже обходятся одинокие блоки.
+  function fallHeight() {
+    return fallHeightPx(Math.max(0, ball.vy));
   }
 
   // Готовит шарик к отскоку от опоры.
@@ -63,7 +69,8 @@ window.Jumper = window.Jumper || {};
       explosion.power,
       explosion.rxIndex,
       explosion.ryIndex,
-      explosion.radiusMultiplier
+      explosion.radiusMultiplier,
+      explosion.fallHeight
     );
     Jumper.boxes.arcade.spawnArcadeBall(explosion.cx, explosion.cy);
 
@@ -226,6 +233,8 @@ window.Jumper = window.Jumper || {};
 
       if (topBlock) {
         const hitPower = ball.power;
+        // Высота падения: с ней считается множитель за одинокие блоки.
+        const fallHeightPxValue = fallHeight();
         // Удар о землю: первое касание после прыжка. Абилка «молния»
         // ставит по нему метку и считает удары каскада. Отскоки после
         // посадки — то же касание, поэтому новой метки они не дают.
@@ -251,7 +260,7 @@ window.Jumper = window.Jumper || {};
             const cx = topBlock.x + topBlock.width / 2;
             const cy = topBlock.y;
             const m = Jumper.bonuses.getBonusAxes();
-            Jumper.combat.destroyCrater(cx, cy, hitPower, m.rxIndex, m.ryIndex);
+            Jumper.combat.destroyCrater(cx, cy, hitPower, m.rxIndex, m.ryIndex, 1, fallHeightPxValue);
             Jumper.boxes.arcade.spawnArcadeBall(cx, cy);
           }
           if (firstContact) Jumper.ability.onImpact(ball.x, topBlock);
@@ -286,7 +295,7 @@ window.Jumper = window.Jumper || {};
           const cx = topBlock.x + topBlock.width / 2;
           const cy = topBlock.y;
           const m = Jumper.bonuses.getBonusAxes();
-          Jumper.combat.destroyCrater(cx, cy, hitPower, m.rxIndex, m.ryIndex);
+          Jumper.combat.destroyCrater(cx, cy, hitPower, m.rxIndex, m.ryIndex, 1, fallHeightPxValue);
           Jumper.boxes.arcade.spawnArcadeBall(cx, cy);
         }
         if (firstContact && topKind !== 'box') Jumper.ability.onImpact(ball.x, topBlock);
@@ -323,6 +332,16 @@ window.Jumper = window.Jumper || {};
       p.y += p.vy * (dt * PARTICLE_TIME_SCALE);
       if (ui.nowMs - p.born > p.life) {
         fx.particles.splice(i, 1);
+      }
+    }
+  }
+
+  // Убирает протухшие надписи: они живут недолго и нужны только в момент
+  // разрушения одинокого блока.
+  function updateLabels() {
+    for (let i = fx.labels.length - 1; i >= 0; i--) {
+      if (ui.nowMs - fx.labels[i].born > fx.labels[i].life) {
+        fx.labels.splice(i, 1);
       }
     }
   }
@@ -427,6 +446,7 @@ window.Jumper = window.Jumper || {};
 
     const dt = stepMs === undefined ? FIXED_STEP_MS : stepMs;
     updateParticles(dt);
+    updateLabels();
     Jumper.boxes.miniballs.updateMiniBallQueue(dt);
     Jumper.boxes.infection.updateInfection(dt);
     Jumper.boxes.purple.updatePurpleMode(dt);
@@ -443,5 +463,5 @@ window.Jumper = window.Jumper || {};
     if (!Jumper.boxes.last.isRaining()) updateCamera();
   }
 
-  Jumper.player = { updateLevelComplete, updateBall, updateParticles, updateIndicator, updateCamera, update };
+  Jumper.player = { updateLevelComplete, updateBall, updateParticles, updateLabels, updateIndicator, updateCamera, update };
 })();

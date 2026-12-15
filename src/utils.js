@@ -12,6 +12,15 @@ window.Jumper = window.Jumper || {};
     CAMERA_X_MAP_MARGIN_RATIO,
     CAMERA_X_MAP_MARGIN_MIN,
     CAMERA_X_MAP_MARGIN_MAX,
+    LONELY_MAX_BLOCKS,
+    LONELY_MAX_WIDTH,
+    LONELY_CLEARANCE_CELLS,
+    SCORE_BLOCK,
+    SCORE_LONELY_MULT,
+    SCORE_FALL_TIERS,
+    SCORE_LONELY_STEP,
+    SCORE_LONELY_MAX_MULT,
+    LABEL_LIFE_MS,
   } = Jumper.config;
   const { world, level, fx, ui, ball } = Jumper.state;
 
@@ -78,6 +87,9 @@ window.Jumper = window.Jumper || {};
   // fromInfection — блоки снимаются заражением: счётчики заражения
   //   в этом случае ведёт сам вызывающий код.
   // onDamage(block) — вызывается для каждого повреждённого блока.
+  // options — необязательный объект: fallHeight (в пикселях) — высота, с
+  // которой шарик падал на стену. По ней считается множитель за одинокие
+  // блоки: падение с большой высоты дороже, чем удар под ногами.
   // Возвращает { destroyed, damaged }.
   //
   // Составные юниты живут по своим правилам: урон получает не клетка, а
@@ -85,10 +97,12 @@ window.Jumper = window.Jumper || {};
   // снимет. Когда жизни кончились, юнит распадается на детей: его клетки
   // заменяются клетками частей, поэтому в разрушенные они не идут.
   // Мгновенный урон (бомбы, молния) убирает юнит целиком.
-  function removeBlocks(predicate, fromInfection, damage, onDamage) {
+  function removeBlocks(predicate, fromInfection, damage, onDamage, options) {
     const dmg = damage === undefined ? Infinity : damage;
     const cell = cellSize();
     const cols = colsCount();
+    const rows = world.fieldRows;
+    const topY = world.groundTopY;
     const blocks = level.blocks;
     const removedCols = new Set();
     // Попадания по составным юнитам: юнит и число накрытых клеток.
@@ -96,6 +110,16 @@ window.Jumper = window.Jumper || {};
     let write = 0;
     let destroyed = 0;
     let damaged = 0;
+    // Карта стены снимается до разрушения: одиноким блок считается тот,
+    // у которого и до удара вокруг было пусто.
+    const lonely = lonelyMap();
+    const lonelyMult = lonelyMultiplier(
+      options && options.fallHeight ? options.fallHeight : 0
+    );
+    let lonelyKills = 0;
+    let lonelyPoints = 0;
+    let lonelyX = 0;
+    let lonelyY = 0;
 
     // Сжатие массива на месте: без новых массивов и лишней сборки мусора.
     for (let i = 0; i < blocks.length; i++) {
@@ -153,6 +177,17 @@ window.Jumper = window.Jumper || {};
 
       destroyed += 1;
       const c = Math.round((b.x - 0) / cell);
+      const r = Math.round((b.y - topY) / cell);
+      // Очки: обычный блок стоит одно очко, одинокий — множитель за
+      // высоту падения. Одиноким считается блок, у которого и до удара
+      // вокруг было пусто.
+      if (!b.unit && c >= 0 && c < cols && r >= 0 && r < rows
+        && lonely[r * cols + c] === 1) {
+        lonelyKills += 1;
+        lonelyPoints += SCORE_BLOCK * lonelyMult;
+        lonelyX += b.x + b.width / 2;
+        lonelyY += b.y + b.height / 2;
+      }
       if (c >= 0 && c < cols) {
         level.blockCountsByCol[c] = Math.max(0, level.blockCountsByCol[c] - 1);
         removedCols.add(c);
@@ -181,6 +216,25 @@ window.Jumper = window.Jumper || {};
     level.destroyedThisLevel += destroyed;
     level.totalDestroyed += destroyed;
     level.damagedThisLevel += damaged;
+
+    // Очки за разрушенное: обычная клетка стоит одно очко, одинокая —
+    // множитель за высоту падения.
+    const gained = (destroyed - lonelyKills) * SCORE_BLOCK + lonelyPoints;
+    if (gained > 0) {
+      level.score += gained;
+      level.totalScore += gained;
+    }
+    // Надпись за одинокие блоки: одна на удар, с суммой очков.
+    if (lonelyKills > 0) {
+      fx.labels.push({
+        x: lonelyX / lonelyKills,
+        y: lonelyY / lonelyKills - 12,
+        text: 'ЧИСТО! +' + lonelyPoints,
+        born: ui.nowMs,
+        life: LABEL_LIFE_MS,
+      });
+    }
+
     if (removedCols.size > 0) ui.boxGlowDirty = true;
     return { destroyed, damaged };
   }
@@ -463,6 +517,193 @@ window.Jumper = window.Jumper || {};
     return Math.max(1, Math.min(BLOCK_DEPTH_RAMP_MAX, depthMap.max - 1));
   }
 
+  // ============================================================
+  // ОХОТНИК: КАРТА ЗАНЯТОСТИ И ОДИНОКИЕ ГРУППЫ
+  // ============================================================
+  //
+  // Одинокая группа — маленький кусочек стены, оторванный от остальной
+  // стены. Группа подходит, если:
+  //   — в ней не больше LONELY_MAX_BLOCKS блоков;
+  //   — она занимает по ширине не больше LONELY_MAX_WIDTH клеток;
+  //   — под ней пусто до самого низа поля (блок висит над пустотой);
+  //   — вокруг неё пусто в радиусе LONELY_CLEARANCE_CELLS.
+  //
+  // Группы собираются из обычных блоков 1×1: они соприкасаются по стороне.
+  // Клетки составных юнитов в группы не входят: юнит — это цельный сильный
+  // блок, а не кусочек стены. Но в проверке пустоты вокруг они учитываются:
+  // одинокий блок рядом с юнитом не одинок.
+  //
+  // Карта занятости и карта одиноких считаются по текущей форме стены и
+  // пересобираются при её изменении (счётчик level.blocksVersion) — так же,
+  // как карта глубин. Поэтому одинокие блоки видно заранее, а кайма
+  // появляется сразу после разрушения.
+
+  const lonelyState = { occupied: null, plain: null, lonely: null, cols: 0, rows: 0, version: -1 };
+
+  // Занятые клетки стены: одна клетка — один бит. Считаются и клетки
+  // составных юнитов: они тоже заняты.
+  // Обычные блоки 1×1 помечаются отдельно: из них собираются группы.
+  // Обе карты считаются за один проход по блокам.
+  function computeMaps(cols, rows) {
+    const cell = cellSize();
+    const topY = world.groundTopY;
+    const occupied = new Uint8Array(cols * rows);
+    const plain = new Uint8Array(cols * rows);
+    for (const b of level.blocks) {
+      const c = Math.round(b.x / cell);
+      const r = Math.round((b.y - topY) / cell);
+      if (c < 0 || c >= cols || r < 0 || r >= rows) continue;
+      occupied[r * cols + c] = 1;
+      if (!b.unit) plain[r * cols + c] = 1;
+    }
+    return { occupied, plain };
+  }
+
+  // Одинокие группы: маленькие кусочки, оторванные от стены.
+  function computeLonely(occupied, plain, cols, rows) {
+    const lonely = new Uint8Array(cols * rows);
+    const visited = new Uint8Array(cols * rows);
+    const queue = [];
+    const R = LONELY_CLEARANCE_CELLS;
+
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const start = r * cols + c;
+        if (!plain[start] || visited[start]) continue;
+
+        // Группа: обычные блоки, соприкасающиеся по стороне.
+        queue.length = 0;
+        queue.push(start);
+        visited[start] = 1;
+        // Клетки группы нужны только кандидатам (их не больше
+        // LONELY_MAX_BLOCKS), поэтому лишние не копим.
+        const own = [];
+        let count = 0;
+        let minC = c, maxC = c, minR = r, maxR = r;
+        for (let q = 0; q < queue.length; q++) {
+          const idx = queue[q];
+          count += 1;
+          if (own.length < LONELY_MAX_BLOCKS) own.push(idx);
+          const cr = (idx / cols) | 0;
+          const cc = idx - cr * cols;
+          if (count <= LONELY_MAX_BLOCKS) {
+            if (cc < minC) minC = cc;
+            if (cc > maxC) maxC = cc;
+            if (cr < minR) minR = cr;
+            if (cr > maxR) maxR = cr;
+          }
+          if (cc > 0 && plain[idx - 1] && !visited[idx - 1]) {
+            visited[idx - 1] = 1;
+            queue.push(idx - 1);
+          }
+          if (cc + 1 < cols && plain[idx + 1] && !visited[idx + 1]) {
+            visited[idx + 1] = 1;
+            queue.push(idx + 1);
+          }
+          if (cr > 0 && plain[idx - cols] && !visited[idx - cols]) {
+            visited[idx - cols] = 1;
+            queue.push(idx - cols);
+          }
+          if (cr + 1 < rows && plain[idx + cols] && !visited[idx + cols]) {
+            visited[idx + cols] = 1;
+            queue.push(idx + cols);
+          }
+        }
+
+        // Слишком много блоков или слишком широкая группа — не одинокая.
+        if (count > LONELY_MAX_BLOCKS) continue;
+        if (maxC - minC + 1 > LONELY_MAX_WIDTH) continue;
+
+        // Под группой должно быть пусто: в каждой её колонке снизу до
+        // самого низа поля не должно быть ни одного блока.
+        const colBottom = new Array(maxC - minC + 1).fill(-1);
+        for (const idx of own) {
+          const cr = (idx / cols) | 0;
+          const cc = idx - cr * cols - minC;
+          if (colBottom[cc] < cr) colBottom[cc] = cr;
+        }
+        let below = false;
+        for (let i = 0; i < colBottom.length && !below; i++) {
+          for (let cr = colBottom[i] + 1; cr < rows; cr++) {
+            if (occupied[cr * cols + minC + i]) {
+              below = true;
+              break;
+            }
+          }
+        }
+        if (below) continue;
+
+        // Вокруг группы должно быть пусто: ни одна чужая занятая клетка
+        // не должна быть ближе R клеток (по Чебышёву) ни к одной клетки
+        // группы. Множество клеток группы нужно только здесь — для
+        // кандидатов, прошедших проверки выше.
+        const ownSet = new Set(own);
+        let clear = true;
+        for (let cr = Math.max(0, minR - R); cr <= Math.min(rows - 1, maxR + R) && clear; cr++) {
+          for (let cc = Math.max(0, minC - R); cc <= Math.min(cols - 1, maxC + R); cc++) {
+            const idx = cr * cols + cc;
+            if (!occupied[idx] || ownSet.has(idx)) continue;
+            let near = false;
+            for (const o of own) {
+              const or = (o / cols) | 0;
+              const oc = o - or * cols;
+              if (Math.max(Math.abs(oc - cc), Math.abs(or - cr)) <= R) {
+                near = true;
+                break;
+              }
+            }
+            if (!near) continue;
+            clear = false;
+            break;
+          }
+        }
+        if (!clear) continue;
+
+        for (const idx of own) lonely[idx] = 1;
+      }
+    }
+    return lonely;
+  }
+
+  // Карта занятости стены: пересчитывается при изменении стены.
+  function occupiedMap() {
+    const cols = colsCount();
+    const rows = world.fieldRows;
+    if (!lonelyState.occupied
+      || lonelyState.cols !== cols
+      || lonelyState.rows !== rows
+      || lonelyState.version !== level.blocksVersion) {
+      const maps = computeMaps(cols, rows);
+      lonelyState.occupied = maps.occupied;
+      lonelyState.plain = maps.plain;
+      lonelyState.lonely = computeLonely(
+        maps.occupied, maps.plain, cols, rows
+      );
+      lonelyState.cols = cols;
+      lonelyState.rows = rows;
+      lonelyState.version = level.blocksVersion;
+    }
+    return lonelyState.occupied;
+  }
+
+  // Карта одиноких клеток: пересчитывается вместе с картой занятости.
+  function lonelyMap() {
+    occupiedMap();
+    return lonelyState.lonely;
+  }
+
+  // Множитель за одинокий блок: чем выше шарик падал, тем больше очков.
+  // Пороги — в клетках падения, каждый пройденный добавляет шаг.
+  function lonelyMultiplier(fallHeight) {
+    const cells = fallHeight / cellSize();
+    let mult = SCORE_LONELY_MULT;
+    for (const tier of SCORE_FALL_TIERS) {
+      if (cells < tier) break;
+      mult += SCORE_LONELY_STEP;
+    }
+    return Math.min(mult, SCORE_LONELY_MAX_MULT);
+  }
+
   // Добавляет точку в хвост шарика, перезаписывая самую старую.
   function pushTrailPoint(x, y, born) {
     const len = ui.trail.length;
@@ -493,5 +734,5 @@ window.Jumper = window.Jumper || {};
     return ui.trail[(ui.trailHead + ui.trailCount - 1) % ui.trail.length];
   }
 
-  Jumper.utils = { cellSize, blockSize, blockGap, bonusRadius, colsCount, flightDirection, cameraMapMargin, cameraHeadroom, cameraXBounds, removeBlocks, wallDepth, wallDepthCorner, wallDepthRamp, pushTrailPoint, trimTrail, lastTrailPoint };
+  Jumper.utils = { cellSize, blockSize, blockGap, bonusRadius, colsCount, flightDirection, cameraMapMargin, cameraHeadroom, cameraXBounds, removeBlocks, wallDepth, wallDepthCorner, wallDepthRamp, occupiedMap, lonelyMap, lonelyMultiplier, pushTrailPoint, trimTrail, lastTrailPoint };
 })();
