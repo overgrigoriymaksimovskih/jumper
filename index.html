@@ -5,54 +5,37 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
   <title>Тестовая механика: шарик</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="style.css?v=71">
+  <link rel="stylesheet" href="style.css?v=82">
 </head>
 <body>
   <div id="game">
     <canvas id="canvas"></canvas>
-    <a id="editor-link" href="editor.html?v=71" title="Редактор паттернов">паттерны</a>
     <div id="hint">Тап слева — влево, тап справа — вправо. Двойной тап — подпрыгивание и режим прыжков. Тап в воздухе = прыжок + полёт в сторону тапа. Касание земли — возврат к ходьбе.</div>
   </div>
-  <script src="src/config.js?v=71"></script>
-  <script src="src/state.js?v=71"></script>
-  <script src="src/utils.js?v=71"></script>
-  <script src="src/upgrades.js?v=71"></script>
-  <script src="src/combat.js?v=71"></script>
-  <script src="data/patterns.js?v=71"></script>
-  <script src="src/pattern-api.js?v=71"></script>
-  <script src="src/boxes/miniballs.js?v=71"></script>
-  <script src="src/boxes/teleport.js?v=71"></script>
-  <script src="src/boxes/infection.js?v=71"></script>
-  <script src="src/boxes/purple.js?v=71"></script>
-  <script src="src/boxes/arcade.js?v=71"></script>
-  <script src="src/boxes/white.js?v=71"></script>
-  <script src="src/boxes/black.js?v=71"></script>
-  <script src="src/boxes/bomb.js?v=71"></script>
-  <script src="src/boxes/lightning.js?v=71"></script>
-  <script src="src/boxes/last.js?v=71"></script>
-  <script src="src/boxes/glow.js?v=71"></script>
-  <script src="src/boxes/index.js?v=71"></script>
-  <script src="src/bonuses.js?v=71"></script>
-  <script src="src/ability.js?v=71"></script>
-  <script src="src/level.js?v=71"></script>
-  <script src="src/input.js?v=71"></script>
-  <script src="src/player.js?v=71"></script>
-  <script src="src/render.js?v=71"></script>
-  <script src="src/main.js?v=71"></script>
-  <script>
-    // Если модуль паттернов не загрузился (файл перезаписан или страница
-    // взята из старого кэша), игра работает без паттернов. Говорим об этом,
-    // чтобы причина была видна сразу.
-    if (!window.Jumper || !window.Jumper.patterns) {
-      console.error(
-        'Jumper: модуль паттернов (src/pattern-api.js) не загрузился — паттерны отключены. '
-        + 'Проверь файл и обнови страницу с очисткой кэша (Ctrl+F5).'
-      );
-      var hint = document.getElementById('hint');
-      if (hint) {
-        hint.textContent = 'Паттерны не загрузились: нет файла src/pattern-api.js. Обнови страницу с очисткой кэша (Ctrl+F5).';
-      }
-    }
-  </script>
+  <script src="src/config.js?v=82"></script>
+  <script src="src/state.js?v=82"></script>
+  <script src="src/units.js?v=82"></script>
+  <script src="src/utils.js?v=82"></script>
+  <script src="src/upgrades.js?v=82"></script>
+  <script src="src/combat.js?v=82"></script>
+  <script src="src/boxes/miniballs.js?v=82"></script>
+  <script src="src/boxes/teleport.js?v=82"></script>
+  <script src="src/boxes/infection.js?v=82"></script>
+  <script src="src/boxes/purple.js?v=82"></script>
+  <script src="src/boxes/arcade.js?v=82"></script>
+  <script src="src/boxes/white.js?v=82"></script>
+  <script src="src/boxes/black.js?v=82"></script>
+  <script src="src/boxes/bomb.js?v=82"></script>
+  <script src="src/boxes/lightning.js?v=82"></script>
+  <script src="src/boxes/last.js?v=82"></script>
+  <script src="src/boxes/glow.js?v=82"></script>
+  <script src="src/boxes/index.js?v=82"></script>
+  <script src="src/bonuses.js?v=82"></script>
+  <script src="src/ability.js?v=82"></script>
+  <script src="src/level.js?v=82"></script>
+  <script src="src/input.js?v=82"></script>
+  <script src="src/player.js?v=82"></script>
+  <script src="src/render.js?v=82"></script>
+  <script src="src/main.js?v=82"></script>
 </body>
 </html>

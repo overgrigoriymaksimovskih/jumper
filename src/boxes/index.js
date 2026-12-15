@@ -206,11 +206,9 @@ window.Jumper = window.Jumper || {};
         boxes: level.boxes.length,
         types: level.boxes.map((box) => box.type),
         blocks: level.blocks.length,
-        // Прочные блоки и поставленные паттерны — для диагностики.
-        durable: level.blocks.filter((b) => (b.maxHp === undefined ? 1 : b.maxHp) > 1).length,
-        patterns: level.patterns.map((p) => p.name + '@' + p.col + ',' + p.row),
-        // Паттерны, назначенные этому уровню вручную.
-        assigned: level.patterns.filter((p) => p.explicit).map((p) => p.name),
+        // Составные юниты стены — для диагностики.
+        units: level.units.length,
+        unitCells: level.units.reduce((sum, u) => sum + u.size * u.size, 0),
       },
       opened: {
         total: openedBoxStats.total,

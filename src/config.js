@@ -587,7 +587,9 @@ Jumper.ctx = Jumper.canvas ? Jumper.canvas.getContext('2d', { alpha: false }) : 
 
   // --- Палитра ---
   const COLOR_BG = '#101419';
-  const COLOR_BLOCK = '#7d858f';
+  // Одиночный блок стены: это юнит 1×1, поэтому цвет совпадает с его
+  // цветом в палитре юнитов (см. UNIT_TIERS).
+  const COLOR_BLOCK = '#c3c7cc';
   // Полоса за краем карты: за неё шарик не вылетает, но палец там ставить
   // можно. Цвет чуть отличается от фона, чтобы край был виден.
   const COLOR_MAP_EDGE = '#171d26';
@@ -751,6 +753,131 @@ Jumper.ctx = Jumper.canvas ? Jumper.canvas.getContext('2d', { alpha: false }) : 
     return COLOR_DURABLE[index];
   };
 
+  // --- Затемнение обычных блоков по глубине в стене ---
+  // Глубина блока — это расстояние от него до ближайшей пустой клетки:
+  // глубина 1 — блок на периметре стены (край), глубина 2 — следующий
+  // слой, и так дальше до середины стены, где блоки лежат «в куче».
+  // Край самый светлый, а глубина темнеет: так стена читается как объём,
+  // а не как плоская заливка.
+  // Градиент короткий: от края до самого тёмного оттенка — не больше
+  // BLOCK_DEPTH_RAMP_MAX шагов. Шаг — это переход между двумя соседними
+  // клетками, поэтому при значении 1 тёмный оттенок наступает уже во
+  // второй клетке от края: переход занимает две клетки.
+  const BLOCK_DEPTH_MAX_DARKEN = 0.25;
+  const BLOCK_DEPTH_RAMP_MAX = 1;
+  const BLOCK_DEPTH_MAX = 16;
+
+  // Контраст затенения: край стены чуть светлее базового цвета, а
+  // глубина — чуть темнее предельного затемнения. Разница небольшая,
+  // но стена читается объёмнее: светлое и тёмное отстоят друг от друга.
+  const BLOCK_DEPTH_CONTRAST = 0.06;
+
+  // Затемнение произвольного цвета: factor — доля от исходного цвета.
+  // Factor больше единицы осветляет цвет (контраст градиента), меньше
+  // нуля не опускается. Принимает hex (#rgb или #rrggbb), возвращает rgb().
+  function shadeColor(color, factor) {
+    const hex = String(color).trim();
+    if (hex[0] !== '#') return hex;
+    const raw = hex.slice(1);
+    const num = raw.length === 3
+      ? parseInt(raw[0] + raw[0] + raw[1] + raw[1] + raw[2] + raw[2], 16)
+      : parseInt(raw, 16);
+    if (!Number.isFinite(num)) return hex;
+    const k = Math.max(0, Math.min(2, Number(factor) || 0));
+    const r = Math.round(((num >> 16) & 255) * k);
+    const g = Math.round(((num >> 8) & 255) * k);
+    const b = Math.round((num & 255) * k);
+    return 'rgb(' + r + ',' + g + ',' + b + ')';
+  }
+
+  // Затенение клеток составных юнитов мягче, чем у обычных блоков:
+  // юнит и так тёмный от размера, поэтому полное затемнение уводило бы
+  // его в черноту. Доля от предельного затемнения — UNIT_DEPTH_DARKEN_RATIO.
+  const UNIT_DEPTH_DARKEN_RATIO = 0.5;
+
+  // Доля от базового цвета для клетки на заданной глубине: край — чуть
+  // светлее базового цвета, глубина — темнее, но не темнее предельного
+  // затемнения. ratio — доля от предельного затемнения: у обычных блоков
+  // она полная, у юнитов — мягче.
+  const depthFactor = (depth, ramp, ratio) => {
+    const d = Math.max(1, Number(depth) || 1);
+    const w = Math.max(
+      1,
+      Math.min(BLOCK_DEPTH_RAMP_MAX, Math.trunc(Number(ramp)) || BLOCK_DEPTH_RAMP_MAX)
+    );
+    const k = Math.max(0, Math.min(1, Number(ratio) || 0));
+    const steps = Math.min(1, (d - 1) / w);
+    return 1 + BLOCK_DEPTH_CONTRAST * (1 - steps)
+      - (BLOCK_DEPTH_MAX_DARKEN * k + BLOCK_DEPTH_CONTRAST) * steps;
+  };
+
+  // Средний тон угловой клетки: она наполовину краевая, наполовину
+  // глубокая, поэтому тон между ними.
+  const cornerFactor = (ramp, ratio) => {
+    const w = Math.max(
+      1,
+      Math.min(BLOCK_DEPTH_RAMP_MAX, Math.trunc(Number(ramp)) || BLOCK_DEPTH_RAMP_MAX)
+    );
+    const k = Math.max(0, Math.min(1, Number(ratio) || 0));
+    return 1 + BLOCK_DEPTH_CONTRAST * 0.5
+      - (BLOCK_DEPTH_MAX_DARKEN * k + BLOCK_DEPTH_CONTRAST) * 0.5;
+  };
+
+  // Затенение обычного блока и его угловой клетки.
+  const blockDepthFactor = (depth, ramp) => depthFactor(depth, ramp, 1);
+  const blockCornerFactor = (ramp) => cornerFactor(ramp, 1);
+
+  // Затенение клетки юнита и его угловой клетки: вдвое мягче.
+  const unitDepthFactor = (depth, ramp) => depthFactor(depth, ramp, UNIT_DEPTH_DARKEN_RATIO);
+  const unitCornerFactor = (ramp) => cornerFactor(ramp, UNIT_DEPTH_DARKEN_RATIO);
+
+  // Оттенок блока по числу шагов от края: 0 шагов — край стены (чуть
+  // светлее базового цвета), дальше темнее.
+  function blockShade(steps, ramp) {
+    const s = Math.max(0, Math.min(1, steps / ramp));
+    const factor = 1 + BLOCK_DEPTH_CONTRAST * (1 - s)
+      - (BLOCK_DEPTH_MAX_DARKEN + BLOCK_DEPTH_CONTRAST) * s;
+    return shadeColor(COLOR_BLOCK, factor);
+  }
+
+  // Цвета обычных блоков по глубине: для каждой ширины градиента свой
+  // ряд оттенков. Считаются один раз при загрузке.
+  //
+  // Угловой блок (тот, что упирается в диагональный край) получает
+  // усреднённый цвет: он наполовину «краевой», наполовину «глубокий».
+  const BLOCK_DEPTH_COLORS = [];
+  const BLOCK_DEPTH_CORNER_COLORS = [];
+  for (let ramp = 1; ramp <= BLOCK_DEPTH_RAMP_MAX; ramp++) {
+    const row = [];
+    for (let depth = 1; depth <= BLOCK_DEPTH_MAX; depth++) {
+      row.push(blockShade(depth - 1, ramp));
+    }
+    BLOCK_DEPTH_COLORS.push(row);
+    BLOCK_DEPTH_CORNER_COLORS.push(blockShade(0.5, ramp));
+  }
+
+  // Цвет обычного блока по глубине в стене и по ширине градиента.
+  const blockDepthColor = (depth, ramp) => {
+    const d = Math.max(
+      1,
+      Math.min(BLOCK_DEPTH_MAX, Math.trunc(Number(depth)) || 1)
+    );
+    const w = Math.max(
+      1,
+      Math.min(BLOCK_DEPTH_RAMP_MAX, Math.trunc(Number(ramp)) || BLOCK_DEPTH_RAMP_MAX)
+    );
+    return BLOCK_DEPTH_COLORS[w - 1][d - 1];
+  };
+
+  // Цвет углового блока: усреднённый между краем и глубиной.
+  const blockCornerColor = (ramp) => {
+    const w = Math.max(
+      1,
+      Math.min(BLOCK_DEPTH_RAMP_MAX, Math.trunc(Number(ramp)) || BLOCK_DEPTH_RAMP_MAX)
+    );
+    return BLOCK_DEPTH_CORNER_COLORS[w - 1];
+  };
+
   // --- Урон по прочным блокам ---
   // Обычный удар снимает одну прочность: блок с прочностью N ломается
   // с N-го попадания.
@@ -760,78 +887,172 @@ Jumper.ctx = Jumper.canvas ? Jumper.canvas.getContext('2d', { alpha: false }) : 
   // Бомбы и «последний удар» ломают прочные блоки сразу.
   const DAMAGE_INSTANT = Infinity;
 
-  // --- Паттерны: сетка и раскладка по уровням ---
-  const PATTERN_GRID_COLS = 12;
-  const PATTERN_GRID_ROWS = 6;
-  // Частота паттерна: сколько копий паттерна ставится на уровне, где
-  // он попадает в окно появления. 1 — одна копия, 10 — десять копий
-  // (сколько влезет по ширине карты).
-  const PATTERN_FREQUENCY_MIN = 1;
-  const PATTERN_FREQUENCY_MAX = 10;
-  const PATTERN_FREQUENCY_DEFAULT = 3;
-  // Варианты рисунка паттерна: сколько их может быть у одного паттерна.
-  // Варианты нужны, чтобы копии паттерна не выглядели одинаково.
-  const PATTERN_VARIANTS_MAX = 10;
-  // Зазор между копиями паттернов (в клетках) и потолок на один уровень.
-  const PATTERN_GAP_CELLS = 4;
-  const PATTERN_MAX_PER_LEVEL = 12;
-  // Якорь паттерна: с какого края стены он начинается.
-  //   top    — сверху: паттерн ложится на поверхность стены;
-  //   bottom — снизу: паттерн уходит вглубь стены;
-  //   random — где получится.
-  const PATTERN_ANCHOR_TOP = 'top';
-  const PATTERN_ANCHOR_BOTTOM = 'bottom';
-  const PATTERN_ANCHOR_RANDOM = 'random';
-  // Ключ черновика паттернов в localStorage.
-  const PATTERNS_DRAFT_KEY = 'jumper.patterns.draft';
-  const PATTERNS_FILE_NAME = 'patterns.js';
+  // --- Юниты стены: квадратные блоки 1×1…6×6 с числом жизней ---
+  // Юнит — это квадрат из клеток: 1×1, 2×2, 3×3, 4×4, 5×5 или 6×6.
+  // Жизни юнита равны числу его единичных клеток: 2×2 — четыре жизни,
+  // 3×3 — девять, 4×4 — шестнадцать, 5×5 — двадцать пять, 6×6 — тридцать
+  // шесть. Каждый удар снимает столько жизней, сколько единичных клеток
+  // он накрыл: обычный удар накрывает одну клетку, сильный — сразу
+  // несколько. Когда жизни кончились, юнит распадается на части:
+  // чётный размер — на четыре равные части вдвое меньше, нечётный — на один
+  // крупный кусок (size−1)×(size−1) и одиночные блоки.
+  //   1×1 — одна жизнь: рассыпается в ничто;
+  //   2×2 — четыре жизни: распадается на четыре 1×1;
+  //   3×3 — девять жизней: распадается на 2×2 и пять 1×1;
+  //   4×4 — шестнадцать жизней: распадается на четыре 2×2;
+  //   5×5 — двадцать пять жизней: распадается на 4×4 и девять 1×1;
+  //   6×6 — тридцать шесть жизней: распадается на четыре 3×3.
+  // Сумма жизней детей всегда равна жизни родителя: разбитый юнит не
+  // становится проще — он просто распадается на мелкие куски.
+  const UNIT_TIERS = [
+    {
+      size: 1,
+      lives: 1,
+      fill: '#c3c7cc',
+      edge: '#a8adb4',
+      grid: 'rgba(255, 255, 255, 0.07)',
+      name: 'одиночный',
+    },
+    {
+      size: 2,
+      lives: 4,
+      fill: '#7f878f',
+      edge: '#727a82',
+      grid: 'rgba(255, 255, 255, 0.07)',
+      name: 'двойной',
+    },
+    {
+      size: 3,
+      lives: 9,
+      fill: '#788087',
+      edge: '#6b737a',
+      grid: 'rgba(255, 255, 255, 0.07)',
+      name: 'тройной',
+    },
+    {
+      size: 4,
+      lives: 16,
+      fill: '#6c747a',
+      edge: '#5f676d',
+      grid: 'rgba(255, 255, 255, 0.07)',
+      name: 'четверной',
+    },
+    {
+      size: 5,
+      lives: 25,
+      fill: '#61686f',
+      edge: '#545b62',
+      grid: 'rgba(255, 255, 255, 0.07)',
+      name: 'пятерной',
+    },
+    {
+      size: 6,
+      lives: 36,
+      fill: '#5e656c',
+      edge: '#51585f',
+      grid: 'rgba(255, 255, 255, 0.07)',
+      name: 'шестерной',
+    },
+  ];
+  const UNIT_BY_SIZE = new Map(UNIT_TIERS.map((tier) => [tier.size, tier]));
 
-  // --- Редактор паттернов ---
-  const EDITOR_CELL_SIZE = 34;
-  const EDITOR_GRID_BG = '#1b2129';
-  const EDITOR_GRID_LINE = '#2c3540';
-  const EDITOR_GRID_LINE_STRONG = '#3d4956';
-  const EDITOR_CANVAS_BG = '#0d1116';
-  // Клетка-дыра в редакторе: пустой фон и крестик.
-  const EDITOR_HOLE_BG = '#12161c';
-  const EDITOR_HOLE_MARK = '#59636f';
-  // Сортировка списка паттернов в редакторе:
-  //   order       — как добавлены (порядок файла);
-  //   window-start — по началу окна появления;
-  //   window-end  — по концу окна появления;
-  //   frequency   — по частоте;
-  //   levels      — по первому точечному уровню;
-  //   name        — по названию.
-  const EDITOR_SORT_ORDER = 'order';
-  const EDITOR_SORT_WINDOW_START = 'window-start';
-  const EDITOR_SORT_WINDOW_END = 'window-end';
-  const EDITOR_SORT_FREQUENCY = 'frequency';
-  const EDITOR_SORT_LEVELS = 'levels';
-  const EDITOR_SORT_NAME = 'name';
-  // Полоска активности паттерна в списке редактора — как таймлайн
-  // в After Effects: окно появления, точки и исключения.
-  const EDITOR_STRIPE_WIDTH = 720;
-  const EDITOR_STRIPE_HEIGHT = 28;
-  const EDITOR_STRIPE_PAD = 8;
-  // Высота полосы окна (верх) и дорожки точек/исключений (низ).
-  const EDITOR_STRIPE_BAR_H = 10;
-  const EDITOR_STRIPE_TRACK_H = 8;
-  const EDITOR_STRIPE_GAP = 4;
-  // Ширина захвата края окна при перетаскивании (в пикселях).
-  const EDITOR_STRIPE_EDGE = 7;
-  // Цвета полоски.
-  const EDITOR_STRIPE_BG = '#0d1116';
-  const EDITOR_STRIPE_TRACK = '#1b2129';
-  const EDITOR_STRIPE_TICK = '#3d4956';
-  const EDITOR_STRIPE_TICK_STRONG = '#6b7887';
-  const EDITOR_STRIPE_WINDOW_EDGE = '#ffd34e';
-  const EDITOR_STRIPE_LEVEL = '#6fb1ff';
-  const EDITOR_STRIPE_EXCLUDE = '#ff7b72';
-  const EDITOR_STRIPE_TEXT = 'rgba(255, 255, 255, 0.55)';
-  const EDITOR_STRIPE_BAR = 'rgba(255, 211, 78, 0.28)';
-  const EDITOR_STRIPE_BAR_ACTIVE = 'rgba(255, 211, 78, 0.5)';
-  // Высота линейки уровней над списком паттернов.
-  const EDITOR_STRIPE_RULER_H = 16;
+  // --- Уровни: с какого уровня размер встречается на стене ---
+  // unlockLevel — уровень, с которого размер встречается на стене;
+  // countStep — через сколько уровней добавляется ещё один ареал;
+  // countMax — сколько ареалов такого размера бывает в итоге.
+  const UNIT_TIER_LEVELS = [
+    { size: 2, unlockLevel: 2, countStep: 2, countMax: 16 },
+    { size: 3, unlockLevel: 8, countStep: 3, countMax: 12 },
+    { size: 4, unlockLevel: 16, countStep: 3, countMax: 5 },
+    { size: 5, unlockLevel: 24, countStep: 4, countMax: 4 },
+    { size: 6, unlockLevel: 30, countStep: 5, countMax: 3 },
+  ];
 
-  Jumper.config = { FIXED_STEP_MS, MAX_STEPS_PER_FRAME, FIELD_ROWS, GROUND_EMPTY_ROWS, BLOCK_SIZE, BLOCK_GAP, BASE_CELL, BLOCK_CELL_RATIO, GRAVITY, MAX_FALL_SPEED, JUMP_VELOCITY, MAX_AIR_SPEED, AIR_CONTROL, AIR_DAMPING, MAX_JUMPS, BOUNCE_COUNT, BOUNCE_RESTITUTION, BOUNCE_MIN_SPEED, POWER_MIN, POWER_MAX, POWER_REF_HEIGHT, JUMP_CHAIN_HEIGHT, CRATER_RADIUS_MIN_PX, CRATER_RADIUS_MAX_PX, craterRadiusPx, craterRadiiPx, UPGRADE_LEVEL_MIN, UPGRADE_LEVEL_MAX, RADIUS_UPGRADE_STEP_PX, ABILITY_BOX_DURATION_MIN_MS, ABILITY_BOX_DURATION_MAX_MS, ABILITY_LIGHTNING_MARKS, ABILITY_MARK_RADIUS_RATIO, ABILITY_MARK_WARN_MS, ABILITY_STRIKE_INTERVAL_SLOW_MS, ABILITY_STRIKE_INTERVAL_FAST_MS, ABILITY_LIGHTNING_MS, ABILITY_LIGHTNING_LINGER_MS, ABILITY_LIGHTNING_ZIG_SPACING, ABILITY_LIGHTNING_ZIG_MIN, ABILITY_LIGHTNING_ZIG_MAX, ABILITY_LIGHTNING_ZIG_AMP_MIN, ABILITY_LIGHTNING_ZIG_AMP_MAX, ABILITY_LIGHTNING_BLOCK_RADIUS_MIN, ABILITY_LIGHTNING_BLOCK_RADIUS_MAX, ABILITY_LIGHTNING_MAX_BLOCKS, ABILITY_STRIKE_HOLD_MS, BONUS_REACH_SAFETY, SCALE_PORTRAIT_CELL_MIN, PORTRAIT_FULL_SCALE, portraitness, jumpHeightPx, THIRD_JUMP_HEIGHT_PX, scaleCellFor, viewScaleFor, blockSizeFor, blockGapFor, ballRadiusFor, CAMERA_LERP, CAMERA_TOP_MARGIN, CAMERA_SOFT_FOLLOW, CAMERA_REF_CANVAS_H, CAMERA_HEADROOM, CAMERA_X_LERP, CAMERA_X_EDGE_MARGIN, CAMERA_X_MAP_MARGIN_RATIO, CAMERA_X_MAP_MARGIN_MIN, CAMERA_X_MAP_MARGIN_MAX, STRIPE_PARALLAX, STRIPE_BOTTOM_TRANSPARENCY, STRIPE_TOP_TRANSPARENCY, STRIPE_BOTTOM_HEIGHT_CELLS, STRIPE_TOP_HEIGHT_CELLS, STRIPE_COUNT, STRIPE_CAM_PEAK, STRIPE_REST_OFFSET, STRIPE_SCALE_HEIGHT_PX, STRIPE_LAYOUT, LEVEL_MIN, LEVEL_MAX, MAP_COLS_MIN, MAP_COLS_MAX, mapColsForLevel, ISLAND_WIDTH_MIN_CELLS, ISLAND_WIDTH_MAX_CELLS, ISLAND_EDGE_MARGIN_CELLS, ISLAND_MIN_GAP_CELLS, ISLAND_BLOCK_GAP_CELLS, ISLAND_CELLS_PER_ISLAND, ISLAND_MAX_COUNT, COLOR_ISLAND, COLOR_ISLAND_EDGE, BONUS_RADIUS_CELLS, bonusRadiusFor, BONUS_ZONE_BOTTOM_CELLS, BONUS_MIN_DIST_TO_BLOCKS, BONUS_MAX_ACTIVE, BONUS_SLOT_COUNT, BONUS_MIN_DIST_PX, BONUS_SPAWN_MIN_MS, BONUS_SPAWN_MAX_MS, BONUS_MULTIPLIERS, BONUS_MULTIPLIER_JUMPS, BONUS_HEIGHT_PEAK_PROB, BONUS_MULTIPLIER_WEIGHTS, BONUS_LIFETIME_MS, BONUS_EXPIRE_WARN_MS, BONUS_TYPES, BONUS_SPAWN_POOL, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_CELLS, BOX_MIN_DIST_FRACTION, BOX_MIN_DIST_MIN_CELLS, BOX_EDGE_MARGIN_CELLS, BOX_CELLS_PER_BOX, BOX_COUNT_MIN, BOX_COUNT_MAX, BOX_ZONE_SEARCH_CELLS, BOX_COLOR_FILL, BOX_COLOR_BORDER, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_CHANGE_MS, BOX_COLOR_CHANGE_RANDOM_MS, BOX_COLOR_WARN_MS, BOX_COLOR_CHANGE_POOL, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_BLINK_RATE_SLOW, BOX_BLINK_RATE_FAST, BOX_BLINK_FAST_AT_MS, BOX_BLINK_CURVE, blinkRate, BOX_LEVEL_MIN, BOX_LEVEL_MAX, BOX_LEVEL_POWER_STEP, boxLevelPower, boxLevelSizeScale, boxLevelProgress, PURPLE_DURATION_MS, PURPLE_RADIUS_CELLS, purpleRadiusFor, COLOR_PURPLE, COLOR_PURPLE_RING_BG, PURPLE_BOUNCE_HEIGHT_JUMPS, PURPLE_BOUNCE_HEIGHT_FACTOR_MIN, purpleBounceHeightJumps, purpleBounceVelocity, ARCADE_MAX_BALLS, ARCADE_TOTAL_BALLS, ARCADE_BALL_RADIUS_CELLS_MIN, ARCADE_BALL_RADIUS_CELLS_MAX, arcadeBallRadiusFor, ARCADE_BALL_SPEED_MIN, ARCADE_BALL_SPEED_MAX, ARCADE_BLAST_CELLS_MIN, ARCADE_BLAST_CELLS_MAX, ARCADE_ANGLE_MIN_DEG, ARCADE_ANGLE_MAX_DEG, COLOR_BROWN, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, WHITE_MODE_CHARGES, WHITE_RADIUS_MULTIPLIER, WHITE_PENETRATION_RATIO, WHITE_PENETRATION_EASING, WHITE_PENETRATION_STOP_DISTANCE, WHITE_DOT_RADIUS, COLOR_WHITE, WHITE_DRILL_LEAD, WHITE_DRILL_HALF_WIDTH, WHITE_DRILL_MAX_STEP, WHITE_DRILL_SPARKS, WHITE_DRILL_SPARK_SPEED, WHITE_DRILL_SPARK_LIFE, WHITE_DRILL_GLOW_RADIUS, BLACK_PLATFORM_BLOCKS_MIN, BLACK_PLATFORM_BLOCKS_MAX, BLACK_BOUNCE_VELOCITY, COLOR_BLACK, COLOR_HEART, COLOR_PLATFORM, COLOR_PLATFORM_COLUMN, BOMB_FUSE_MS, BOMB_BLINK_MAX_MS, BOMB_BLINK_MIN_MS, BOMB_CIRCLE_COUNT, BOMB_CIRCLE_INTERVAL_MS, BOMB_CIRCLE_JITTER_MS, BOMB_CIRCLE_LIFE_MS, BOMB_CIRCLE_GROWTH_MS, BOMB_CIRCLE_RADIUS_RATIO, BOMB_CIRCLE_SIZE_MIN, BOMB_CIRCLE_SIZE_MAX, BOMB_CIRCLE_GROWTH_EXP, BOMB_FRAGMENT_SPREAD_X_CELLS, BOMB_FRAGMENT_SPREAD_Y_CELLS, BOMB_SPREAD_COUNT_SCALE, BOMB_BLAST_RADIUS_CELLS, BOMB_SHARD_COUNT, BOMB_SHARD_SPEED_MIN, BOMB_SHARD_SPEED_MAX, BOMB_SHARD_SPEED_BOOST_MIN, BOMB_SHARD_SPEED_BOOST_MAX, BOMB_SHARD_SPEED_RAMP_MS, BOMB_SHARD_CULL_MARGIN, BOMB_SHARD_HORIZONTAL_BIAS, BOMB_SHARD_SIDE_SPREAD_DEG, BOMB_SHARD_SPAWN_OFFSET_CELLS, BOMB_SHARD_ANGLE_JITTER, BOMB_SHARD_SCATTER_RADIUS_RATIO, BOMB_SHARD_DESTRUCTION_RADIUS, BOMB_SHARD_LIFE_MS, BOMB_SHARD_FADE_MS, BOMB_SHARD_SIZE, BOMB_FLASH_MS, BOMB_STUN_MS, BOMB_LEVEL_MAX_STRENGTH, bombLevelStrength, COLOR_BOMB, COLOR_BOMB_CIRCLE, COLOR_LIGHTNING_BOX, LAST_STRIKE_START_DELAY_MS, LAST_STRIKE_SECTOR_CELLS, LAST_STRIKE_COVERAGE, LAST_STRIKE_PAN_MS, LAST_STRIKE_CELLS_PER_STACK, LAST_STRIKE_BOMBS_PER_STACK, LAST_STRIKE_STACK_STEP_MIN_MS, LAST_STRIKE_STACK_STEP_MAX_MS, LAST_STRIKE_STACK_SPREAD_MAX_MS, LAST_STRIKE_STACK_MERGE, LAST_STRIKE_BOMB_SPEED_MIN, LAST_STRIKE_BOMB_SPEED_MAX, LAST_STRIKE_BOMB_RADIUS, LAST_STRIKE_STACK_HALF_WIDTH_MIN, LAST_STRIKE_STACK_HALF_WIDTH_MAX, LAST_STRIKE_EDGE_JITTER, LAST_STRIKE_FUSE_MIN_MS, LAST_STRIKE_FUSE_MAX_MS, LAST_STRIKE_BLAST_LIFE_MS, COLOR_LAST_BOX, COLOR_LAST_BOMB, BOX_GLOW_HITS, BOX_GLOW_RED_COLOR, BOX_GLOW_RED_MAX_ALPHA, BOX_GLOW_RED_MIN_ALPHA, INFECTION_MAX, INFECTION_STEP_MIN_MS, INFECTION_STEP_MAX_MS, COLOR_INFECTED, PARTICLE_LIFE_MS, PARTICLE_COLORS, PARTICLE_GRAVITY, PARTICLE_TIME_SCALE, MINI_BALLS_ACTIVATIONS, MINI_BALL_COUNT, MINI_BALL_RADIUS, MINI_BALL_BLAST_RADIUS_CELLS, MINI_BALL_SPEEDS, MINI_BALL_SPAWN_STEP_MS, TRAIL_LENGTH, TRAIL_DURATION, TRAIL_FADE_ON_LAND, TRAIL_SEGMENTS, TRAIL_SEGMENT_COLORS, INDICATOR_SMOOTHING, LEVEL_SCREEN_SMOOTHING, COLOR_BG, COLOR_BLOCK, COLOR_MAP_EDGE, COLOR_MAP_EDGE_LINE, COLOR_STRIPE, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, COLOR_TRAIL, COLOR_TRAIL_FADE, COLOR_JUMP_DOT_ON, COLOR_JUMP_DOT_OFF, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_ABILITY_MARK, COLOR_ABILITY_MARK_STROKE, COLOR_ABILITY_MARK_BOLT, COLOR_ABILITY_LIGHTNING, COLOR_ABILITY_LIGHTNING_GLOW, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, DURABLE_HP_MIN, DURABLE_HP_MAX, COLOR_DURABLE, DURABLE_SPARK_COUNT, DURABLE_SPARK_LIFE_MS, DURABLE_SPARK_SPEED_MIN, DURABLE_SPARK_SPEED_MAX, durableColor, DAMAGE_CRATER, DAMAGE_DRILL, DAMAGE_INFECTION, DAMAGE_INSTANT, PATTERN_GRID_COLS, PATTERN_GRID_ROWS, PATTERN_FREQUENCY_MIN, PATTERN_FREQUENCY_MAX, PATTERN_FREQUENCY_DEFAULT, PATTERN_VARIANTS_MAX, PATTERN_GAP_CELLS, PATTERN_MAX_PER_LEVEL, PATTERN_ANCHOR_TOP, PATTERN_ANCHOR_BOTTOM, PATTERN_ANCHOR_RANDOM, PATTERNS_DRAFT_KEY, PATTERNS_FILE_NAME, EDITOR_CELL_SIZE, EDITOR_GRID_BG, EDITOR_GRID_LINE, EDITOR_GRID_LINE_STRONG, EDITOR_CANVAS_BG, EDITOR_HOLE_BG, EDITOR_HOLE_MARK, EDITOR_STRIPE_WIDTH, EDITOR_STRIPE_HEIGHT, EDITOR_STRIPE_PAD, EDITOR_STRIPE_BAR_H, EDITOR_STRIPE_TRACK_H, EDITOR_STRIPE_GAP, EDITOR_STRIPE_EDGE, EDITOR_STRIPE_BG, EDITOR_STRIPE_TRACK, EDITOR_STRIPE_TICK, EDITOR_STRIPE_TICK_STRONG, EDITOR_STRIPE_WINDOW_EDGE, EDITOR_STRIPE_LEVEL, EDITOR_STRIPE_EXCLUDE, EDITOR_STRIPE_TEXT, EDITOR_STRIPE_BAR, EDITOR_STRIPE_BAR_ACTIVE, EDITOR_STRIPE_RULER_H, EDITOR_SORT_ORDER, EDITOR_SORT_WINDOW_START, EDITOR_SORT_WINDOW_END, EDITOR_SORT_FREQUENCY, EDITOR_SORT_LEVELS, EDITOR_SORT_NAME };
+  // --- Оболочка ареала ---
+  // Вокруг ядра стоят юниты меньшего размера: слои идут наружу по
+  // уменьшению, и чем крупнее ядро, тем больше слоёв. Оболочка прижимается
+  // к ядру вплотную: между ядром и блоками оболочки не остаётся мелких
+  // затычек.
+  //
+  // Каждый вариант — цепочка слоёв от ядра наружу: первый слой примыкает
+  // к ядру, следующий стоит снаружи от него. Варианты выпадают случайно,
+  // поэтому кластеры одного размера не выглядят одинаково, а вес задаёт,
+  // как часто выпадает вариант.
+  //
+  //   4 4 | 9 9 9 | 2 5 | 9 9 9 | 4 4   — ядро 5×5, слои 3×3 и 2×2
+  //   4 4 | 9 9 9 | 2 5 | 9 9 9 | 4 4
+  //   . . | . . . | 2 5 | . . . | . .
+  //
+  // Пустой список слоёв — ядро стоит без оболочки: у ядра 2×2 оболочки
+  // нет вовсе (мелочь живёт поодиночке), у ядра 3×3 она бывает, но не
+  // всегда — иначе стена из «4-9-4» читалась бы одинаково.
+  const UNIT_SHELL_LAYERS = {
+    2: [{ layers: [], weight: 1 }],
+    3: [{ layers: [2], weight: 1 }, { layers: [], weight: 2 }],
+    4: [{ layers: [3, 2], weight: 2 }, { layers: [3], weight: 1 }],
+    5: [{ layers: [3, 2], weight: 2 }, { layers: [3], weight: 1 }],
+    6: [{ layers: [4, 3, 2], weight: 1 }, { layers: [3, 2], weight: 2 }, { layers: [3], weight: 1 }],
+  };
+
+  // --- Бюджет сложности ---
+  // Уровень задаёт, сколько клеток стены отдано под усиленные блоки.
+  // Бюджет растёт плавно: на первых уровнях усиленного почти нет, на
+  // последнем под него отдаётся меньше седьмой части стены — крупных
+  // блоков на стене не должно быть слишком много.
+  const UNIT_BUDGET_START = 4;
+  const UNIT_BUDGET_RATIO = 0.14;
+  const UNIT_BUDGET_POWER = 1.5;
+
+  // Доля бюджета, зарезервированная под мелкие ареалы (размер не больше
+  // UNIT_BUDGET_SMALL_MAX). Без резерва появление нового крупного
+  // размера вытесняло бы мелкие ареалы со стены целиком — а мелочь
+  // на стене нужна: она отличает ареал от обычной стены.
+  const UNIT_BUDGET_SMALL_SHARE = 0.5;
+  const UNIT_BUDGET_SMALL_MAX = 3;
+
+  // Сколько клеток вокруг старта шарика должно остаться без ареалов:
+  // шарик не должен появляться прямо на сильном юните.
+  const UNIT_AREA_START_MARGIN = 3;
+
+  // Зазор между кластерами в клетках: соседние кластеры не должны
+  // смыкаться в один ком, каждый остаётся отдельным цельным блоком.
+  const UNIT_AREA_GAP = 1;
+
+  // Сколько миллисекунд юнит мигает после удара.
+  const UNIT_FLASH_MS = 140;
+
+  // Цвет вспышки после удара.
+  const UNIT_FLASH_COLOR = 'rgba(255, 255, 255, 0.35)';
+
+  // Зазор между юнитами в мировых пикселях: как в основной игре, блок
+  // занимает 15/17 клетки, зазор — 2/17. Один и тот же для всех размеров:
+  // иначе мелкие блоки слипались бы в одну полосу, а крупные висели бы
+  // на воздухе.
+  const UNIT_GAP_PX = 2;
+
+  // Толщина рамки юнита. Тоже одна для всех размеров: обводка мелких
+  // блоков не должна быть жирнее обводки крупных.
+  const UNIT_EDGE_WIDTH = 0.6;
+
+  // Число жизней: цвет и стиль у всех размеров одинаковые — белые
+  // цифры с тёмным контуром, чтобы читаться на любой заливке.
+  const UNIT_TEXT_COLOR = '#ffffff';
+  const UNIT_TEXT_HALO = 'rgba(0, 0, 0, 0.75)';
+  // Шрифт цифры: сначала системный шрифт телефона (Roboto), потом
+  // десктопный — цифры выглядят одинаково приятно везде.
+  const UNIT_TEXT_FONT = 'Roboto, "Segoe UI", Arial, sans-serif';
+  // Размер шрифта числа жизней: считается от стороны юнита.
+  const UNIT_TEXT_RATIO = 0.78;
+  const UNIT_TEXT_MIN_PX = 13;
+  const UNIT_TEXT_MAX_PX = 112;
+  // Доля ширины юнита, которую может занять число: двузначное («16», «25»,
+  // «36») не должно вылезать за края блока.
+  const UNIT_TEXT_MAX_WIDTH_RATIO = 0.9;
+  // Толщина контура цифры: фиксированная, одинаковая для всех размеров.
+  const UNIT_TEXT_HALO_WIDTH = 2;
+  // Перелив цифры: сверху чисто белый, снизу чуть темнее — цифра выглядит
+  // объёмной, а не наклейкой.
+  const UNIT_TEXT_GRADIENT = [UNIT_TEXT_COLOR, '#dfe3e7'];
+
+  Jumper.config = { FIXED_STEP_MS, MAX_STEPS_PER_FRAME, FIELD_ROWS, GROUND_EMPTY_ROWS, BLOCK_SIZE, BLOCK_GAP, BASE_CELL, BLOCK_CELL_RATIO, GRAVITY, MAX_FALL_SPEED, JUMP_VELOCITY, MAX_AIR_SPEED, AIR_CONTROL, AIR_DAMPING, MAX_JUMPS, BOUNCE_COUNT, BOUNCE_RESTITUTION, BOUNCE_MIN_SPEED, POWER_MIN, POWER_MAX, POWER_REF_HEIGHT, JUMP_CHAIN_HEIGHT, CRATER_RADIUS_MIN_PX, CRATER_RADIUS_MAX_PX, craterRadiusPx, craterRadiiPx, UPGRADE_LEVEL_MIN, UPGRADE_LEVEL_MAX, RADIUS_UPGRADE_STEP_PX, ABILITY_BOX_DURATION_MIN_MS, ABILITY_BOX_DURATION_MAX_MS, ABILITY_LIGHTNING_MARKS, ABILITY_MARK_RADIUS_RATIO, ABILITY_MARK_WARN_MS, ABILITY_STRIKE_INTERVAL_SLOW_MS, ABILITY_STRIKE_INTERVAL_FAST_MS, ABILITY_LIGHTNING_MS, ABILITY_LIGHTNING_LINGER_MS, ABILITY_LIGHTNING_ZIG_SPACING, ABILITY_LIGHTNING_ZIG_MIN, ABILITY_LIGHTNING_ZIG_MAX, ABILITY_LIGHTNING_ZIG_AMP_MIN, ABILITY_LIGHTNING_ZIG_AMP_MAX, ABILITY_LIGHTNING_BLOCK_RADIUS_MIN, ABILITY_LIGHTNING_BLOCK_RADIUS_MAX, ABILITY_LIGHTNING_MAX_BLOCKS, ABILITY_STRIKE_HOLD_MS, BONUS_REACH_SAFETY, SCALE_PORTRAIT_CELL_MIN, PORTRAIT_FULL_SCALE, portraitness, jumpHeightPx, THIRD_JUMP_HEIGHT_PX, scaleCellFor, viewScaleFor, blockSizeFor, blockGapFor, ballRadiusFor, CAMERA_LERP, CAMERA_TOP_MARGIN, CAMERA_SOFT_FOLLOW, CAMERA_REF_CANVAS_H, CAMERA_HEADROOM, CAMERA_X_LERP, CAMERA_X_EDGE_MARGIN, CAMERA_X_MAP_MARGIN_RATIO, CAMERA_X_MAP_MARGIN_MIN, CAMERA_X_MAP_MARGIN_MAX, STRIPE_PARALLAX, STRIPE_BOTTOM_TRANSPARENCY, STRIPE_TOP_TRANSPARENCY, STRIPE_BOTTOM_HEIGHT_CELLS, STRIPE_TOP_HEIGHT_CELLS, STRIPE_COUNT, STRIPE_CAM_PEAK, STRIPE_REST_OFFSET, STRIPE_SCALE_HEIGHT_PX, STRIPE_LAYOUT, LEVEL_MIN, LEVEL_MAX, MAP_COLS_MIN, MAP_COLS_MAX, mapColsForLevel, ISLAND_WIDTH_MIN_CELLS, ISLAND_WIDTH_MAX_CELLS, ISLAND_EDGE_MARGIN_CELLS, ISLAND_MIN_GAP_CELLS, ISLAND_BLOCK_GAP_CELLS, ISLAND_CELLS_PER_ISLAND, ISLAND_MAX_COUNT, COLOR_ISLAND, COLOR_ISLAND_EDGE, BONUS_RADIUS_CELLS, bonusRadiusFor, BONUS_ZONE_BOTTOM_CELLS, BONUS_MIN_DIST_TO_BLOCKS, BONUS_MAX_ACTIVE, BONUS_SLOT_COUNT, BONUS_MIN_DIST_PX, BONUS_SPAWN_MIN_MS, BONUS_SPAWN_MAX_MS, BONUS_MULTIPLIERS, BONUS_MULTIPLIER_JUMPS, BONUS_HEIGHT_PEAK_PROB, BONUS_MULTIPLIER_WEIGHTS, BONUS_LIFETIME_MS, BONUS_EXPIRE_WARN_MS, BONUS_TYPES, BONUS_SPAWN_POOL, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_CELLS, BOX_MIN_DIST_FRACTION, BOX_MIN_DIST_MIN_CELLS, BOX_EDGE_MARGIN_CELLS, BOX_CELLS_PER_BOX, BOX_COUNT_MIN, BOX_COUNT_MAX, BOX_ZONE_SEARCH_CELLS, BOX_COLOR_FILL, BOX_COLOR_BORDER, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_CHANGE_MS, BOX_COLOR_CHANGE_RANDOM_MS, BOX_COLOR_WARN_MS, BOX_COLOR_CHANGE_POOL, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_BLINK_RATE_SLOW, BOX_BLINK_RATE_FAST, BOX_BLINK_FAST_AT_MS, BOX_BLINK_CURVE, blinkRate, BOX_LEVEL_MIN, BOX_LEVEL_MAX, BOX_LEVEL_POWER_STEP, boxLevelPower, boxLevelSizeScale, boxLevelProgress, PURPLE_DURATION_MS, PURPLE_RADIUS_CELLS, purpleRadiusFor, COLOR_PURPLE, COLOR_PURPLE_RING_BG, PURPLE_BOUNCE_HEIGHT_JUMPS, PURPLE_BOUNCE_HEIGHT_FACTOR_MIN, purpleBounceHeightJumps, purpleBounceVelocity, ARCADE_MAX_BALLS, ARCADE_TOTAL_BALLS, ARCADE_BALL_RADIUS_CELLS_MIN, ARCADE_BALL_RADIUS_CELLS_MAX, arcadeBallRadiusFor, ARCADE_BALL_SPEED_MIN, ARCADE_BALL_SPEED_MAX, ARCADE_BLAST_CELLS_MIN, ARCADE_BLAST_CELLS_MAX, ARCADE_ANGLE_MIN_DEG, ARCADE_ANGLE_MAX_DEG, COLOR_BROWN, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, WHITE_MODE_CHARGES, WHITE_RADIUS_MULTIPLIER, WHITE_PENETRATION_RATIO, WHITE_PENETRATION_EASING, WHITE_PENETRATION_STOP_DISTANCE, WHITE_DOT_RADIUS, COLOR_WHITE, WHITE_DRILL_LEAD, WHITE_DRILL_HALF_WIDTH, WHITE_DRILL_MAX_STEP, WHITE_DRILL_SPARKS, WHITE_DRILL_SPARK_SPEED, WHITE_DRILL_SPARK_LIFE, WHITE_DRILL_GLOW_RADIUS, BLACK_PLATFORM_BLOCKS_MIN, BLACK_PLATFORM_BLOCKS_MAX, BLACK_BOUNCE_VELOCITY, COLOR_BLACK, COLOR_HEART, COLOR_PLATFORM, COLOR_PLATFORM_COLUMN, BOMB_FUSE_MS, BOMB_BLINK_MAX_MS, BOMB_BLINK_MIN_MS, BOMB_CIRCLE_COUNT, BOMB_CIRCLE_INTERVAL_MS, BOMB_CIRCLE_JITTER_MS, BOMB_CIRCLE_LIFE_MS, BOMB_CIRCLE_GROWTH_MS, BOMB_CIRCLE_RADIUS_RATIO, BOMB_CIRCLE_SIZE_MIN, BOMB_CIRCLE_SIZE_MAX, BOMB_CIRCLE_GROWTH_EXP, BOMB_FRAGMENT_SPREAD_X_CELLS, BOMB_FRAGMENT_SPREAD_Y_CELLS, BOMB_SPREAD_COUNT_SCALE, BOMB_BLAST_RADIUS_CELLS, BOMB_SHARD_COUNT, BOMB_SHARD_SPEED_MIN, BOMB_SHARD_SPEED_MAX, BOMB_SHARD_SPEED_BOOST_MIN, BOMB_SHARD_SPEED_BOOST_MAX, BOMB_SHARD_SPEED_RAMP_MS, BOMB_SHARD_CULL_MARGIN, BOMB_SHARD_HORIZONTAL_BIAS, BOMB_SHARD_SIDE_SPREAD_DEG, BOMB_SHARD_SPAWN_OFFSET_CELLS, BOMB_SHARD_ANGLE_JITTER, BOMB_SHARD_SCATTER_RADIUS_RATIO, BOMB_SHARD_DESTRUCTION_RADIUS, BOMB_SHARD_LIFE_MS, BOMB_SHARD_FADE_MS, BOMB_SHARD_SIZE, BOMB_FLASH_MS, BOMB_STUN_MS, BOMB_LEVEL_MAX_STRENGTH, bombLevelStrength, COLOR_BOMB, COLOR_BOMB_CIRCLE, COLOR_LIGHTNING_BOX, LAST_STRIKE_START_DELAY_MS, LAST_STRIKE_SECTOR_CELLS, LAST_STRIKE_COVERAGE, LAST_STRIKE_PAN_MS, LAST_STRIKE_CELLS_PER_STACK, LAST_STRIKE_BOMBS_PER_STACK, LAST_STRIKE_STACK_STEP_MIN_MS, LAST_STRIKE_STACK_STEP_MAX_MS, LAST_STRIKE_STACK_SPREAD_MAX_MS, LAST_STRIKE_STACK_MERGE, LAST_STRIKE_BOMB_SPEED_MIN, LAST_STRIKE_BOMB_SPEED_MAX, LAST_STRIKE_BOMB_RADIUS, LAST_STRIKE_STACK_HALF_WIDTH_MIN, LAST_STRIKE_STACK_HALF_WIDTH_MAX, LAST_STRIKE_EDGE_JITTER, LAST_STRIKE_FUSE_MIN_MS, LAST_STRIKE_FUSE_MAX_MS, LAST_STRIKE_BLAST_LIFE_MS, COLOR_LAST_BOX, COLOR_LAST_BOMB, BOX_GLOW_HITS, BOX_GLOW_RED_COLOR, BOX_GLOW_RED_MAX_ALPHA, BOX_GLOW_RED_MIN_ALPHA, INFECTION_MAX, INFECTION_STEP_MIN_MS, INFECTION_STEP_MAX_MS, COLOR_INFECTED, PARTICLE_LIFE_MS, PARTICLE_COLORS, PARTICLE_GRAVITY, PARTICLE_TIME_SCALE, MINI_BALLS_ACTIVATIONS, MINI_BALL_COUNT, MINI_BALL_RADIUS, MINI_BALL_BLAST_RADIUS_CELLS, MINI_BALL_SPEEDS, MINI_BALL_SPAWN_STEP_MS, TRAIL_LENGTH, TRAIL_DURATION, TRAIL_FADE_ON_LAND, TRAIL_SEGMENTS, TRAIL_SEGMENT_COLORS, INDICATOR_SMOOTHING, LEVEL_SCREEN_SMOOTHING, COLOR_BG, COLOR_BLOCK, COLOR_MAP_EDGE, COLOR_MAP_EDGE_LINE, COLOR_STRIPE, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, COLOR_TRAIL, COLOR_TRAIL_FADE, COLOR_JUMP_DOT_ON, COLOR_JUMP_DOT_OFF, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_ABILITY_MARK, COLOR_ABILITY_MARK_STROKE, COLOR_ABILITY_MARK_BOLT, COLOR_ABILITY_LIGHTNING, COLOR_ABILITY_LIGHTNING_GLOW, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, DURABLE_HP_MIN, DURABLE_HP_MAX, COLOR_DURABLE, DURABLE_SPARK_COUNT, DURABLE_SPARK_LIFE_MS, DURABLE_SPARK_SPEED_MIN, DURABLE_SPARK_SPEED_MAX, durableColor, BLOCK_DEPTH_MAX_DARKEN, BLOCK_DEPTH_CONTRAST, BLOCK_DEPTH_RAMP_MAX, BLOCK_DEPTH_MAX, BLOCK_DEPTH_COLORS, BLOCK_DEPTH_CORNER_COLORS, blockDepthColor, blockCornerColor, blockDepthFactor, blockCornerFactor, unitDepthFactor, unitCornerFactor, UNIT_DEPTH_DARKEN_RATIO, shadeColor, DAMAGE_CRATER, DAMAGE_DRILL, DAMAGE_INFECTION, DAMAGE_INSTANT, UNIT_TIERS, UNIT_BY_SIZE, UNIT_TIER_LEVELS, UNIT_SHELL_LAYERS, UNIT_BUDGET_START, UNIT_BUDGET_RATIO, UNIT_BUDGET_POWER, UNIT_BUDGET_SMALL_SHARE, UNIT_BUDGET_SMALL_MAX, UNIT_AREA_START_MARGIN, UNIT_AREA_GAP, UNIT_FLASH_MS, UNIT_FLASH_COLOR, UNIT_GAP_PX, UNIT_EDGE_WIDTH, UNIT_TEXT_COLOR, UNIT_TEXT_HALO, UNIT_TEXT_FONT, UNIT_TEXT_RATIO, UNIT_TEXT_MIN_PX, UNIT_TEXT_MAX_PX, UNIT_TEXT_MAX_WIDTH_RATIO, UNIT_TEXT_HALO_WIDTH, UNIT_TEXT_GRADIENT };
 })();

@@ -17,7 +17,10 @@ window.Jumper = window.Jumper || {};
     const cx = b.x + b.width / 2;
     const cy = b.y + b.height / 2;
     // Цвет искр — цвет блока после удара, то есть по оставшейся прочности.
-    const color = durableColor(b.hp === undefined ? 1 : b.hp);
+    // У составного юнита свой цвет: он не меняется от удара.
+    const color = b.unit
+      ? Jumper.units.tierFor(b.unit.size).fill
+      : durableColor(b.hp === undefined ? 1 : b.hp);
     for (let i = 0; i < DURABLE_SPARK_COUNT; i++) {
       const angle = Math.random() * Math.PI * 2;
       const speed = DURABLE_SPARK_SPEED_MIN

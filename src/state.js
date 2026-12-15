@@ -44,8 +44,8 @@ window.Jumper = window.Jumper || {};
     boxes: [],
     platforms: [],
     islands: [],
-    // Паттерны, поставленные на текущем уровне (для отладки).
-    patterns: [],
+    // Составные юниты стены: у каждого общий счётчик жизней.
+    units: [],
     number: 1,
     blockCountsByCol: [],
     totalBlocks: 0,

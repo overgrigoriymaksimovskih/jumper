@@ -26,7 +26,9 @@ window.Jumper = window.Jumper || {};
         const db = (b.x + b.width / 2 - cx) ** 2 + (b.y + b.height / 2 - cy) ** 2;
         return da - db;
       });
-    return candidates.slice(0, maxTargets);
+    // Заражение не идёт по составным юнитам: у них общий счётчик жизней,
+    // а заражённая клетка рисуется отдельно от юнита — выглядело бы криво.
+    return candidates.filter((b) => !b.unit).slice(0, maxTargets);
   }
 
   function findNextInfectionTarget(inf) {
@@ -47,6 +49,8 @@ window.Jumper = window.Jumper || {};
     let bestDist = Infinity;
     for (const b of level.blocks) {
       if (infectedSet.has(b)) continue;
+      // Заражение не идёт по составным юнитам (см. findInitialInfectionTargets).
+      if (b.unit) continue;
       const c = Math.round(b.x / cell);
       const r = Math.round((b.y - topY) / cell);
       const key = r * cols + c;

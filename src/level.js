@@ -1,7 +1,7 @@
 window.Jumper = window.Jumper || {};
 
 (() => {
-  const { FIELD_ROWS, GROUND_EMPTY_ROWS, MAX_JUMPS, BOUNCE_COUNT, POWER_MIN, CAMERA_TOP_MARGIN, BOX_CELLS, BOX_MIN_DIST_FRACTION, BOX_MIN_DIST_MIN_CELLS, BOX_CELLS_PER_BOX, BOX_EDGE_MARGIN_CELLS, BOX_COUNT_MIN, BOX_COUNT_MAX, BOX_ZONE_SEARCH_CELLS, BOX_COLOR_CHANGE_MS, BOX_COLOR_CHANGE_RANDOM_MS, TRAIL_DURATION, LEVEL_MIN, LEVEL_MAX, MAP_COLS_MIN, MAP_COLS_MAX, mapColsForLevel, ISLAND_WIDTH_MIN_CELLS, ISLAND_WIDTH_MAX_CELLS, ISLAND_EDGE_MARGIN_CELLS, ISLAND_MIN_GAP_CELLS, ISLAND_BLOCK_GAP_CELLS, ISLAND_CELLS_PER_ISLAND, ISLAND_MAX_COUNT, PURPLE_DURATION_MS, WHITE_RADIUS_MULTIPLIER, ARCADE_MAX_BALLS, ARCADE_TOTAL_BALLS, ARCADE_BALL_SPEED_MIN, ARCADE_BLAST_CELLS_MIN, BLACK_PLATFORM_BLOCKS_MIN, BOX_GLOW_HITS, viewScaleFor, ballRadiusFor, purpleRadiusFor, arcadeBallRadiusFor } = Jumper.config;
+  const { FIELD_ROWS, GROUND_EMPTY_ROWS, MAX_JUMPS, BOUNCE_COUNT, POWER_MIN, CAMERA_TOP_MARGIN, BOX_CELLS, BOX_MIN_DIST_FRACTION, BOX_MIN_DIST_MIN_CELLS, BOX_CELLS_PER_BOX, BOX_EDGE_MARGIN_CELLS, BOX_COUNT_MIN, BOX_COUNT_MAX, BOX_ZONE_SEARCH_CELLS, BOX_COLOR_CHANGE_MS, BOX_COLOR_CHANGE_RANDOM_MS, TRAIL_DURATION, LEVEL_MIN, LEVEL_MAX, MAP_COLS_MIN, MAP_COLS_MAX, mapColsForLevel, ISLAND_WIDTH_MIN_CELLS, ISLAND_WIDTH_MAX_CELLS, ISLAND_EDGE_MARGIN_CELLS, ISLAND_MIN_GAP_CELLS, ISLAND_BLOCK_GAP_CELLS, ISLAND_CELLS_PER_ISLAND, ISLAND_MAX_COUNT, PURPLE_DURATION_MS, WHITE_RADIUS_MULTIPLIER, ARCADE_MAX_BALLS, ARCADE_TOTAL_BALLS, ARCADE_BALL_SPEED_MIN, ARCADE_BLAST_CELLS_MIN, BLACK_PLATFORM_BLOCKS_MIN, BOX_GLOW_HITS, UNIT_GAP_PX, viewScaleFor, ballRadiusFor, purpleRadiusFor, arcadeBallRadiusFor } = Jumper.config;
   const { world, level, fx, ui, ball, bonuses } = Jumper.state;
   const { canvas } = Jumper;
 
@@ -21,12 +21,6 @@ window.Jumper = window.Jumper || {};
     ? Math.min(LEVEL_MAX, Math.max(LEVEL_MIN, Math.trunc(parsedLevel)))
     : LEVEL_MIN;
   level.number = currentLevel;
-
-  // Если паттерны взяты из черновика, а не из файла data/patterns.js,
-  // предупреждаем в консоли: черновик не переживёт перенос игры.
-  // Модуль паттернов может не загрузиться (старый кэш страницы или
-  // перезаписанный файл) — тогда игра просто идёт без паттернов.
-  if (Jumper.patterns) Jumper.patterns.warnAboutSource();
 
   // Создаёт повторяемый генератор только для геометрии уровня.
   function createLevelRandom(seed) {
@@ -122,6 +116,7 @@ window.Jumper = window.Jumper || {};
   function shiftWorld(deltaY) {
     if (deltaY === 0) return;
     for (const b of level.blocks) b.y += deltaY;
+    for (const u of level.units) u.y += deltaY;
     for (const isl of level.islands) isl.y += deltaY;
     for (const box of level.boxes) box.y += deltaY;
     for (const p of level.platforms) p.y += deltaY;
@@ -210,6 +205,7 @@ window.Jumper = window.Jumper || {};
   // Генерирует блоки, ящики и оффскрин-фон.
   function buildLevel() {
     level.blocks = [];
+    level.units = [];
     level.boxes = [];
     Jumper.boxes.resetOpenedStats();
     level.blocksVersion += 1;
@@ -347,7 +343,7 @@ window.Jumper = window.Jumper || {};
       placeBoxNear(near, rowMin, rowMax);
     }
 
-    // --- Блоки: все клетки, кроме занятых ящиками и островов ---
+    // --- Стена: юниты вместо отдельных клеток ---
     // Вокруг острова остаётся пустой зазор в ISLAND_BLOCK_GAP_CELLS колонок:
     // блоки вплотную к стене острова шарику неудобно уничтожать.
     const islandCols = new Set();
@@ -358,37 +354,32 @@ window.Jumper = window.Jumper || {};
         islandCols.add(c);
       }
     }
+
+    // Маска занятых клеток: ящики и зазор вокруг островов. В этих клетках
+    // стены не будет, поэтому ареалы юнитов сюда не встают.
+    const occupied = new Uint8Array(cols * rows);
+    for (const key of occupiedCells) occupied[key] = 1;
     for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        if (occupiedCells.has(r * cols + c)) continue;
-        if (islandCols.has(c)) continue;
-        level.blocks.push({
-          x: c * cell,
-          y: topY + r * cell,
-          width: block,
-          height: block,
-          // Прочность блока: 1 — обычный, 2..10 — прочный.
-          hp: 1,
-          maxHp: 1,
-        });
-      }
+      for (const c of islandCols) occupied[r * cols + c] = 1;
     }
 
-    // --- Паттерны: дыры, обычные и прочные блоки ---
-    // Паттерны подбираются по сложности уровня и переносятся в стену
-    // целиком: клетка 0 вырезает дыру, 1 — обычный блок, 2..10 — прочный.
-    level.patterns = Jumper.patterns
-      ? Jumper.patterns.applyToLevel(levelRandom, {
-        cols,
-        rows,
-        topY,
-        cell,
-        islandCols,
-        occupiedCells,
-        // Колонка старта шарика: под ней стена остаётся целой.
-        spawnCol: Math.floor((world.mapW / 2) / cell),
-      })
-      : [];
+    // Стена собирается из юнитов: в центре ареалов стоят крупные блоки,
+    // вокруг них — мелкие, всё остальное — обычные одиночные блоки.
+    const wall = Jumper.units.buildWall({
+      cols,
+      rows,
+      topY,
+      cell,
+      gap: UNIT_GAP_PX,
+      blockSize: block,
+      random: levelRandom,
+      levelNumber: currentLevel,
+      occupied,
+      // Колонка старта шарика: рядом с ней ареалов нет.
+      startCol: Math.floor((world.mapW / 2) / cell),
+    });
+    level.units = wall.units;
+    level.blocks = wall.blocks;
 
     level.blockCountsByCol = new Array(cols).fill(0);
     for (const b of level.blocks) {

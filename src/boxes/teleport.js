@@ -32,6 +32,9 @@ window.Jumper = window.Jumper || {};
     const cols = Jumper.utils.colsCount();
     const topY = world.groundTopY;
     const rows = world.fieldRows;
+    // Юниты разбираются до клеток: телепорт переставляет клетки по одной,
+    // а цельный юнит переставить нельзя.
+    decomposeUnits();
     const blocks = level.blocks;
     const total = blocks.length;
     if (total === 0 || rows <= 0) return;
@@ -109,6 +112,23 @@ window.Jumper = window.Jumper || {};
     rebuildColumnCounts(cols, cell, rows);
 
     pools.push({ from, to, center: boxCol, columns: to - from + 1 });
+  }
+
+  // Разбирает составные юниты на одиночные блоки: юнит целиком
+  // переставить нельзя, а телепорт двигает клетки по одной. После разбора
+  // на стене остаются обычные блоки с одной жизнью.
+  function decomposeUnits() {
+    if (!level.units || level.units.length === 0) return;
+    const size = Jumper.utils.blockSize();
+    for (const b of level.blocks) {
+      if (!b.unit) continue;
+      b.unit = null;
+      b.hp = 1;
+      b.maxHp = 1;
+      b.width = size;
+      b.height = size;
+    }
+    level.units.length = 0;
   }
 
   // Сколько блоков помещается в колонку: зазор у острова и клетки,
