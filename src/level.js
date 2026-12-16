@@ -365,7 +365,7 @@ window.Jumper = window.Jumper || {};
 
     // Стена собирается из юнитов: в центре ареалов стоят крупные блоки,
     // вокруг них — мелкие, всё остальное — обычные одиночные блоки.
-    const wall = Jumper.units.buildWall({
+    const wallOpts = {
       cols,
       rows,
       topY,
@@ -377,7 +377,12 @@ window.Jumper = window.Jumper || {};
       occupied,
       // Колонка старта шарика: рядом с ней ареалов нет.
       startCol: Math.floor((world.mapW / 2) / cell),
-    });
+    };
+    // Эксперимент: стена из узоров-ромбов включается флагом ?testblocks=1.
+    // Без флага работает обычный генератор (Jumper.units.buildWall).
+    const wall = Jumper.testblocks && Jumper.testblocks.enabled()
+      ? Jumper.testblocks.buildPatternWall(wallOpts)
+      : Jumper.units.buildWall(wallOpts);
     level.units = wall.units;
     level.blocks = wall.blocks;
 
