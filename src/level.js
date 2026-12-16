@@ -1,9 +1,17 @@
 window.Jumper = window.Jumper || {};
 
 (() => {
-  const { GROUND_EMPTY_ROWS, MAX_JUMPS, BOUNCE_COUNT, POWER_MIN, CAMERA_TOP_MARGIN, BOX_CELLS, BOX_MIN_DIST_FRACTION, BOX_MIN_DIST_MIN_CELLS, BOX_CELLS_PER_BOX, BOX_EDGE_MARGIN_CELLS, BOX_COUNT_MIN, BOX_COUNT_MAX, BOX_ZONE_SEARCH_CELLS, BOX_COLOR_CHANGE_MS, BOX_COLOR_CHANGE_RANDOM_MS, TRAIL_DURATION, LEVEL_MIN, LEVEL_MAX, MAP_COLS_MIN, MAP_COLS_MAX, mapColsForLevel, fieldRowsForLevel, WALL_CAP_DECOR_SHARE, ISLAND_WIDTH_MIN_CELLS, ISLAND_WIDTH_MAX_CELLS, ISLAND_EDGE_MARGIN_CELLS, ISLAND_MIN_GAP_CELLS, ISLAND_BLOCK_GAP_CELLS, ISLAND_CELLS_PER_ISLAND, ISLAND_MAX_COUNT, PURPLE_DURATION_MS, WHITE_RADIUS_MULTIPLIER, ARCADE_MAX_BALLS, ARCADE_TOTAL_BALLS, ARCADE_BALL_SPEED_MIN, ARCADE_BLAST_CELLS_MIN, BLACK_PLATFORM_BLOCKS_MIN, BOX_GLOW_HITS, UNIT_GAP_PX, viewScaleFor, ballRadiusFor, purpleRadiusFor, arcadeBallRadiusFor } = Jumper.config;
+  const { GROUND_EMPTY_ROWS, MAX_JUMPS, BOUNCE_COUNT, POWER_MIN, CAMERA_TOP_MARGIN, BOX_CELLS, BOX_MIN_DIST_FRACTION, BOX_MIN_DIST_MIN_CELLS, BOX_CELLS_PER_BOX, BOX_EDGE_MARGIN_CELLS, BOX_COUNT_MIN, BOX_COUNT_MAX, BOX_ZONE_SEARCH_CELLS, BOX_COLOR_CHANGE_MS, BOX_COLOR_CHANGE_RANDOM_MS, TRAIL_DURATION, LEVEL_MIN, LEVEL_MAX, MAP_COLS_MIN, MAP_COLS_MAX, mapColsForLevel, ISLAND_WIDTH_MIN_CELLS, ISLAND_WIDTH_MAX_CELLS, ISLAND_EDGE_MARGIN_CELLS, ISLAND_MIN_GAP_CELLS, ISLAND_BLOCK_GAP_CELLS, ISLAND_CELLS_PER_ISLAND, ISLAND_MAX_COUNT, PURPLE_DURATION_MS, WHITE_RADIUS_MULTIPLIER, ARCADE_MAX_BALLS, ARCADE_TOTAL_BALLS, ARCADE_BALL_SPEED_MIN, ARCADE_BLAST_CELLS_MIN, BLACK_PLATFORM_BLOCKS_MIN, BOX_GLOW_HITS, UNIT_GAP_PX, viewScaleFor, ballRadiusFor, purpleRadiusFor, arcadeBallRadiusFor } = Jumper.config;
   const { world, level, fx, ui, ball, bonuses } = Jumper.state;
   const { canvas } = Jumper;
+
+  // Настройки, которых может не быть в старом config.js из кэша браузера
+  // (GitHub Pages отдаёт файлы по кэшу и может смешать старые и новые).
+  // Поэтому новые значения всегда с запасным вариантом: игра не должна
+  // падать из-за одного устаревшего файла.
+  const fieldRowsForLevel = Jumper.config.fieldRowsForLevel
+    || (() => Jumper.config.FIELD_ROWS);
+  const WALL_CAP_DECOR_SHARE = Jumper.config.WALL_CAP_DECOR_SHARE || 0.3;
 
   const LEVEL_PARAMS = new URLSearchParams(window.location.search);
   const SEED_PARAM = LEVEL_PARAMS.get('seed');
@@ -65,6 +73,9 @@ window.Jumper = window.Jumper || {};
   // растёт вместе со стеной, иначе её верх уехал бы от вершины пятого
   // прыжка.
   function updateStripeLayout() {
+    // Старый конфиг не умеет пересобирать шкалу под высоту стены: тогда
+    // остаётся прежняя раскладка, игра работает как раньше.
+    if (!Jumper.config.stripeLayoutFor || !Jumper.config.stripeScaleHeightFor) return;
     Jumper.config.STRIPE_LAYOUT = Jumper.config.stripeLayoutFor(
       Jumper.config.stripeScaleHeightFor(world.fieldRows)
     );
@@ -426,21 +437,25 @@ window.Jumper = window.Jumper || {};
     // Стена собирается из юнитов: в центре ареалов стоят крупные блоки,
     // вокруг них — мелкие, всё остальное — обычные одиночные блоки.
     // Тело стены начинается на ряд ниже верха поля: над ним лежит полоска.
+    // Юниты строятся в координатах тела стены, поэтому верх тела — это
+    // верх поля плюс одна клетка. Сдвиг рядов на поле делает уже сам
+    // level.js: так стена не зависит от того, какой units.js лежит в кэше.
     const wall = Jumper.units.buildWall({
       cols,
       rows: bodyRows,
-      topY,
+      topY: topY + cell,
       cell,
       gap: UNIT_GAP_PX,
       blockSize: block,
       random: levelRandom,
       levelNumber: currentLevel,
       occupied,
-      // С какого ряда поля начинается тело стены.
-      rowOffset: 1,
       // Колонка старта шарика: рядом с ней ареалов нет.
       startCol: Math.floor((world.mapW / 2) / cell),
     });
+    // Перевод юнитов в координаты поля: полоска занимает ряд 0, тело
+    // стены начинается с ряда 1. Координата Y у юнитов уже верная.
+    for (const unit of wall.units) unit.row += 1;
     level.units = wall.units;
     level.blocks = wall.blocks;
 

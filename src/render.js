@@ -37,11 +37,13 @@ window.Jumper = window.Jumper || {};
     const base = viewH;
     // Раскладка шкалы пересобирается, когда растёт стена: шкала тянется
     // вместе с ней, поэтому верх остаётся на вершине пятого прыжка.
-    const layout = Jumper.config.STRIPE_LAYOUT;
+    const layout = Jumper.config.STRIPE_LAYOUT || [];
     for (let i = 0; i < layout.length; i++) {
       const band = layout[i];
       // У полосы своя доля параллакса: снизу полная, у верхней нулевая.
-      const bottom = base - band.offset + stripeCam * band.parallax;
+      // В старой раскладке доли нет — тогда полосы едут целиком.
+      const parallax = typeof band.parallax === 'number' ? band.parallax : 1;
+      const bottom = base - band.offset + stripeCam * parallax;
       const top = bottom - band.height;
       // Полоса целиком выше кадра: дальше полосы тоже нет.
       if (bottom <= 0) break;

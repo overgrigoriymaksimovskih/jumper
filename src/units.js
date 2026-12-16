@@ -393,9 +393,7 @@ window.Jumper = window.Jumper || {};
   // Ставит ареал: ядро и вплотную прилегающую оболочку из юнитов
   // меньшего размера. Мелких затычек между ядром и оболочкой нет:
   // незакрытые углы ареала остаются обычной стеной.
-  // rowShift — с какого ряда поля начинается тело стены: тело идёт под
-  // полоской, поэтому его верх — не ряд 0 поля.
-  function placeArea(taken, cols, rows, size, layers, coreCol, topY, cell, gap, units, rowShift) {
+  function placeArea(taken, cols, rows, size, layers, coreCol, topY, cell, gap, units) {
     const add = (col, row, unitSize) => {
       for (let r = row; r < row + unitSize; r++) {
         for (let c = col; c < col + unitSize; c++) {
@@ -403,7 +401,7 @@ window.Jumper = window.Jumper || {};
         }
       }
       units.push(createUnit(
-        col, row + rowShift, unitSize, topY, cell, gap, livesFor(unitSize)
+        col, row, unitSize, topY, cell, gap, livesFor(unitSize)
       ));
     };
 
@@ -424,15 +422,13 @@ window.Jumper = window.Jumper || {};
   // блоки.
   //
   // opts:
-  //   cols, rows — размер тела стены в клетках;
+  //   cols, rows — размер стены в клетках;
   //   topY, cell — положение и размер клетки в мировых пикселях;
   //   gap — зазор между юнитами в пикселях;
   //   blockSize — размер обычного блока в пикселях;
   //   random — генератор случайных чисел;
   //   levelNumber — номер уровня: по нему считается бюджет ареалов;
-  //   occupied — маска занятых клеток тела стены (ящики, острова);
-  //   rowOffset — с какого ряда поля начинается тело стены (полоска
-  //     поверх стены занимает ряд 0, тело — ряды от rowOffset);
+  //   occupied — маска занятых клеток (ящики, острова);
   //   startCol — колонка старта шарика: рядом с ней ареалов нет.
   function buildWall(opts) {
     const {
@@ -445,10 +441,8 @@ window.Jumper = window.Jumper || {};
       random,
       levelNumber,
       occupied,
-      rowOffset,
       startCol,
     } = opts;
-    const rowShift = rowOffset || 0;
 
     const units = [];
     const taken = new Uint8Array(cols * rows);
@@ -515,7 +509,7 @@ window.Jumper = window.Jumper || {};
       );
       if (!spot) continue;
       placeArea(
-        taken, cols, rows, area.size, area.layers, spot.coreCol, topY, cell, gap, units, rowShift
+        taken, cols, rows, area.size, area.layers, spot.coreCol, topY, cell, gap, units
       );
     }
 
@@ -529,7 +523,7 @@ window.Jumper = window.Jumper || {};
         if (taken[row * cols + col]) continue;
         blocks.push({
           x: col * cell,
-          y: topY + (row + rowShift) * cell,
+          y: topY + row * cell,
           width: blockSize,
           height: blockSize,
           hp: 1,

@@ -54,9 +54,37 @@ html, body {
   }
 }
 
+/* Сообщение о неудачной загрузке: показывается, если игра не запустилась
+   (например, браузер взял из кэша устаревшие файлы). */
+#load-error {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 20;
+  padding: 16px 20px;
+  max-width: 90%;
+  background: rgba(10, 13, 17, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 12px;
+  color: #e6ecf3;
+  font-size: 14px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+#load-error button {
+  margin-top: 12px;
+  padding: 8px 16px;
+  background: #ff3b3b;
+  border: 0;
+  border-radius: 8px;
+  color: #fff;
+  font-size: 15px;
+}
+
 /* Панель диагностики (?perf): обычный элемент страницы, поэтому не мигает
-   и не перекрывает управление шариком. */
-#perf-panel {
+   и не перекрывает управление шариком. */#perf-panel {
   position: fixed;
   left: 8px;
   top: 8px;

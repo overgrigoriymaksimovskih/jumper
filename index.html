@@ -5,37 +5,61 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
   <title>Тестовая механика: шарик</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="style.css?v=92">
+  <link rel="stylesheet" href="style.css?v=93">
 </head>
 <body>
   <div id="game">
     <canvas id="canvas"></canvas>
     <div id="hint">Тап слева — влево, тап справа — вправо. Двойной тап — подпрыгивание и режим прыжков. Тап в воздухе = прыжок + полёт в сторону тапа. Касание земли — возврат к ходьбе.</div>
   </div>
-  <script src="src/config.js?v=92"></script>
-  <script src="src/state.js?v=92"></script>
-  <script src="src/units.js?v=92"></script>
-  <script src="src/utils.js?v=92"></script>
-  <script src="src/upgrades.js?v=92"></script>
-  <script src="src/combat.js?v=92"></script>
-  <script src="src/boxes/miniballs.js?v=92"></script>
-  <script src="src/boxes/teleport.js?v=92"></script>
-  <script src="src/boxes/infection.js?v=92"></script>
-  <script src="src/boxes/purple.js?v=92"></script>
-  <script src="src/boxes/arcade.js?v=92"></script>
-  <script src="src/boxes/white.js?v=92"></script>
-  <script src="src/boxes/black.js?v=92"></script>
-  <script src="src/boxes/bomb.js?v=92"></script>
-  <script src="src/boxes/lightning.js?v=92"></script>
-  <script src="src/boxes/last.js?v=92"></script>
-  <script src="src/boxes/glow.js?v=92"></script>
-  <script src="src/boxes/index.js?v=92"></script>
-  <script src="src/bonuses.js?v=92"></script>
-  <script src="src/ability.js?v=92"></script>
-  <script src="src/level.js?v=92"></script>
-  <script src="src/input.js?v=92"></script>
-  <script src="src/player.js?v=92"></script>
-  <script src="src/render.js?v=92"></script>
-  <script src="src/main.js?v=92"></script>
+  <script src="src/config.js?v=93"></script>
+  <script src="src/state.js?v=93"></script>
+  <script src="src/units.js?v=93"></script>
+  <script src="src/utils.js?v=93"></script>
+  <script src="src/upgrades.js?v=93"></script>
+  <script src="src/combat.js?v=93"></script>
+  <script src="src/boxes/miniballs.js?v=93"></script>
+  <script src="src/boxes/teleport.js?v=93"></script>
+  <script src="src/boxes/infection.js?v=93"></script>
+  <script src="src/boxes/purple.js?v=93"></script>
+  <script src="src/boxes/arcade.js?v=93"></script>
+  <script src="src/boxes/white.js?v=93"></script>
+  <script src="src/boxes/black.js?v=93"></script>
+  <script src="src/boxes/bomb.js?v=93"></script>
+  <script src="src/boxes/lightning.js?v=93"></script>
+  <script src="src/boxes/last.js?v=93"></script>
+  <script src="src/boxes/glow.js?v=93"></script>
+  <script src="src/boxes/index.js?v=93"></script>
+  <script src="src/bonuses.js?v=93"></script>
+  <script src="src/ability.js?v=93"></script>
+  <script src="src/level.js?v=93"></script>
+  <script src="src/input.js?v=93"></script>
+  <script src="src/player.js?v=93"></script>
+  <script src="src/render.js?v=93"></script>
+  <script src="src/main.js?v=93"></script>
+  <script>
+    // Страховка на случай смешанного кэша: GitHub Pages держит файлы в
+    // кэше и после выкладки какое-то время может отдавать старые файлы
+    // вместе с новыми. Если игра не запустилась, показываем об этом
+    // сообщение, а не чёрный экран.
+    (function () {
+      setTimeout(function () {
+        if (window.Jumper && window.Jumper.main) return;
+        var box = document.createElement('div');
+        box.id = 'load-error';
+        box.innerHTML = 'Игра не загрузилась: браузер взял старые файлы из кэша.'
+          + '<br>Обновите страницу.';
+        var btn = document.createElement('button');
+        btn.textContent = 'Обновить';
+        btn.addEventListener('click', function () {
+          var url = new URL(location.href);
+          url.searchParams.set('r', Date.now().toString(36));
+          location.replace(url.toString());
+        });
+        box.appendChild(btn);
+        document.body.appendChild(box);
+      }, 3500);
+    })();
+  </script>
 </body>
 </html>
