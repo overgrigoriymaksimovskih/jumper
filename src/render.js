@@ -1,7 +1,7 @@
 window.Jumper = window.Jumper || {};
 
 (() => {
-  const { MAX_JUMPS, DURABLE_HP_MAX, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_COLOR_FILL, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_WARN_MS, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_LEVEL_MAX, UPGRADE_LEVEL_MAX, ABILITY_MARK_WARN_MS, ABILITY_MARK_RADIUS_RATIO, COLOR_PURPLE, COLOR_PURPLE_RING_BG, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, COLOR_INFECTED, COLOR_BG, COLOR_MAP_EDGE, COLOR_MAP_EDGE_LINE, COLOR_STRIPE, STRIPE_PARALLAX, STRIPE_LAYOUT, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, TRAIL_SEGMENTS, TRAIL_SEGMENT_COLORS, COLOR_JUMP_DOT_ON, COLOR_JUMP_DOT_OFF, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_ABILITY_MARK, COLOR_ABILITY_MARK_STROKE, COLOR_ABILITY_MARK_BOLT, COLOR_ABILITY_LIGHTNING, COLOR_ABILITY_LIGHTNING_GLOW, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_HEART, COLOR_ISLAND, COLOR_ISLAND_EDGE, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, UNIT_BY_SIZE, UNIT_FLASH_COLOR, UNIT_EDGE_WIDTH, UNIT_TEXT_HALO, UNIT_TEXT_FONT, UNIT_TEXT_RATIO, UNIT_TEXT_MIN_PX, UNIT_TEXT_MAX_PX, UNIT_TEXT_MAX_WIDTH_RATIO, UNIT_TEXT_HALO_WIDTH, UNIT_TEXT_GRADIENT, BLOCK_DEPTH_MAX, blockDepthColor, blockCornerColor, unitDepthFactor, unitCornerFactor, shadeColor, durableColor, COLOR_LONELY_EDGE, COLOR_SCORE_LABEL, COLOR_SCORE_LABEL_SHADOW, COLOR_SCORE_LABEL_BG, COLOR_SCORE_LABEL_BORDER, COLOR_SCORE_LABEL_GLOW, LONELY_EDGE_WIDTH, LABEL_RISE_MS, LABEL_FADE_MS, LABEL_FONT_SIZE, LABEL_PAD_X, LABEL_PAD_Y, LABEL_RADIUS, LABEL_BORDER_WIDTH, LABEL_TEXT_STROKE_WIDTH, LABEL_POP_MS, LABEL_PULSE_MS } = Jumper.config;
+  const { MAX_JUMPS, DURABLE_HP_MAX, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_COLOR_FILL, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_WARN_MS, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_LEVEL_MAX, UPGRADE_LEVEL_MAX, ABILITY_MARK_WARN_MS, ABILITY_MARK_RADIUS_RATIO, COLOR_PURPLE, COLOR_PURPLE_RING_BG, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, COLOR_INFECTED, COLOR_BG, COLOR_MAP_EDGE, COLOR_MAP_EDGE_LINE, COLOR_STRIPE, STRIPE_PARALLAX, STRIPE_LAYOUT, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, TRAIL_SEGMENTS, TRAIL_SEGMENT_COLORS, COLOR_JUMP_DOT_ON, COLOR_JUMP_DOT_OFF, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_ABILITY_MARK, COLOR_ABILITY_MARK_STROKE, COLOR_ABILITY_MARK_BOLT, COLOR_ABILITY_LIGHTNING, COLOR_ABILITY_LIGHTNING_GLOW, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_HEART, COLOR_ISLAND, COLOR_ISLAND_EDGE, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, UNIT_BY_SIZE, UNIT_FLASH_COLOR, UNIT_EDGE_WIDTH, UNIT_TEXT_HALO, UNIT_TEXT_FONT, UNIT_TEXT_RATIO, UNIT_TEXT_MIN_PX, UNIT_TEXT_MAX_PX, UNIT_TEXT_MAX_WIDTH_RATIO, UNIT_TEXT_HALO_WIDTH, UNIT_TEXT_GRADIENT, BLOCK_DEPTH_MAX, blockDepthColor, blockCornerColor, unitDepthFactor, unitCornerFactor, BLOCK_COVERED_DARKEN, shadeColor, durableColor, COLOR_LONELY_EDGE, COLOR_SCORE_LABEL, COLOR_SCORE_LABEL_SHADOW, COLOR_SCORE_LABEL_BG, COLOR_SCORE_LABEL_BORDER, COLOR_SCORE_LABEL_GLOW, LONELY_EDGE_WIDTH, LABEL_RISE_MS, LABEL_FADE_MS, LABEL_FONT_SIZE, LABEL_PAD_X, LABEL_PAD_Y, LABEL_RADIUS, LABEL_BORDER_WIDTH, LABEL_TEXT_STROKE_WIDTH, LABEL_POP_MS, LABEL_PULSE_MS } = Jumper.config;
   const { world, level, fx, ui, ball, bonuses } = Jumper.state;
   const { ctx } = Jumper;
 
@@ -182,9 +182,15 @@ window.Jumper = window.Jumper || {};
   const depthGroups = [];
   for (let i = 0; i < BLOCK_DEPTH_MAX; i++) depthGroups.push([]);
 
+  // Те же группы, но для перекрытых блоков: над ними что-то лежит,
+  // поэтому они уходят в тень ещё сильнее.
+  const coveredGroups = [];
+  for (let i = 0; i < BLOCK_DEPTH_MAX; i++) coveredGroups.push([]);
+
   // Угловые блоки — те, что упираются в диагональный край стены.
   // Они рисуются усреднённым цветом между краем и глубиной.
   const cornerBlocks = [];
+  const coveredCornerBlocks = [];
 
   // Одинокие блоки — оторванные от стены кусочки. Их обводят золотом:
   // игрок видит, что осталось дочистить, и целится в них сам.
@@ -199,6 +205,8 @@ window.Jumper = window.Jumper || {};
     if (unit.shadeVersion === level.blocksVersion) return unit.shade;
     const depth = Jumper.utils.wallDepth();
     const corner = Jumper.utils.wallDepthCorner();
+    // Карта перекрытых клеток: над клеткой что-то лежит — она в тени.
+    const covered = Jumper.utils.coveredMap();
     const cols = Jumper.utils.colsCount();
     const ramp = Jumper.utils.wallDepthRamp();
     const cell = world.cell;
@@ -213,9 +221,11 @@ window.Jumper = window.Jumper || {};
         const i = row * cols + col;
         const d = inside ? depth[i] || 1 : 1;
         // Угловая клетка (диагональный край стены) — среднего тона.
-        const factor = inside && corner[i] && d === 1
+        let factor = inside && corner[i] && d === 1
           ? unitCornerFactor(ramp)
           : unitDepthFactor(d, ramp);
+        // Перекрытая клетка: над ней лежит блок — она уходит в тень.
+        if (inside && covered[i]) factor *= BLOCK_COVERED_DARKEN;
         sum += factor;
         const key = Math.round(factor * 1000);
         let group = groups.get(key);
@@ -381,6 +391,9 @@ window.Jumper = window.Jumper || {};
     const corner = Jumper.utils.wallDepthCorner();
     // Ширина градиента: короткий переход от края к тёмному центру.
     const ramp = Jumper.utils.wallDepthRamp();
+    // Карта перекрытых клеток: над блоком что-то лежит — он в тени.
+    // Пересчитывается только при изменении стены.
+    const covered = Jumper.utils.coveredMap();
     // Карта одиноких блоков: пересчитывается только при изменении стены.
     const lonely = Jumper.utils.lonelyMap();
     const cols = Jumper.utils.colsCount();
@@ -388,7 +401,9 @@ window.Jumper = window.Jumper || {};
 
     for (let i = 0; i < durableGroups.length; i++) durableGroups[i].length = 0;
     for (let i = 0; i < depthGroups.length; i++) depthGroups[i].length = 0;
+    for (let i = 0; i < coveredGroups.length; i++) coveredGroups[i].length = 0;
     cornerBlocks.length = 0;
+    coveredCornerBlocks.length = 0;
     lonelyBlocks.length = 0;
 
     // Обычные блоки складываются в группы по глубине: блок на периметре
@@ -412,13 +427,17 @@ window.Jumper = window.Jumper || {};
       // Одинокий блок: вокруг пусто, за него дают награду. Обводка золотом.
       if (lonely[i] === 1) lonelyBlocks.push(b);
       const d = depth[i] || 1;
+      // Перекрытый блок: над ним лежит другой — он уходит в тень.
+      const isCovered = covered[i] === 1;
       // Угловой блок: усреднённый цвет, чтобы диагональный край стены
       // читался ровным, а не ступенкой.
       if (d === 1 && corner[i]) {
-        cornerBlocks.push(b);
+        if (isCovered) coveredCornerBlocks.push(b);
+        else cornerBlocks.push(b);
         continue;
       }
-      depthGroups[Math.min(depthGroups.length - 1, d - 1)].push(b);
+      const group = isCovered ? coveredGroups : depthGroups;
+      group[Math.min(group.length - 1, d - 1)].push(b);
     }
 
     // Угловые блоки: усреднённый цвет между краем и глубиной.
@@ -426,6 +445,14 @@ window.Jumper = window.Jumper || {};
       ctx.beginPath();
       for (const b of cornerBlocks) ctx.rect(b.x, b.y + cam, b.width, b.height);
       ctx.fillStyle = blockCornerColor(ramp);
+      ctx.fill();
+    }
+
+    // Угловые блоки в тени: подняты сверху, поэтому ещё темнее.
+    if (coveredCornerBlocks.length > 0) {
+      ctx.beginPath();
+      for (const b of coveredCornerBlocks) ctx.rect(b.x, b.y + cam, b.width, b.height);
+      ctx.fillStyle = blockCornerColor(ramp, true);
       ctx.fill();
     }
 
@@ -437,6 +464,17 @@ window.Jumper = window.Jumper || {};
       ctx.beginPath();
       for (const b of list) ctx.rect(b.x, b.y + cam, b.width, b.height);
       ctx.fillStyle = blockDepthColor(i + 1, ramp);
+      ctx.fill();
+    }
+
+    // Перекрытые блоки: тот же оттенок по глубине, но уходящий в тень.
+    for (let i = 0; i < coveredGroups.length; i++) {
+      const list = coveredGroups[i];
+      if (list.length === 0) continue;
+
+      ctx.beginPath();
+      for (const b of list) ctx.rect(b.x, b.y + cam, b.width, b.height);
+      ctx.fillStyle = blockDepthColor(i + 1, ramp, true);
       ctx.fill();
     }
 

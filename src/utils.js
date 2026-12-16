@@ -607,6 +607,46 @@ window.Jumper = window.Jumper || {};
     return Math.max(1, Math.min(BLOCK_DEPTH_RAMP_MAX, depthMap.max - 1));
   }
 
+  // --- Перекрытые блоки: тень от того, что лежит сверху ---
+  //
+  // Клетка перекрыта, если в её колонке выше есть занятая клетка: над
+  // блоком что-то лежит, значит он в тени. Верх стены остаётся светлым,
+  // всё, что под ним, уходит в тень на BLOCK_COVERED_DARKEN.
+  // Карта пересчитывается при изменении стены — так же, как карта глубин.
+  const coveredState = { data: null, cols: 0, rows: 0, version: -1 };
+
+  function coveredMap() {
+    const cols = colsCount();
+    const rows = world.fieldRows;
+    if (!coveredState.data
+      || coveredState.cols !== cols
+      || coveredState.rows !== rows
+      || coveredState.version !== level.blocksVersion) {
+      coveredState.data = computeCovered(wallDepth(), cols, rows);
+      coveredState.cols = cols;
+      coveredState.rows = rows;
+      coveredState.version = level.blocksVersion;
+    }
+    return coveredState.data;
+  }
+
+  // Считает перекрытые клетки по карте глубин: в карте глубин нулевая
+  // клетка — пустая, ненулевая — занятая.
+  function computeCovered(depth, cols, rows) {
+    const covered = new Uint8Array(cols * rows);
+    // seen[c] — встречался ли уже блок в колонке c выше текущей строки.
+    const seen = new Uint8Array(cols);
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const i = r * cols + c;
+        if (depth[i] === 0) continue;
+        if (seen[c]) covered[i] = 1;
+        seen[c] = 1;
+      }
+    }
+    return covered;
+  }
+
   // ============================================================
   // ОХОТНИК: КАРТА ЗАНЯТОСТИ И ОДИНОКИЕ ГРУППЫ
   // ============================================================
@@ -824,5 +864,5 @@ window.Jumper = window.Jumper || {};
     return ui.trail[(ui.trailHead + ui.trailCount - 1) % ui.trail.length];
   }
 
-  Jumper.utils = { cellSize, blockSize, blockGap, bonusRadius, colsCount, flightDirection, cameraMapMargin, cameraHeadroom, cameraXBounds, removeBlocks, clusterLonelyCells, pushScoreLabel, wallDepth, wallDepthCorner, wallDepthRamp, occupiedMap, lonelyMap, lonelyMultiplier, pushTrailPoint, trimTrail, lastTrailPoint };
+  Jumper.utils = { cellSize, blockSize, blockGap, bonusRadius, colsCount, flightDirection, cameraMapMargin, cameraHeadroom, cameraXBounds, removeBlocks, clusterLonelyCells, pushScoreLabel, wallDepth, wallDepthCorner, wallDepthRamp, coveredMap, occupiedMap, lonelyMap, lonelyMultiplier, pushTrailPoint, trimTrail, lastTrailPoint };
 })();

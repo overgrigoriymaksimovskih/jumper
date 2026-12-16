@@ -6,13 +6,13 @@ window.Jumper = window.Jumper || {};
   // ============================================================
   //
   // Эксперимент: стена собирается не кластерами, а цепочкой узоров.
-  // Площадь замощения рисуется «кистью» — ромбом порядка n (квадрат
+  // Площадь узора рисуется «кистью» — ромбом порядка n (квадрат
   // 2n×2n со ступенчатыми углами, как в теореме об ацтекском ромбе).
-  // Когда доходит до самого сильного тира, запланированного на уровне,
-  // эта площадь заменяется самым большим квадратом; рядом создаётся
-  // новый узор, который замощается следующим (меньшим) тиром, и так
-  // далее. Клетки узора, не закрытые квадратами, либо засыпаются
-  // обычными блоками 1×1, либо остаются пустыми (см. FILL_LEFTOVER).
+  // Самый сильный тир уровня заменяет свою площадь большими квадратами:
+  // замощения вокруг них нет. Рядом идёт узор-ромб, замощённый квадратами
+  // следующего (меньшего) тира, и так до конца плана. Клетки ромба, не
+  // закрытые квадратами, либо засыпаются обычными блоками 1×1, либо
+  // остаются пустыми (см. FILL_LEFTOVER).
   //
   // Модуль полностью отдельный: старый генератор стены (src/units.js)
   // не тронут и работает как запасной путь. Откат:
@@ -25,7 +25,9 @@ window.Jumper = window.Jumper || {};
   const { UNIT_TIER_LEVELS } = Jumper.config;
 
   // --- Настройки эксперимента ---
-  // Сколько верхних рядов стены занимает пояс узоров.
+  // Сколько верхних рядов стены занимает пояс узоров. Ромб должен
+  // помещаться в пояс целиком, поэтому его порядок не больше половины
+  // высоты пояса.
   const BELT_ROWS = 12;
   // На сколько клеток ромб шире квадрата, который в него вписан.
   const RING_DEPTH = 2;
@@ -38,20 +40,6 @@ window.Jumper = window.Jumper || {};
   // блоками 1×1, false — оставить пустыми (тогда видна ступенчатая
   // форма ромба, а пустоты становятся дырами в стене).
   const FILL_LEFTOVER = true;
-
-  // Чем засыпать остатки ромба. Значение можно переопределить из адресной
-  // строки: ?testblocks=1&fill=0 — остаются пустыми (видна форма ромба),
-  // ?testblocks=1&fill=1 — засыпаются обычными блоками.
-  function fillLeftover() {
-    try {
-      const params = new URLSearchParams(window.location.search);
-      const value = params.get('fill');
-      if (value === null) return FILL_LEFTOVER;
-      return value !== '0' && value !== 'false';
-    } catch (err) {
-      return FILL_LEFTOVER;
-    }
-  }
 
   // План уровня: тиры по убыванию размера и сколько квадратов каждого
   // размера нужно на стене. Источник — UNIT_TIER_LEVELS: размер
@@ -90,6 +78,20 @@ window.Jumper = window.Jumper || {};
     }
   }
 
+  // Чем засыпать остатки ромба. Значение можно переопределить из адресной
+  // строки: ?testblocks=1&fill=0 — остаются пустыми (видна форма ромба),
+  // ?testblocks=1&fill=1 — засыпаются обычными блоками.
+  function fillLeftover() {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const value = params.get('fill');
+      if (value === null) return FILL_LEFTOVER;
+      return value !== '0' && value !== 'false';
+    } catch (err) {
+      return FILL_LEFTOVER;
+    }
+  }
+
   // Ромб порядка n: ряды 2, 4, ..., 2n, 2n, ..., 4, 2. Каждый ряд —
   // сплошной отрезок, ряды смещены к центру. Это и есть ступенчатая
   // форма, которую рисует кисть-замощение.
@@ -97,59 +99,48 @@ window.Jumper = window.Jumper || {};
     const info = [];
     for (let i = 0; i < 2 * n; i++) {
       const k = Math.min(i, 2 * n - 1 - i);
-      info.push({ start: n - 1 - k, len: 2 * (k + 1) });
+      info.push({ r: i, start: n - 1 - k, len: 2 * (k + 1) });
     }
     return info;
   }
 
-  // Ставит квадраты размера size внутрь ромба порядка n. Квадраты идут
-  // полосами высотой size, полосы берутся от середины ромба к краям,
-  // внутри полосы квадраты встают по центру — так пятно квадратов
-  // читается ромбом. Возвращает список положений.
+  // Замощает ромб порядка n квадратами размера size. Квадраты стоят на
+  // решётке: их верхние левые углы отличаются на целое число клеток по
+  // обеим осям, поэтому они не перекрываются и пятно читается ромбом.
+  // Решётка перебирается по всем сдвигам и выбирается та, что закрывает
+  // ромб плотнее всего.
+  //
+  // Возвращает список положений квадратов (до limit штук).
   function packDiamond(n, size, limit) {
     const info = diamondRows(n);
     const span = 2 * n;
-    const used = new Uint8Array(span * span);
-    const placed = [];
+    let best = [];
 
-    // Полосы ромба: от середины к краям.
-    const bands = [];
-    for (let band = 0; band * size < span; band++) {
-      const row0 = band * size;
-      if (row0 + size > span) break;
-      const center = row0 + size / 2;
-      bands.push({ row0, center, distance: Math.abs(center - span / 2) });
-    }
-    bands.sort((a, b) => a.distance - b.distance);
-
-    for (const band of bands) {
-      if (placed.length >= limit) break;
-      const row0 = band.row0;
-
-      // Диапазон колонок, где квадрат целиком помещается в этой полосе.
-      let lo = 0;
-      let hi = span - size;
-      for (let r = row0; r < row0 + size; r++) {
-        lo = Math.max(lo, info[r].start);
-        hi = Math.min(hi, info[r].start + info[r].len - size);
-      }
-      if (hi < lo) continue;
-
-      const capacity = Math.floor((hi - lo + size) / size);
-      const need = Math.min(capacity, limit - placed.length);
-      if (need <= 0) continue;
-
-      const width = need * size;
-      const first = lo + Math.floor(((hi + size) - lo - width) / 2);
-      for (let i = 0; i < need; i++) {
-        const col = first + i * size;
-        placed.push({ col, row: row0 });
-        for (let r = row0; r < row0 + size; r++) {
-          for (let c = col; c < col + size; c++) used[r * span + c] = 1;
+    for (let rowPhase = 0; rowPhase < size; rowPhase++) {
+      for (let colPhase = 0; colPhase < size; colPhase++) {
+        const placed = [];
+        for (let row = rowPhase; row + size <= span; row += size) {
+          // Диапазон колонок, где квадрат целиком помещается в этой полосе.
+          let lo = 0;
+          let hi = span - size;
+          for (let i = 0; i < size; i++) {
+            const line = info[row + i];
+            lo = Math.max(lo, line.start);
+            hi = Math.min(hi, line.start + line.len - size);
+          }
+          if (hi < lo) continue;
+          for (let col = colPhase; col <= hi; col += size) {
+            if (col < lo) continue;
+            placed.push({ col, row });
+            if (placed.length >= limit) break;
+          }
+          if (placed.length >= limit) break;
         }
+        if (placed.length > best.length) best = placed;
+        if (best.length >= limit) return best.slice(0, limit);
       }
     }
-    return placed;
+    return best;
   }
 
   // Собирает стену из узоров. Контракт тот же, что у Jumper.units.buildWall:
@@ -175,7 +166,6 @@ window.Jumper = window.Jumper || {};
 
     const start = startCol === undefined ? Math.floor(cols / 2) : startCol;
     const plan = planForLevel(levelNumber);
-    if (!plan.length) return { units, blocks };
 
     // Пояс узоров: верхние ряды стены. Ромб должен в него помещаться
     // целиком, поэтому его порядок ограничен половиной высоты пояса.
@@ -228,37 +218,46 @@ window.Jumper = window.Jumper || {};
       return -1;
     }
 
-    // --- Самое сильное: площадь замощения заменяется большими квадратами ---
-    // Самый крупный тир уровня идёт первым: его квадраты стоят рядом друг
-    // с другом без ромба вокруг — замощение здесь просто заменено.
-    const strongest = plan[0];
-    // Большой квадрат стоит по середине пояса, как и узоры-ромбы.
-    const strongRow = Math.max(0, Math.floor((belt - strongest.size) / 2));
-    let left = strongest.count;
-    while (left > 0) {
-      const col = findSpot(strongRow, strongest.size, strongest.size);
-      if (col < 0) break;
-      placeUnit(col, strongRow, strongest.size);
-      cursor = col + strongest.size + randomGap();
-      left--;
+    // Квадраты тира подряд: запасной путь, когда в ромбы не влезает.
+    // Возвращает, сколько квадратов удалось поставить.
+    function placeRow(count, size) {
+      let left = count;
+      while (left > 0) {
+        const col = findSpot(0, size, size);
+        if (col < 0) break;
+        placeUnit(col, 0, size);
+        cursor = col + size + randomGap();
+        left--;
+      }
+      return count - left;
     }
 
-    // --- Дальше: узоры-ромбы, замощённые следующим (меньшим) тиром ---
-    for (let i = 1; i < plan.length; i++) {
+    // --- Цепочка тиров: от самого сильного к самому слабому ---
+    for (let i = 0; i < plan.length; i++) {
       const tier = plan[i];
+      let rest = tier.count;
+
+      // Самый сильный тир: площадь замощения заменяется большими
+      // квадратами — ромба вокруг них нет.
+      if (i === 0) {
+        placeRow(rest, tier.size);
+        continue;
+      }
+
+      // Остальные тиры: узор-ромб, замощённый квадратами этого тира.
       const order = Math.max(1, Math.min(maxOrder, tier.size + RING_DEPTH));
       const info = diamondRows(order);
-      let rest = tier.count;
+      const span = 2 * order;
 
       while (rest > 0) {
         // Ромб должен целиком поместиться в свободные клетки.
         let col = -1;
-        for (let c = cursor; c + 2 * order <= cols; c++) {
-          if (!farFromStart(c, 2 * order)) continue;
+        for (let c = cursor; c + span <= cols; c++) {
+          if (!farFromStart(c, span)) continue;
           let free = true;
           for (let r = 0; r < info.length && free; r++) {
-            const row = info[r];
-            for (let x = c + row.start; x < c + row.start + row.len; x++) {
+            const line = info[r];
+            for (let x = c + line.start; x < c + line.start + line.len; x++) {
               if (taken[r * cols + x]) { free = false; break; }
             }
           }
@@ -275,8 +274,8 @@ window.Jumper = window.Jumper || {};
         // занятыми — иначе их засыпал бы финальный проход по стене.
         const fill = fillLeftover();
         for (let r = 0; r < info.length; r++) {
-          const row = info[r];
-          for (let x = col + row.start; x < col + row.start + row.len; x++) {
+          const line = info[r];
+          for (let x = col + line.start; x < col + line.start + line.len; x++) {
             if (taken[r * cols + x]) continue;
             taken[r * cols + x] = 1;
             if (!fill) continue;
@@ -291,9 +290,13 @@ window.Jumper = window.Jumper || {};
           }
         }
 
-        cursor = col + 2 * order + randomGap();
+        cursor = col + span + randomGap();
         rest -= packed.length;
       }
+
+      // Ромбов не хватило: остаток тира ставим квадратами подряд, чтобы
+      // количество усиленных блоков на уровне всегда совпадало с планом.
+      if (rest > 0) placeRow(rest, tier.size);
     }
 
     // Остальные клетки — обычные одиночные блоки.
