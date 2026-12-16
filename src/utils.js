@@ -612,6 +612,12 @@ window.Jumper = window.Jumper || {};
   // Клетка перекрыта, если в её колонке выше есть занятая клетка: над
   // блоком что-то лежит, значит он в тени. Верх стены остаётся светлым,
   // всё, что под ним, уходит в тень на BLOCK_COVERED_DARKEN.
+  //
+  // Тень ложится только на блоки, которых касается краевой градиент:
+  // на сам край стены (глубина 1) и на первую тёмную ступень под ним
+  // (глубина ramp + 1). Внутренний массив стены градиент не задевает,
+  // поэтому его цвет не меняется.
+  //
   // Карта пересчитывается при изменении стены — так же, как карта глубин.
   const coveredState = { data: null, cols: 0, rows: 0, version: -1 };
 
@@ -622,7 +628,8 @@ window.Jumper = window.Jumper || {};
       || coveredState.cols !== cols
       || coveredState.rows !== rows
       || coveredState.version !== level.blocksVersion) {
-      coveredState.data = computeCovered(wallDepth(), cols, rows);
+      const depth = wallDepth();
+      coveredState.data = computeCovered(depth, cols, rows, wallDepthRamp());
       coveredState.cols = cols;
       coveredState.rows = rows;
       coveredState.version = level.blocksVersion;
@@ -632,15 +639,17 @@ window.Jumper = window.Jumper || {};
 
   // Считает перекрытые клетки по карте глубин: в карте глубин нулевая
   // клетка — пустая, ненулевая — занятая.
-  function computeCovered(depth, cols, rows) {
+  function computeCovered(depth, cols, rows, ramp) {
     const covered = new Uint8Array(cols * rows);
+    // Глубина, до которой ещё действует краевой градиент.
+    const limit = Math.max(1, ramp) + 1;
     // seen[c] — встречался ли уже блок в колонке c выше текущей строки.
     const seen = new Uint8Array(cols);
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
         const i = r * cols + c;
         if (depth[i] === 0) continue;
-        if (seen[c]) covered[i] = 1;
+        if (seen[c] && depth[i] <= limit) covered[i] = 1;
         seen[c] = 1;
       }
     }
