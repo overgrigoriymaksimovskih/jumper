@@ -1,7 +1,7 @@
 window.Jumper = window.Jumper || {};
 
 (() => {
-  const { FIELD_ROWS, GROUND_EMPTY_ROWS, MAX_JUMPS, BOUNCE_COUNT, POWER_MIN, CAMERA_TOP_MARGIN, BOX_CELLS, BOX_MIN_DIST_FRACTION, BOX_MIN_DIST_MIN_CELLS, BOX_CELLS_PER_BOX, BOX_EDGE_MARGIN_CELLS, BOX_COUNT_MIN, BOX_COUNT_MAX, BOX_ZONE_SEARCH_CELLS, BOX_COLOR_CHANGE_MS, BOX_COLOR_CHANGE_RANDOM_MS, TRAIL_DURATION, LEVEL_MIN, LEVEL_MAX, MAP_COLS_MIN, MAP_COLS_MAX, mapColsForLevel, ISLAND_WIDTH_MIN_CELLS, ISLAND_WIDTH_MAX_CELLS, ISLAND_EDGE_MARGIN_CELLS, ISLAND_MIN_GAP_CELLS, ISLAND_BLOCK_GAP_CELLS, ISLAND_CELLS_PER_ISLAND, ISLAND_MAX_COUNT, PURPLE_DURATION_MS, WHITE_RADIUS_MULTIPLIER, ARCADE_MAX_BALLS, ARCADE_TOTAL_BALLS, ARCADE_BALL_SPEED_MIN, ARCADE_BLAST_CELLS_MIN, BLACK_PLATFORM_BLOCKS_MIN, BOX_GLOW_HITS, UNIT_GAP_PX, viewScaleFor, ballRadiusFor, purpleRadiusFor, arcadeBallRadiusFor } = Jumper.config;
+  const { GROUND_EMPTY_ROWS, MAX_JUMPS, BOUNCE_COUNT, POWER_MIN, CAMERA_TOP_MARGIN, BOX_CELLS, BOX_MIN_DIST_FRACTION, BOX_MIN_DIST_MIN_CELLS, BOX_CELLS_PER_BOX, BOX_EDGE_MARGIN_CELLS, BOX_COUNT_MIN, BOX_COUNT_MAX, BOX_ZONE_SEARCH_CELLS, BOX_COLOR_CHANGE_MS, BOX_COLOR_CHANGE_RANDOM_MS, TRAIL_DURATION, LEVEL_MIN, LEVEL_MAX, MAP_COLS_MIN, MAP_COLS_MAX, mapColsForLevel, fieldRowsForLevel, WALL_CAP_DECOR_SHARE, ISLAND_WIDTH_MIN_CELLS, ISLAND_WIDTH_MAX_CELLS, ISLAND_EDGE_MARGIN_CELLS, ISLAND_MIN_GAP_CELLS, ISLAND_BLOCK_GAP_CELLS, ISLAND_CELLS_PER_ISLAND, ISLAND_MAX_COUNT, PURPLE_DURATION_MS, WHITE_RADIUS_MULTIPLIER, ARCADE_MAX_BALLS, ARCADE_TOTAL_BALLS, ARCADE_BALL_SPEED_MIN, ARCADE_BLAST_CELLS_MIN, BLACK_PLATFORM_BLOCKS_MIN, BOX_GLOW_HITS, UNIT_GAP_PX, viewScaleFor, ballRadiusFor, purpleRadiusFor, arcadeBallRadiusFor } = Jumper.config;
   const { world, level, fx, ui, ball, bonuses } = Jumper.state;
   const { canvas } = Jumper;
 
@@ -55,8 +55,32 @@ window.Jumper = window.Jumper || {};
   // Сколько рядов блоков в стене. Задано числом, а не долей экрана:
   // иначе на вертикальном экране стена была бы выше и уровень отличался бы
   // от десктопного. Теперь уровень одинаков на всех устройствах.
+  // Каждые FIELD_ROWS_STEP уровней стена становится на ряд выше — это и
+  // есть рост сложности. Плюс один ряд сверху: полоска поверх стены.
   function calcFieldRows() {
-    return FIELD_ROWS;
+    return fieldRowsForLevel(currentLevel) + 1;
+  }
+
+  // Пересобирает раскладку шкалы высоты под текущую высоту стены: шкала
+  // растёт вместе со стеной, иначе её верх уехал бы от вершины пятого
+  // прыжка.
+  function updateStripeLayout() {
+    Jumper.config.STRIPE_LAYOUT = Jumper.config.stripeLayoutFor(
+      Jumper.config.stripeScaleHeightFor(world.fieldRows)
+    );
+  }
+
+  // Применяет высоту стены к текущему уровню. Земля стоит на месте — растёт
+  // только верх стены, поэтому и полоска поверх стены, и камера считаются
+  // от новой вершины. Вместе со стеной растёт и шкала высоты: её верх
+  // должен остаться на вершине пятого прыжка.
+  function applyFieldRows() {
+    const cell = Jumper.utils.cellSize();
+    const rows = calcFieldRows();
+    if (rows === world.fieldRows) return;
+    world.fieldRows = rows;
+    world.groundTopY = world.groundY - rows * cell;
+    updateStripeLayout();
   }
 
   // Подгоняет canvas под окно. Мир при этом не меняется: меняется только
@@ -89,6 +113,8 @@ window.Jumper = window.Jumper || {};
       world.cell = Jumper.utils.cellSize();
       ball.radius = ballRadiusFor(world.cell);
       world.fieldRows = calcFieldRows();
+      // Шкала высоты подстраивается под стену этого уровня.
+      updateStripeLayout();
     }
     const cell = Jumper.utils.cellSize();
     updateMapSize();
@@ -202,6 +228,30 @@ window.Jumper = window.Jumper || {};
     return false;
   }
 
+  // Строит полоску блоков поверх стены — верхний ряд поля.
+  // Колонки с прочными юнитами накрываются всегда: верх юнита не должен
+  // торчать над стеной. Остальные колонки получают декоративный блок с
+  // долей WALL_CAP_DECOR_SHARE. Поэтому верх стены неровный: перепад в
+  // один блок. Колонки островов и пустого зазора вокруг них полоска не
+  // занимает: там проход для шарика.
+  function buildWallCap(cols, topY, cell, block, random, unitCols, skipCols) {
+    const blocks = [];
+    for (let c = 0; c < cols; c++) {
+      if (skipCols.has(c)) continue;
+      const strong = unitCols.has(c);
+      if (!strong && random() >= WALL_CAP_DECOR_SHARE) continue;
+      blocks.push({
+        x: c * cell,
+        y: topY,
+        width: block,
+        height: block,
+        hp: 1,
+        maxHp: 1,
+      });
+    }
+    return blocks;
+  }
+
   // Генерирует блоки, ящики и оффскрин-фон.
   function buildLevel() {
     level.blocks = [];
@@ -221,7 +271,9 @@ window.Jumper = window.Jumper || {};
     const cols = Jumper.utils.colsCount();
     const topY = world.groundTopY;
     // Высота поля задана один раз: карта не меняется при ресайзе окна.
+    // Верхний ряд поля — полоска поверх стены, тело стены — под ним.
     const rows = world.fieldRows;
+    const bodyRows = rows - 1;
 
     const spawnPool = Jumper.boxes.spawnPool;
     const levelRandom = FIXED_SEED === null ? Math.random : createLevelRandom(FIXED_SEED);
@@ -318,7 +370,8 @@ window.Jumper = window.Jumper || {};
         Math.floor((zone + 1) * zoneWidth) - 1
       );
       const rowMin = BOX_EDGE_MARGIN_CELLS;
-      const rowMax = rows - BOX_CELLS - BOX_EDGE_MARGIN_CELLS;
+      // Ящики стоят в теле стены: верхний ряд поля занят полоской.
+      const rowMax = bodyRows - BOX_CELLS - BOX_EDGE_MARGIN_CELLS;
       if (colMax < colMin || rowMax < rowMin) continue;
 
       // Колонки-кандидаты: сначала середина зоны, потом от неё к краям.
@@ -357,17 +410,25 @@ window.Jumper = window.Jumper || {};
 
     // Маска занятых клеток: ящики и зазор вокруг островов. В этих клетках
     // стены не будет, поэтому ареалы юнитов сюда не встают.
-    const occupied = new Uint8Array(cols * rows);
-    for (const key of occupiedCells) occupied[key] = 1;
-    for (let r = 0; r < rows; r++) {
+    // Маска считается в координатах тела стены: её верх — ряд 0, а в
+    // координатах поля это ряд 1 (ряд 0 поля занят полоской).
+    const occupied = new Uint8Array(cols * bodyRows);
+    for (const key of occupiedCells) {
+      const r = Math.floor(key / cols);
+      const c = key % cols;
+      if (r < 1 || r >= rows) continue;
+      occupied[(r - 1) * cols + c] = 1;
+    }
+    for (let r = 0; r < bodyRows; r++) {
       for (const c of islandCols) occupied[r * cols + c] = 1;
     }
 
     // Стена собирается из юнитов: в центре ареалов стоят крупные блоки,
     // вокруг них — мелкие, всё остальное — обычные одиночные блоки.
+    // Тело стены начинается на ряд ниже верха поля: над ним лежит полоска.
     const wall = Jumper.units.buildWall({
       cols,
-      rows,
+      rows: bodyRows,
       topY,
       cell,
       gap: UNIT_GAP_PX,
@@ -375,11 +436,27 @@ window.Jumper = window.Jumper || {};
       random: levelRandom,
       levelNumber: currentLevel,
       occupied,
+      // С какого ряда поля начинается тело стены.
+      rowOffset: 1,
       // Колонка старта шарика: рядом с ней ареалов нет.
       startCol: Math.floor((world.mapW / 2) / cell),
     });
     level.units = wall.units;
     level.blocks = wall.blocks;
+
+    // --- Полоска поверх стены ---
+    // Она накрывает все прочные юниты (их верх не должен торчать) и
+    // добавляет сверху случайные декоративные блоки. Из-за этого верх
+    // стены неровный: перепад в один блок.
+    const unitCols = new Set();
+    for (const unit of level.units) {
+      for (let c = unit.col; c < unit.col + unit.size; c++) {
+        if (c >= 0 && c < cols) unitCols.add(c);
+      }
+    }
+    for (const b of buildWallCap(cols, topY, cell, block, levelRandom, unitCols, islandCols)) {
+      level.blocks.push(b);
+    }
 
     level.blockCountsByCol = new Array(cols).fill(0);
     for (const b of level.blocks) {
@@ -421,6 +498,9 @@ window.Jumper = window.Jumper || {};
       level.number = currentLevel;
       updateUrlLevel();
     }
+    // Высота стены зависит от уровня: земля стоит на месте, растёт только
+    // верх стены — вместе с полоской поверх неё.
+    applyFieldRows();
     updateMapSize();
     buildLevel();
 
