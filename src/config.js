@@ -162,7 +162,7 @@ Jumper.ctx = Jumper.canvas ? Jumper.canvas.getContext('2d', { alpha: false }) : 
   // ISLAND_MAX_COUNT: на широкой карте островов больше, но не слишком много.
   const ISLAND_CELLS_PER_ISLAND = 60;
   const ISLAND_MAX_COUNT = 4;
-  const COLOR_ISLAND = '#3f4a57';
+  const COLOR_ISLAND = '#232a32';
   const COLOR_ISLAND_EDGE = '#6b7788';
   // Фоновая полоса за островом: та же ширина, что и сам остров. Полоса
   // тёмная — темнее фона неба, — и живёт на заднем плане, под светлыми
@@ -612,8 +612,9 @@ Jumper.ctx = Jumper.canvas ? Jumper.canvas.getContext('2d', { alpha: false }) : 
   // прыжка: самая нижняя полоса — самая толстая, выше полосы тоньше, а
   // выше самой тонкой полосы уже пусто.
   // Параллакс: полосы — дальний план, поэтому они едут за камерой медленнее
-  // мира. 1 — без параллакса, меньше — полосы отстают сильнее. Отставание
-  // одинаковое для всех полос, поэтому шкала не расползается.
+  // мира. 1 — без параллакса, меньше — полосы отстают сильнее.
+  // Это максимум коэффициента — для самой нижней полосы. К верхней полосе
+  // коэффициент падает линейно до нуля: верхняя полоса не двигается совсем.
   const STRIPE_PARALLAX = 0.72;
   // Прозрачность полос: снизу полоса прозрачная на 96%, к верхней
   // прозрачность уходит к 99% — самая тонкая верхняя полоса самая
@@ -640,10 +641,11 @@ Jumper.ctx = Jumper.canvas ? Jumper.canvas.getContext('2d', { alpha: false }) : 
   const STRIPE_REST_OFFSET =
     (FIELD_ROWS + GROUND_EMPTY_ROWS) * BASE_CELL + ballRadiusFor(BASE_CELL) * 2;
   // Высота шкалы в мире полос: от низа экрана до вершины пятого прыжка.
-  // Полосы отстают от мира на (1 - STRIPE_PARALLAX) от сдвига камеры,
-  // поэтому в мире полос шкала короче на столько же.
+  // Верхняя полоса не двигается совсем, поэтому шкала в мире полос короче
+  // на весь сдвиг камеры: когда камера стоит на CAM_PEAK, вершина шкалы
+  // попадает ровно на вершину пятого прыжка.
   const STRIPE_SCALE_HEIGHT_PX =
-    STRIPE_REST_OFFSET + POWER_REF_HEIGHT - (1 - STRIPE_PARALLAX) * STRIPE_CAM_PEAK;
+    STRIPE_REST_OFFSET + POWER_REF_HEIGHT - STRIPE_CAM_PEAK;
   // Раскладка шкалы снизу вверх: толщина полосы, промежуток до следующей и
   // смещение низа полосы от низа шкалы (в мировых пикселях).
   const STRIPE_LAYOUT = (() => {
@@ -680,6 +682,9 @@ Jumper.ctx = Jumper.canvas ? Jumper.canvas.getContext('2d', { alpha: false }) : 
         offset,
         transparency,
         alpha: 1 - transparency,
+        // Доля параллакса полосы: снизу полоса едет полностью, к верхней
+        // коэффициент падает линейно до нуля — верхняя полоса стоит.
+        parallax: count > 1 ? (count - 1 - i) / (count - 1) : 1,
       });
       offset += heights[i] + gap;
     }
