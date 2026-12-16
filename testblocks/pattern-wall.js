@@ -209,9 +209,14 @@ window.Jumper = window.Jumper || {};
 
     // Ищет колонку, где узор размера width помещается: сначала от текущей
     // позиции цепочки, потом дальше по карте. Так цепочка перешагивает
-    // ящики и острова, не ломаясь.
+    // ящики и острова, не ломаясь. Если дальше места нет — ищутся пропуски
+    // перед цепочкой, начиная с самых близких к её концу.
     function findSpot(row, width, height) {
       for (let col = cursor; col + width <= cols; col++) {
+        if (!farFromStart(col, width)) continue;
+        if (isFree(col, row, width, height)) return col;
+      }
+      for (let col = cursor - 1; col >= 0; col--) {
         if (!farFromStart(col, width)) continue;
         if (isFree(col, row, width, height)) return col;
       }
