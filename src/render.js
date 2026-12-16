@@ -158,10 +158,10 @@ window.Jumper = window.Jumper || {};
   }
 
   // Фоновые полосы за островами: полоса той же ширины, что и остров, но
-  // живёт на заднем плане и едет медленнее мира — с горизонтальным
-  // параллаксом. Из-за этого положение острова и видно: полоса отстаёт
-  // от острова, а когда остров в центре экрана, полоса встаёт точно в
-  // центр вместе с ним.
+  // живёт на заднем плане — под полосами шкалы высоты — и едет медленнее
+  // мира, с горизонтальным параллаксом. Из-за этого положение острова и
+  // видно: полоса отстаёт от острова, а когда остров в центре экрана,
+  // полоса встаёт точно в центр вместе с ним.
   function drawIslandStrips(camX) {
     const viewW = world.canvasW;
     const center = viewW / 2;
@@ -1464,9 +1464,10 @@ window.Jumper = window.Jumper || {};
     ctx.scale(world.viewScale, world.viewScale);
     ctx.translate(-camX, 0);
 
+    // Полоса за островом — самый дальний план: под полосами шкалы высоты.
+    drawIslandStrips(camX);
     drawHeightStripes(cam, camX);
     drawMapEdges(camX);
-    drawIslandStrips(camX);
     drawIslands(cam);
     drawUnits(cam);
     drawBlocks(cam);
