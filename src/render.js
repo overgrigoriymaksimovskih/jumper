@@ -1,7 +1,7 @@
 window.Jumper = window.Jumper || {};
 
 (() => {
-  const { MAX_JUMPS, DURABLE_HP_MAX, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_COLOR_FILL, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_WARN_MS, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_LEVEL_MAX, UPGRADE_LEVEL_MAX, ABILITY_MARK_WARN_MS, ABILITY_MARK_RADIUS_RATIO, COLOR_PURPLE, COLOR_PURPLE_RING_BG, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, COLOR_INFECTED, COLOR_BG, COLOR_MAP_EDGE, COLOR_MAP_EDGE_LINE, COLOR_STRIPE, STRIPE_PARALLAX, STRIPE_LAYOUT, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, TRAIL_SEGMENTS, TRAIL_SEGMENT_COLORS, COLOR_JUMP_DOT_ON, COLOR_JUMP_DOT_OFF, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_ABILITY_MARK, COLOR_ABILITY_MARK_STROKE, COLOR_ABILITY_MARK_BOLT, COLOR_ABILITY_LIGHTNING, COLOR_ABILITY_LIGHTNING_GLOW, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_HEART, COLOR_ISLAND, COLOR_ISLAND_EDGE, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, UNIT_BY_SIZE, UNIT_FLASH_COLOR, UNIT_EDGE_WIDTH, UNIT_TEXT_HALO, UNIT_TEXT_FONT, UNIT_TEXT_RATIO, UNIT_TEXT_MIN_PX, UNIT_TEXT_MAX_PX, UNIT_TEXT_MAX_WIDTH_RATIO, UNIT_TEXT_HALO_WIDTH, UNIT_TEXT_GRADIENT, BLOCK_DEPTH_MAX, blockDepthColor, blockCornerColor, unitDepthFactor, unitCornerFactor, shadeColor, durableColor, COLOR_LONELY_EDGE, COLOR_SCORE_LABEL, COLOR_SCORE_LABEL_SHADOW, LONELY_EDGE_WIDTH, LABEL_RISE_PX, LABEL_FONT_SIZE } = Jumper.config;
+  const { MAX_JUMPS, DURABLE_HP_MAX, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_COLOR_FILL, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_WARN_MS, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_LEVEL_MAX, UPGRADE_LEVEL_MAX, ABILITY_MARK_WARN_MS, ABILITY_MARK_RADIUS_RATIO, COLOR_PURPLE, COLOR_PURPLE_RING_BG, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, COLOR_INFECTED, COLOR_BG, COLOR_MAP_EDGE, COLOR_MAP_EDGE_LINE, COLOR_STRIPE, STRIPE_PARALLAX, STRIPE_LAYOUT, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, TRAIL_SEGMENTS, TRAIL_SEGMENT_COLORS, COLOR_JUMP_DOT_ON, COLOR_JUMP_DOT_OFF, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_ABILITY_MARK, COLOR_ABILITY_MARK_STROKE, COLOR_ABILITY_MARK_BOLT, COLOR_ABILITY_LIGHTNING, COLOR_ABILITY_LIGHTNING_GLOW, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_HEART, COLOR_ISLAND, COLOR_ISLAND_EDGE, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, UNIT_BY_SIZE, UNIT_FLASH_COLOR, UNIT_EDGE_WIDTH, UNIT_TEXT_HALO, UNIT_TEXT_FONT, UNIT_TEXT_RATIO, UNIT_TEXT_MIN_PX, UNIT_TEXT_MAX_PX, UNIT_TEXT_MAX_WIDTH_RATIO, UNIT_TEXT_HALO_WIDTH, UNIT_TEXT_GRADIENT, BLOCK_DEPTH_MAX, blockDepthColor, blockCornerColor, unitDepthFactor, unitCornerFactor, shadeColor, durableColor, COLOR_LONELY_EDGE, COLOR_SCORE_LABEL, COLOR_SCORE_LABEL_SHADOW, COLOR_SCORE_LABEL_BG, COLOR_SCORE_LABEL_BORDER, COLOR_SCORE_LABEL_GLOW, LONELY_EDGE_WIDTH, LABEL_RISE_MS, LABEL_FADE_MS, LABEL_RISE_PX, LABEL_FONT_SIZE, LABEL_PAD_X, LABEL_PAD_Y, LABEL_RADIUS, LABEL_BORDER_WIDTH, LABEL_TEXT_STROKE_WIDTH, LABEL_POP_MS, LABEL_PULSE_MS } = Jumper.config;
   const { world, level, fx, ui, ball, bonuses } = Jumper.state;
   const { ctx } = Jumper;
 
@@ -606,24 +606,106 @@ window.Jumper = window.Jumper || {};
     ctx.globalAlpha = 1;
   }
 
+  // Скруглённый прямоугольник: в проекте нет roundRect, поэтому путь
+  // строится вручную через arcTo.
+  function roundRectPath(x, y, w, h, r) {
+    const radius = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + radius, y);
+    ctx.lineTo(x + w - radius, y);
+    ctx.arcTo(x + w, y, x + w, y + radius, radius);
+    ctx.lineTo(x + w, y + h - radius);
+    ctx.arcTo(x + w, y + h, x + w - radius, y + h, radius);
+    ctx.lineTo(x + radius, y + h);
+    ctx.arcTo(x, y + h, x, y + h - radius, radius);
+    ctx.lineTo(x, y + radius);
+    ctx.arcTo(x, y, x + radius, y, radius);
+    ctx.closePath();
+  }
+
+  // Плавное появление с лёгким перелётом: масштаб растёт от 0 к 1 и
+  // ненадолго проскакивает единицу.
+  function easeOutBack(t) {
+    const c1 = 1.70158;
+    const c3 = c1 + 1;
+    const p = t - 1;
+    return 1 + c3 * p * p * p + c1 * p * p;
+  }
+
   // Рисует всплывающие надписи за одинокие блоки: «ЧИСТО! +30».
-  // Надпись поднимается вверх и гаснет.
+  // Надпись появляется плашкой над блоком, поднимается вверх и гаснет.
   function drawLabels(cam) {
     if (fx.labels.length === 0) return;
 
     ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
+    ctx.textBaseline = 'alphabetic';
     ctx.font = 'bold ' + LABEL_FONT_SIZE + 'px Arial, sans-serif';
     ctx.lineJoin = 'round';
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = COLOR_SCORE_LABEL_SHADOW;
+
     for (const label of fx.labels) {
-      const t = Math.max(0, Math.min(1, (ui.nowMs - label.born) / label.life));
-      ctx.globalAlpha = 1 - t;
-      const y = label.y + cam - LABEL_RISE_PX * t;
-      ctx.strokeText(label.text, label.x, y);
+      const age = ui.nowMs - label.born;
+      if (age < 0) continue;
+
+      // Затухание в конце жизни.
+      const fadeStart = label.life - LABEL_FADE_MS;
+      let alpha = 1;
+      if (age > fadeStart) alpha = 1 - (age - fadeStart) / LABEL_FADE_MS;
+      if (alpha <= 0) continue;
+
+      // Подъём: сначала быстро, потом плавно.
+      const riseT = Math.max(0, Math.min(1, age / LABEL_RISE_MS));
+      const rise = LABEL_RISE_PX * (1 - (1 - riseT) * (1 - riseT));
+
+      // Появление: плашка вырастает из блока.
+      const popT = Math.max(0, Math.min(1, age / LABEL_POP_MS));
+      let scale = popT < 1 ? Math.max(0, easeOutBack(popT)) : 1;
+
+      // Толчок при слиянии надписей: плашка на миг вздрагивает.
+      const pulseAge = ui.nowMs - (label.pulse === undefined ? label.born : label.pulse);
+      if (pulseAge < LABEL_PULSE_MS) {
+        scale *= 1 + 0.12 * (1 - pulseAge / LABEL_PULSE_MS);
+      }
+
+      // Текст меряется по своим чернилам: так надпись центрируется точно.
+      const m = ctx.measureText(label.text);
+      const asc = m.actualBoundingBoxAscent || LABEL_FONT_SIZE * 0.72;
+      const desc = m.actualBoundingBoxDescent || 0;
+      const left = m.actualBoundingBoxLeft || 0;
+      const right = m.actualBoundingBoxRight || 0;
+      const inkW = left + right > 0 ? left + right : m.width;
+      const inkH = asc + desc;
+
+      const boxW = inkW + LABEL_PAD_X * 2;
+      const boxH = inkH + LABEL_PAD_Y * 2;
+      // Плашка висит над блоком: её низ — на уровне label.y.
+      const bottom = label.y + cam - rise;
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.translate(label.x, bottom);
+      ctx.scale(scale, scale);
+
+      // Плашка: тёмный фон, золотая рамка со свечением.
+      roundRectPath(-boxW / 2, -boxH, boxW, boxH, LABEL_RADIUS);
+      ctx.fillStyle = COLOR_SCORE_LABEL_BG;
+      ctx.fill();
+      ctx.shadowColor = COLOR_SCORE_LABEL_GLOW;
+      ctx.shadowBlur = 14;
+      ctx.strokeStyle = COLOR_SCORE_LABEL_BORDER;
+      ctx.lineWidth = LABEL_BORDER_WIDTH;
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      // Текст: тёмная обводка и золотая заливка.
+      const dx = (left - right) / 2;
+      const dy = (asc - desc) / 2 - boxH / 2;
+      ctx.lineWidth = LABEL_TEXT_STROKE_WIDTH;
+      ctx.strokeStyle = COLOR_SCORE_LABEL_SHADOW;
+      ctx.strokeText(label.text, dx, dy);
       ctx.fillStyle = COLOR_SCORE_LABEL;
-      ctx.fillText(label.text, label.x, y);
+      ctx.fillText(label.text, dx, dy);
+
+      ctx.restore();
     }
     ctx.globalAlpha = 1;
   }

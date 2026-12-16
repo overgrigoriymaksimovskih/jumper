@@ -21,6 +21,8 @@ window.Jumper = window.Jumper || {};
     SCORE_LONELY_STEP,
     SCORE_LONELY_MAX_MULT,
     LABEL_LIFE_MS,
+    LABEL_GAP_PX,
+    LABEL_MERGE_CELLS,
   } = Jumper.config;
   const { world, level, fx, ui, ball } = Jumper.state;
 
@@ -118,8 +120,9 @@ window.Jumper = window.Jumper || {};
     );
     let lonelyKills = 0;
     let lonelyPoints = 0;
-    let lonelyX = 0;
-    let lonelyY = 0;
+    // Убитые одинокие блоки: по ним собираются кластеры — на каждый
+    // кластер выходит одна надпись.
+    const lonelyCells = [];
 
     // Сжатие массива на месте: без новых массивов и лишней сборки мусора.
     for (let i = 0; i < blocks.length; i++) {
@@ -185,8 +188,7 @@ window.Jumper = window.Jumper || {};
         && lonely[r * cols + c] === 1) {
         lonelyKills += 1;
         lonelyPoints += SCORE_BLOCK * lonelyMult;
-        lonelyX += b.x + b.width / 2;
-        lonelyY += b.y + b.height / 2;
+        lonelyCells.push({ c, r, cx: b.x + b.width / 2, top: b.y });
       }
       if (c >= 0 && c < cols) {
         level.blockCountsByCol[c] = Math.max(0, level.blockCountsByCol[c] - 1);
@@ -224,19 +226,95 @@ window.Jumper = window.Jumper || {};
       level.score += gained;
       level.totalScore += gained;
     }
-    // Надпись за одинокие блоки: одна на удар, с суммой очков.
+    // Надписи за одинокие блоки: одна на кластер. Близкие надписи
+    // объединяются, поэтому один кусочек даёт ровно одну плашку.
     if (lonelyKills > 0) {
-      fx.labels.push({
-        x: lonelyX / lonelyKills,
-        y: lonelyY / lonelyKills - 12,
-        text: 'ЧИСТО! +' + lonelyPoints,
-        born: ui.nowMs,
-        life: LABEL_LIFE_MS,
-      });
+      for (const cluster of clusterLonelyCells(lonelyCells)) {
+        pushScoreLabel(
+          cluster.x,
+          cluster.top - LABEL_GAP_PX,
+          cluster.count * SCORE_BLOCK * lonelyMult
+        );
+      }
     }
 
     if (removedCols.size > 0) ui.boxGlowDirty = true;
     return { destroyed, damaged };
+  }
+
+  // Группирует убитые одинокие блоки по кластерам: блоки, соприкасающиеся
+  // по стороне, — один кусочек, на него одна надпись. Разные кусочки
+  // разнесены пустотой, поэтому в один кластер они не слипнутся.
+  // Возвращает список: { count, x, top } — где top — верх самого
+  // верхнего блока кластера (надпись встаёт над ним).
+  function clusterLonelyCells(cells) {
+    const clusters = [];
+    const used = new Uint8Array(cells.length);
+    for (let i = 0; i < cells.length; i++) {
+      if (used[i]) continue;
+      used[i] = 1;
+      const group = [cells[i]];
+      for (let q = 0; q < group.length; q++) {
+        const cur = group[q];
+        for (let j = 0; j < cells.length; j++) {
+          if (used[j]) continue;
+          const other = cells[j];
+          // Соседи по стороне: разница по горизонтали и вертикали — 1.
+          if (Math.abs(other.c - cur.c) + Math.abs(other.r - cur.r) === 1) {
+            used[j] = 1;
+            group.push(other);
+          }
+        }
+      }
+      let sumX = 0;
+      let top = Infinity;
+      for (const b of group) {
+        sumX += b.cx;
+        if (b.top < top) top = b.top;
+      }
+      clusters.push({ count: group.length, x: sumX / group.length, top });
+    }
+    return clusters;
+  }
+
+  // Плашка с очками. Если рядом уже висит живая надпись, очки копятся в
+  // неё: один кусочек, разбитый несколькими ударами, даёт одну плашку,
+  // а не несколько одинаковых. Слияние ищет ближайшую надпись в
+  // пределах LABEL_MERGE_CELLS клеток.
+  function pushScoreLabel(x, y, points) {
+    const mergePx = LABEL_MERGE_CELLS * cellSize();
+    let target = null;
+    let best = Infinity;
+    for (const label of fx.labels) {
+      const dist = Math.max(Math.abs(label.x - x), Math.abs(label.y - y));
+      if (dist > mergePx) continue;
+      if (dist < best) {
+        best = dist;
+        target = label;
+      }
+    }
+    if (target) {
+      target.points += points;
+      target.text = 'ЧИСТО! +' + target.points;
+      // Плашка остаётся над самым верхним блоком группы.
+      if (y < target.y) target.y = y;
+      // Слияние продлевает жизнь плашки и даёт короткий толчок.
+      target.born = ui.nowMs;
+      target.life = LABEL_LIFE_MS;
+      target.pulse = ui.nowMs;
+      return target;
+    }
+    const label = {
+      x,
+      y,
+      points,
+      text: 'ЧИСТО! +' + points,
+      born: ui.nowMs,
+      life: LABEL_LIFE_MS,
+      pulse: ui.nowMs,
+    };
+    fx.labels.push(label);
+    return label;
   }
 
   // Заглушка блока для обратного вызова об уроне: по ней искры летят
@@ -734,5 +812,5 @@ window.Jumper = window.Jumper || {};
     return ui.trail[(ui.trailHead + ui.trailCount - 1) % ui.trail.length];
   }
 
-  Jumper.utils = { cellSize, blockSize, blockGap, bonusRadius, colsCount, flightDirection, cameraMapMargin, cameraHeadroom, cameraXBounds, removeBlocks, wallDepth, wallDepthCorner, wallDepthRamp, occupiedMap, lonelyMap, lonelyMultiplier, pushTrailPoint, trimTrail, lastTrailPoint };
+  Jumper.utils = { cellSize, blockSize, blockGap, bonusRadius, colsCount, flightDirection, cameraMapMargin, cameraHeadroom, cameraXBounds, removeBlocks, clusterLonelyCells, pushScoreLabel, wallDepth, wallDepthCorner, wallDepthRamp, occupiedMap, lonelyMap, lonelyMultiplier, pushTrailPoint, trimTrail, lastTrailPoint };
 })();
