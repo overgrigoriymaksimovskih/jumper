@@ -43,8 +43,17 @@
     // вместе с новыми. Если игра не запустилась, показываем об этом
     // сообщение, а не чёрный экран.
     (function () {
-      setTimeout(function () {
-        if (window.Jumper && window.Jumper.main) return;
+      // Ждём не 3, а 15 секунд: на медленной сети файлы могут грузиться
+      // долго, и сообщение не должно появляться поверх работающей игры.
+      var tries = 0;
+      var timer = setInterval(function () {
+        if (window.Jumper && window.Jumper.main) {
+          clearInterval(timer);
+          return;
+        }
+        tries++;
+        if (tries < 30) return;
+        clearInterval(timer);
         var box = document.createElement('div');
         box.id = 'load-error';
         box.innerHTML = 'Игра не загрузилась: браузер взял старые файлы из кэша.'
@@ -58,7 +67,7 @@
         });
         box.appendChild(btn);
         document.body.appendChild(box);
-      }, 3500);
+      }, 500);
     })();
   </script>
 </body>
