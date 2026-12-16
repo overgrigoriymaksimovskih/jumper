@@ -1,7 +1,7 @@
 window.Jumper = window.Jumper || {};
 
 (() => {
-  const { MAX_JUMPS, DURABLE_HP_MAX, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_COLOR_FILL, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_WARN_MS, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_LEVEL_MAX, UPGRADE_LEVEL_MAX, ABILITY_MARK_WARN_MS, ABILITY_MARK_RADIUS_RATIO, COLOR_PURPLE, COLOR_PURPLE_RING_BG, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, COLOR_INFECTED, COLOR_BG, COLOR_MAP_EDGE, COLOR_MAP_EDGE_LINE, COLOR_STRIPE, STRIPE_PARALLAX, STRIPE_LAYOUT, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, TRAIL_SEGMENTS, TRAIL_SEGMENT_COLORS, COLOR_JUMP_DOT_ON, COLOR_JUMP_DOT_OFF, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_ABILITY_MARK, COLOR_ABILITY_MARK_STROKE, COLOR_ABILITY_MARK_BOLT, COLOR_ABILITY_LIGHTNING, COLOR_ABILITY_LIGHTNING_GLOW, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_HEART, COLOR_ISLAND, COLOR_ISLAND_EDGE, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, UNIT_BY_SIZE, UNIT_FLASH_COLOR, UNIT_EDGE_WIDTH, UNIT_TEXT_HALO, UNIT_TEXT_FONT, UNIT_TEXT_RATIO, UNIT_TEXT_MIN_PX, UNIT_TEXT_MAX_PX, UNIT_TEXT_MAX_WIDTH_RATIO, UNIT_TEXT_HALO_WIDTH, UNIT_TEXT_GRADIENT, BLOCK_DEPTH_MAX, blockDepthColor, blockCornerColor, unitDepthFactor, unitCornerFactor, shadeColor, durableColor, COLOR_LONELY_EDGE, COLOR_SCORE_LABEL, COLOR_SCORE_LABEL_SHADOW, LONELY_EDGE_WIDTH, LABEL_RISE_PX, LABEL_FONT_SIZE } = Jumper.config;
+  const { MAX_JUMPS, DURABLE_HP_MAX, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_COLOR_FILL, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_WARN_MS, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_LEVEL_MAX, UPGRADE_LEVEL_MAX, ABILITY_MARK_WARN_MS, ABILITY_MARK_RADIUS_RATIO, COLOR_PURPLE, COLOR_PURPLE_RING_BG, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, COLOR_INFECTED, COLOR_BG, COLOR_MAP_EDGE, COLOR_MAP_EDGE_LINE, COLOR_STRIPE, STRIPE_PARALLAX, STRIPE_LAYOUT, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, TRAIL_SEGMENTS, TRAIL_SEGMENT_COLORS, COLOR_JUMP_DOT_ON, COLOR_JUMP_DOT_OFF, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_ABILITY_MARK, COLOR_ABILITY_MARK_STROKE, COLOR_ABILITY_MARK_BOLT, COLOR_ABILITY_LIGHTNING, COLOR_ABILITY_LIGHTNING_GLOW, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_HEART, COLOR_ISLAND, COLOR_ISLAND_EDGE, COLOR_ISLAND_STRIP, ISLAND_STRIP_PARALLAX, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, UNIT_BY_SIZE, UNIT_FLASH_COLOR, UNIT_EDGE_WIDTH, UNIT_TEXT_HALO, UNIT_TEXT_FONT, UNIT_TEXT_RATIO, UNIT_TEXT_MIN_PX, UNIT_TEXT_MAX_PX, UNIT_TEXT_MAX_WIDTH_RATIO, UNIT_TEXT_HALO_WIDTH, UNIT_TEXT_GRADIENT, BLOCK_DEPTH_MAX, COLOR_DEPTH_LIGHT, COLOR_DEPTH_COVERED, blockDepthColor, blockCornerColor, unitDepthFactor, unitCornerFactor, shadeColor, durableColor, COLOR_LONELY_EDGE, COLOR_SCORE_LABEL, COLOR_SCORE_LABEL_SHADOW, LONELY_EDGE_WIDTH, LABEL_RISE_PX, LABEL_FONT_SIZE } = Jumper.config;
   const { world, level, fx, ui, ball, bonuses } = Jumper.state;
   const { ctx } = Jumper;
 
@@ -157,6 +157,30 @@ window.Jumper = window.Jumper || {};
     ctx.drawImage(ui.hudCanvas, 0, 0);
   }
 
+  // Фоновые полосы за островами: полоса той же ширины, что и остров, но
+  // живёт на заднем плане и едет медленнее мира — с горизонтальным
+  // параллаксом. Из-за этого положение острова и видно: полоса отстаёт
+  // от острова, а когда остров в центре экрана, полоса встаёт точно в
+  // центр вместе с ним.
+  function drawIslandStrips(camX) {
+    const viewW = world.canvasW;
+    const center = viewW / 2;
+    const p = ISLAND_STRIP_PARALLAX;
+    ctx.fillStyle = COLOR_ISLAND_STRIP;
+    for (const isl of level.islands) {
+      // Центр острова на экране.
+      const islandCenter = isl.x + isl.width / 2 - camX;
+      // Полоса отстаёт от острова, но в центре экрана с ним совпадает.
+      const stripCenter = center + p * (islandCenter - center);
+      const left = stripCenter - isl.width / 2;
+      // Полоса целиком за кадром: её тоже не видно.
+      if (left > viewW || left + isl.width < 0) continue;
+      // Кадр уже сдвинут камерой мира, поэтому рисуем в мире: экранная
+      // координата полосы плюс сдвиг камеры.
+      ctx.fillRect(left + camX, 0, isl.width, world.canvasH);
+    }
+  }
+
   // Рисует неразрушаемые острова: сплошные колонны во всю высоту поля.
   // Острова стоят в мире, поэтому рисуются со сдвигом камеры по вертикали,
   // иначе они «плыли» бы относительно блоков.
@@ -182,8 +206,13 @@ window.Jumper = window.Jumper || {};
   const depthGroups = [];
   for (let i = 0; i < BLOCK_DEPTH_MAX; i++) depthGroups.push([]);
 
+  // Светлая полоса края стены: блоки под открытым небом — светлые,
+  // блоки под крышей (над ними есть кубики) — среднего тона.
+  const lightBlocks = [];
+  const coveredBlocks = [];
+
   // Угловые блоки — те, что упираются в диагональный край стены.
-  // Они рисуются усреднённым цветом между краем и глубиной.
+  // У них свой цвет: диагональный край читается ровной линией.
   const cornerBlocks = [];
 
   // Одинокие блоки — оторванные от стены кусочки. Их обводят золотом:
@@ -377,8 +406,11 @@ window.Jumper = window.Jumper || {};
     // стены. Пересчитывается только при изменении стены.
     const depth = Jumper.utils.wallDepth();
     // Маска угловых блоков: сходятся три блока — тот, что граничит с
-    // обоими, рисуется усреднённым цветом.
+    // обоими, рисуется своим цветом.
     const corner = Jumper.utils.wallDepthCorner();
+    // Маска накрытых клеток: над блоком в той же колонке есть кубики.
+    // Такие блоки светлой полосы рисуются средним тоном.
+    const covered = Jumper.utils.wallCovered();
     // Ширина градиента: короткий переход от края к тёмному центру.
     const ramp = Jumper.utils.wallDepthRamp();
     // Карта одиноких блоков: пересчитывается только при изменении стены.
@@ -388,6 +420,8 @@ window.Jumper = window.Jumper || {};
 
     for (let i = 0; i < durableGroups.length; i++) durableGroups[i].length = 0;
     for (let i = 0; i < depthGroups.length; i++) depthGroups[i].length = 0;
+    lightBlocks.length = 0;
+    coveredBlocks.length = 0;
     cornerBlocks.length = 0;
     lonelyBlocks.length = 0;
 
@@ -412,24 +446,47 @@ window.Jumper = window.Jumper || {};
       // Одинокий блок: вокруг пусто, за него дают награду. Обводка золотом.
       if (lonely[i] === 1) lonelyBlocks.push(b);
       const d = depth[i] || 1;
-      // Угловой блок: усреднённый цвет, чтобы диагональный край стены
+      // Угловой блок: свой цвет, чтобы диагональный край стены
       // читался ровным, а не ступенкой.
       if (d === 1 && corner[i]) {
         cornerBlocks.push(b);
         continue;
       }
+      // Светлая полоса края: над блоком пусто — он светлый, а если сверху
+      // есть кубики — среднего тона.
+      if (d === 1) {
+        if (covered[i]) coveredBlocks.push(b);
+        else lightBlocks.push(b);
+        continue;
+      }
       depthGroups[Math.min(depthGroups.length - 1, d - 1)].push(b);
     }
 
-    // Угловые блоки: усреднённый цвет между краем и глубиной.
+    // Угловые блоки: свой цвет диагонального края стены.
     if (cornerBlocks.length > 0) {
       ctx.beginPath();
       for (const b of cornerBlocks) ctx.rect(b.x, b.y + cam, b.width, b.height);
-      ctx.fillStyle = blockCornerColor(ramp);
+      ctx.fillStyle = blockCornerColor();
       ctx.fill();
     }
 
-    // Обычные блоки: у каждой глубины свой оттенок.
+    // Светлая полоса края стены: блоки под открытым небом.
+    if (lightBlocks.length > 0) {
+      ctx.beginPath();
+      for (const b of lightBlocks) ctx.rect(b.x, b.y + cam, b.width, b.height);
+      ctx.fillStyle = COLOR_DEPTH_LIGHT;
+      ctx.fill();
+    }
+
+    // Светлая полоса под крышей: над блоком в той же колонке есть кубики.
+    if (coveredBlocks.length > 0) {
+      ctx.beginPath();
+      for (const b of coveredBlocks) ctx.rect(b.x, b.y + cam, b.width, b.height);
+      ctx.fillStyle = COLOR_DEPTH_COVERED;
+      ctx.fill();
+    }
+
+    // Остальные блоки: у каждой глубины свой оттенок.
     for (let i = 0; i < depthGroups.length; i++) {
       const list = depthGroups[i];
       if (list.length === 0) continue;
@@ -1409,6 +1466,7 @@ window.Jumper = window.Jumper || {};
 
     drawHeightStripes(cam, camX);
     drawMapEdges(camX);
+    drawIslandStrips(camX);
     drawIslands(cam);
     drawUnits(cam);
     drawBlocks(cam);

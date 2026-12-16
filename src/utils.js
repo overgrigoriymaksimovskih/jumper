@@ -518,6 +518,53 @@ window.Jumper = window.Jumper || {};
   }
 
   // ============================================================
+  // КАРТА НАКРЫТЫХ КЛЕТОК
+  // ============================================================
+  //
+  // Клетка накрыта, если в той же колонке выше неё есть хоть один кубик.
+  // Такие клетки светлой полосы края стены рисуются средним тоном:
+  // солнце сверху на них не падает. Блоки под дыркой в стене тоже
+  // накрыты — кубик над ними есть.
+  //
+  // Карта пересчитывается при изменении стены (счётчик
+  // level.blocksVersion) — так же, как карта глубин.
+
+  const coveredState = { data: null, cols: 0, rows: 0, version: -1 };
+
+  // Помечает клетки, под которыми (в той же колонке) есть кубики.
+  function computeCovered(occupied, cols, rows) {
+    const mask = new Uint8Array(cols * rows);
+    // Идём по колонкам сверху вниз: всё, что ниже первого кубика
+    // колонки, накрыто сверху.
+    const filled = new Uint8Array(cols);
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const i = r * cols + c;
+        if (!occupied[i]) continue;
+        if (filled[c]) mask[i] = 1;
+        filled[c] = 1;
+      }
+    }
+    return mask;
+  }
+
+  // Маска накрытых клеток стены: пересчитывается при изменении стены.
+  function wallCovered() {
+    const cols = colsCount();
+    const rows = world.fieldRows;
+    if (!coveredState.data
+      || coveredState.cols !== cols
+      || coveredState.rows !== rows
+      || coveredState.version !== level.blocksVersion) {
+      coveredState.data = computeCovered(occupiedMap(), cols, rows);
+      coveredState.cols = cols;
+      coveredState.rows = rows;
+      coveredState.version = level.blocksVersion;
+    }
+    return coveredState.data;
+  }
+
+  // ============================================================
   // ОХОТНИК: КАРТА ЗАНЯТОСТИ И ОДИНОКИЕ ГРУППЫ
   // ============================================================
   //
@@ -734,5 +781,5 @@ window.Jumper = window.Jumper || {};
     return ui.trail[(ui.trailHead + ui.trailCount - 1) % ui.trail.length];
   }
 
-  Jumper.utils = { cellSize, blockSize, blockGap, bonusRadius, colsCount, flightDirection, cameraMapMargin, cameraHeadroom, cameraXBounds, removeBlocks, wallDepth, wallDepthCorner, wallDepthRamp, occupiedMap, lonelyMap, lonelyMultiplier, pushTrailPoint, trimTrail, lastTrailPoint };
+  Jumper.utils = { cellSize, blockSize, blockGap, bonusRadius, colsCount, flightDirection, cameraMapMargin, cameraHeadroom, cameraXBounds, removeBlocks, wallDepth, wallDepthCorner, wallDepthRamp, wallCovered, occupiedMap, lonelyMap, lonelyMultiplier, pushTrailPoint, trimTrail, lastTrailPoint };
 })();
