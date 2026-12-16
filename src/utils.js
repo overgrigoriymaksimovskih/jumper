@@ -21,6 +21,7 @@ window.Jumper = window.Jumper || {};
     SCORE_LONELY_STEP,
     SCORE_LONELY_MAX_MULT,
     LABEL_LIFE_MS,
+    LABEL_TARGET_SCREEN_RATIO,
     LABEL_GAP_PX,
     LABEL_MERGE_CELLS,
   } = Jumper.config;
@@ -281,6 +282,10 @@ window.Jumper = window.Jumper || {};
   // неё: один кусочек, разбитый несколькими ударами, даёт одну плашку,
   // а не несколько одинаковых. Слияние ищет ближайшую надпись в
   // пределах LABEL_MERGE_CELLS клеток.
+  //
+  // Надпись улетает к верхней трети экрана: старт — на месте блока,
+  // конец — на LABEL_TARGET_SCREEN_RATIO высоты экрана. Если блок уже
+  // выше этой линии, надпись остаётся на месте.
   function pushScoreLabel(x, y, points) {
     const mergePx = LABEL_MERGE_CELLS * cellSize();
     let target = null;
@@ -299,18 +304,25 @@ window.Jumper = window.Jumper || {};
       // Плашка остаётся над самым верхним блоком группы.
       if (y < target.y) target.y = y;
       // Слияние продлевает жизнь плашки и даёт короткий толчок.
-      target.born = ui.nowMs;
-      target.life = LABEL_LIFE_MS;
+      // Положение не меняется: надпись не прыгает обратно к блоку.
+      target.until = ui.nowMs + LABEL_LIFE_MS;
       target.pulse = ui.nowMs;
       return target;
     }
+    // Стартовая и конечная точки в координатах экрана (в мировых пикселях).
+    const fromY = y + world.cameraY;
+    const toY = world.canvasH > 0
+      ? Math.min(fromY, world.canvasH * LABEL_TARGET_SCREEN_RATIO)
+      : fromY;
     const label = {
       x,
       y,
+      fromY,
+      toY,
       points,
       text: 'ЧИСТО! +' + points,
       born: ui.nowMs,
-      life: LABEL_LIFE_MS,
+      until: ui.nowMs + LABEL_LIFE_MS,
       pulse: ui.nowMs,
     };
     fx.labels.push(label);

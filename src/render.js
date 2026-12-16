@@ -1,7 +1,7 @@
 window.Jumper = window.Jumper || {};
 
 (() => {
-  const { MAX_JUMPS, DURABLE_HP_MAX, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_COLOR_FILL, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_WARN_MS, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_LEVEL_MAX, UPGRADE_LEVEL_MAX, ABILITY_MARK_WARN_MS, ABILITY_MARK_RADIUS_RATIO, COLOR_PURPLE, COLOR_PURPLE_RING_BG, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, COLOR_INFECTED, COLOR_BG, COLOR_MAP_EDGE, COLOR_MAP_EDGE_LINE, COLOR_STRIPE, STRIPE_PARALLAX, STRIPE_LAYOUT, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, TRAIL_SEGMENTS, TRAIL_SEGMENT_COLORS, COLOR_JUMP_DOT_ON, COLOR_JUMP_DOT_OFF, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_ABILITY_MARK, COLOR_ABILITY_MARK_STROKE, COLOR_ABILITY_MARK_BOLT, COLOR_ABILITY_LIGHTNING, COLOR_ABILITY_LIGHTNING_GLOW, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_HEART, COLOR_ISLAND, COLOR_ISLAND_EDGE, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, UNIT_BY_SIZE, UNIT_FLASH_COLOR, UNIT_EDGE_WIDTH, UNIT_TEXT_HALO, UNIT_TEXT_FONT, UNIT_TEXT_RATIO, UNIT_TEXT_MIN_PX, UNIT_TEXT_MAX_PX, UNIT_TEXT_MAX_WIDTH_RATIO, UNIT_TEXT_HALO_WIDTH, UNIT_TEXT_GRADIENT, BLOCK_DEPTH_MAX, blockDepthColor, blockCornerColor, unitDepthFactor, unitCornerFactor, shadeColor, durableColor, COLOR_LONELY_EDGE, COLOR_SCORE_LABEL, COLOR_SCORE_LABEL_SHADOW, COLOR_SCORE_LABEL_BG, COLOR_SCORE_LABEL_BORDER, COLOR_SCORE_LABEL_GLOW, LONELY_EDGE_WIDTH, LABEL_RISE_MS, LABEL_FADE_MS, LABEL_RISE_PX, LABEL_FONT_SIZE, LABEL_PAD_X, LABEL_PAD_Y, LABEL_RADIUS, LABEL_BORDER_WIDTH, LABEL_TEXT_STROKE_WIDTH, LABEL_POP_MS, LABEL_PULSE_MS } = Jumper.config;
+  const { MAX_JUMPS, DURABLE_HP_MAX, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_COLOR_FILL, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_WARN_MS, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_LEVEL_MAX, UPGRADE_LEVEL_MAX, ABILITY_MARK_WARN_MS, ABILITY_MARK_RADIUS_RATIO, COLOR_PURPLE, COLOR_PURPLE_RING_BG, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, COLOR_INFECTED, COLOR_BG, COLOR_MAP_EDGE, COLOR_MAP_EDGE_LINE, COLOR_STRIPE, STRIPE_PARALLAX, STRIPE_LAYOUT, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, TRAIL_SEGMENTS, TRAIL_SEGMENT_COLORS, COLOR_JUMP_DOT_ON, COLOR_JUMP_DOT_OFF, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_ABILITY_MARK, COLOR_ABILITY_MARK_STROKE, COLOR_ABILITY_MARK_BOLT, COLOR_ABILITY_LIGHTNING, COLOR_ABILITY_LIGHTNING_GLOW, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_HEART, COLOR_ISLAND, COLOR_ISLAND_EDGE, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, UNIT_BY_SIZE, UNIT_FLASH_COLOR, UNIT_EDGE_WIDTH, UNIT_TEXT_HALO, UNIT_TEXT_FONT, UNIT_TEXT_RATIO, UNIT_TEXT_MIN_PX, UNIT_TEXT_MAX_PX, UNIT_TEXT_MAX_WIDTH_RATIO, UNIT_TEXT_HALO_WIDTH, UNIT_TEXT_GRADIENT, BLOCK_DEPTH_MAX, blockDepthColor, blockCornerColor, unitDepthFactor, unitCornerFactor, shadeColor, durableColor, COLOR_LONELY_EDGE, COLOR_SCORE_LABEL, COLOR_SCORE_LABEL_SHADOW, COLOR_SCORE_LABEL_BG, COLOR_SCORE_LABEL_BORDER, COLOR_SCORE_LABEL_GLOW, LONELY_EDGE_WIDTH, LABEL_RISE_MS, LABEL_FADE_MS, LABEL_FONT_SIZE, LABEL_PAD_X, LABEL_PAD_Y, LABEL_RADIUS, LABEL_BORDER_WIDTH, LABEL_TEXT_STROKE_WIDTH, LABEL_POP_MS, LABEL_PULSE_MS } = Jumper.config;
   const { world, level, fx, ui, ball, bonuses } = Jumper.state;
   const { ctx } = Jumper;
 
@@ -633,8 +633,9 @@ window.Jumper = window.Jumper || {};
   }
 
   // Рисует всплывающие надписи за одинокие блоки: «ЧИСТО! +30».
-  // Надпись появляется плашкой над блоком, поднимается вверх и гаснет.
-  function drawLabels(cam) {
+  // Надпись появляется плашкой над блоком, быстро улетает к верхней
+  // трети экрана, там тормозит и гаснет.
+  function drawLabels() {
     if (fx.labels.length === 0) return;
 
     ctx.textAlign = 'center';
@@ -647,14 +648,13 @@ window.Jumper = window.Jumper || {};
       if (age < 0) continue;
 
       // Затухание в конце жизни.
-      const fadeStart = label.life - LABEL_FADE_MS;
-      let alpha = 1;
-      if (age > fadeStart) alpha = 1 - (age - fadeStart) / LABEL_FADE_MS;
+      const alpha = Math.max(0, Math.min(1, (label.until - ui.nowMs) / LABEL_FADE_MS));
       if (alpha <= 0) continue;
 
-      // Подъём: сначала быстро, потом плавно.
-      const riseT = Math.max(0, Math.min(1, age / LABEL_RISE_MS));
-      const rise = LABEL_RISE_PX * (1 - (1 - riseT) * (1 - riseT));
+      // Полёт к верхней трети экрана: сначала быстро, у цели тормозит.
+      const t = Math.max(0, Math.min(1, age / LABEL_RISE_MS));
+      const eased = 1 - (1 - t) * (1 - t) * (1 - t);
+      const screenY = label.fromY + (label.toY - label.fromY) * eased;
 
       // Появление: плашка вырастает из блока.
       const popT = Math.max(0, Math.min(1, age / LABEL_POP_MS));
@@ -677,16 +677,15 @@ window.Jumper = window.Jumper || {};
 
       const boxW = inkW + LABEL_PAD_X * 2;
       const boxH = inkH + LABEL_PAD_Y * 2;
-      // Плашка висит над блоком: её низ — на уровне label.y.
-      const bottom = label.y + cam - rise;
 
       ctx.save();
       ctx.globalAlpha = alpha;
-      ctx.translate(label.x, bottom);
+      // Плашка висит над блоком: её центр — на линии полёта.
+      ctx.translate(label.x, screenY - boxH / 2);
       ctx.scale(scale, scale);
 
       // Плашка: тёмный фон, золотая рамка со свечением.
-      roundRectPath(-boxW / 2, -boxH, boxW, boxH, LABEL_RADIUS);
+      roundRectPath(-boxW / 2, -boxH / 2, boxW, boxH, LABEL_RADIUS);
       ctx.fillStyle = COLOR_SCORE_LABEL_BG;
       ctx.fill();
       ctx.shadowColor = COLOR_SCORE_LABEL_GLOW;
@@ -698,7 +697,7 @@ window.Jumper = window.Jumper || {};
 
       // Текст: тёмная обводка и золотая заливка.
       const dx = (left - right) / 2;
-      const dy = (asc - desc) / 2 - boxH / 2;
+      const dy = (asc - desc) / 2;
       ctx.lineWidth = LABEL_TEXT_STROKE_WIDTH;
       ctx.strokeStyle = COLOR_SCORE_LABEL_SHADOW;
       ctx.strokeText(label.text, dx, dy);
@@ -1497,7 +1496,7 @@ window.Jumper = window.Jumper || {};
     drawBoxes(cam);
     Jumper.boxes.bomb.drawBomb(cam);
     drawParticles(cam);
-    drawLabels(cam);
+    drawLabels();
     Jumper.boxes.glow.drawBoxGlow();
     Jumper.boxes.black.drawPlatforms(cam);
     drawTrail(cam);
