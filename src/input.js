@@ -41,6 +41,13 @@ window.Jumper = window.Jumper || {};
       if (upgradeButton) {
         if (upgradeButton.action === 'close') {
           ui.gameState = ui.gameStateBeforeMenu || 'playing';
+        } else if (upgradeButton.id === 'visualMode') {
+          const newMode = ui.visualMode === 'liquid' ? 'default' : 'liquid';
+          ui.visualMode = newMode;
+          try { localStorage.setItem('jumper.visualMode', newMode); } catch (e) {}
+          if (Jumper.level && typeof Jumper.level.refreshStripeLayout === 'function') {
+            Jumper.level.refreshStripeLayout();
+          }
         } else {
           Jumper.upgrades.changeLevel(upgradeButton.id, upgradeButton.delta);
         }

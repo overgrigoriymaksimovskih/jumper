@@ -76,6 +76,14 @@ window.Jumper = window.Jumper || {};
         hint: 'урон ' + damage + ': блоки прочности ≤' + damage + ' ломаются сразу',
         level: getLevel('damage'),
       },
+      {
+        id: 'visualMode',
+        label: 'Liquid Glass',
+        hint: 'Стеклянный визуальный стиль (вкл/выкл)',
+        level: 0,
+        isToggle: true,
+        value: (Jumper.state && Jumper.state.ui && Jumper.state.ui.visualMode === 'liquid'),
+      },
     ];
   }
 

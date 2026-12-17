@@ -1,4 +1,4 @@
-window.Jumper = window.Jumper || {};
+﻿window.Jumper = window.Jumper || {};
 
 (() => {
   const { MAX_JUMPS, DURABLE_HP_MAX, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_COLOR_FILL, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_WARN_MS, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_LEVEL_MAX, UPGRADE_LEVEL_MAX, ABILITY_MARK_WARN_MS, ABILITY_MARK_RADIUS_RATIO, COLOR_PURPLE, COLOR_PURPLE_RING_BG, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, COLOR_INFECTED, COLOR_BG, COLOR_MAP_EDGE, COLOR_MAP_EDGE_LINE, COLOR_STRIPE, STRIPE_PARALLAX, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, TRAIL_SEGMENTS, TRAIL_SEGMENT_COLORS, COLOR_JUMP_DOT_ON, COLOR_JUMP_DOT_OFF, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_ABILITY_MARK, COLOR_ABILITY_MARK_STROKE, COLOR_ABILITY_MARK_BOLT, COLOR_ABILITY_LIGHTNING, COLOR_ABILITY_LIGHTNING_GLOW, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_HEART, COLOR_ISLAND, COLOR_ISLAND_EDGE, COLOR_ISLAND_STRIP, ISLAND_STRIP_PARALLAX, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, UNIT_BY_SIZE, UNIT_FLASH_COLOR, UNIT_EDGE_WIDTH, UNIT_TEXT_HALO, UNIT_TEXT_FONT, UNIT_TEXT_RATIO, UNIT_TEXT_MIN_PX, UNIT_TEXT_MAX_PX, UNIT_TEXT_MAX_WIDTH_RATIO, UNIT_TEXT_HALO_WIDTH, UNIT_TEXT_GRADIENT, BLOCK_DEPTH_MAX, COLOR_DEPTH_LIGHT, COLOR_DEPTH_COVERED, blockDepthColor, blockCornerColor, unitDepthFactor, unitCornerFactor, shadeColor, durableColor, COLOR_LONELY_EDGE, COLOR_SCORE_LABEL, COLOR_SCORE_LABEL_SHADOW, LONELY_EDGE_WIDTH, LABEL_RISE_PX, LABEL_FONT_SIZE } = Jumper.config;
@@ -13,6 +13,114 @@ window.Jumper = window.Jumper || {};
   function drawBackground() {
     ctx.fillStyle = COLOR_BG;
     ctx.fillRect(0, 0, world.screenW, world.screenH);
+  }
+
+  // Небо за горизонтом для режима Liquid Glass: 12 полос от верха окна
+  // до верхней полосы шкалы («земля»). Цвета заданы сверху вниз, нижние
+  // полосы тоньше верхних. Высота подстраивается под параллакс: нижний
+  // край самого нижнего блока неба всегда совпадает с верхним краем
+  // верхней полосы земли.
+  const SKY_COLORS = [
+    '#050313', '#0c0620', '#160931', '#200d42',
+    '#2b1050', '#3c185c', '#52225f', '#5f255f',
+    '#7c255c', '#a1265c', '#c3456f', '#e6889e',
+  ];
+
+  function drawHorizonSky(cam) {
+    if (ui.visualMode !== 'liquid') return;
+    const layout = Jumper.config.STRIPE_LAYOUT || [];
+    const stripeCam = cam * STRIPE_PARALLAX;
+    const base = world.canvasH;
+
+    // Верхний край самой верхней полосы земли (с учётом её параллакса).
+    let groundTopWorldY = base - (typeof Jumper.config.stripeScaleHeightFor === 'function'
+      ? Jumper.config.stripeScaleHeightFor(world.fieldRows)
+      : (Jumper.config.STRIPE_SCALE_HEIGHT_PX || 0));
+    if (layout.length > 0) {
+      const band = layout[layout.length - 1];
+      const parallax = typeof band.parallax === 'number' ? band.parallax : 1;
+      const bottom = base - band.offset + stripeCam * parallax;
+      groundTopWorldY = bottom - band.height;
+    }
+
+    // Переводим в экранные пиксели: вертикальный сдвиг камеры тут не нужен.
+    const bottomY = groundTopWorldY * world.viewScale;
+    if (bottomY <= 0) return;
+
+    const n = SKY_COLORS.length;
+    const minBottomH = 20;
+    // Высоты растут снизу вверх: нижний блок — 20px, верхние — толще.
+    // Подбираем коэффициент r: sum(minBottomH * r^k) = bottomY.
+    let lo = 1.0001;
+    let hi = 3;
+    for (let it = 0; it < 50; it++) {
+      const mid = (lo + hi) / 2;
+      const sum = minBottomH * (Math.pow(mid, n) - 1) / (mid - 1);
+      if (sum < bottomY) lo = mid; else hi = mid;
+    }
+    const r = (lo + hi) / 2;
+
+    // Базовые высоты от нижнего (index n-1) к верхнему (index 0).
+    const baseHeights = new Array(n);
+    let sumBase = 0;
+    for (let i = n - 1; i >= 0; i--) {
+      const k = (n - 1) - i; // 0 для нижнего, n-1 для верхнего
+      baseHeights[i] = minBottomH * Math.pow(r, k);
+      sumBase += baseHeights[i];
+    }
+    const baseScale = bottomY / sumBase;
+    for (let i = 0; i < n; i++) baseHeights[i] *= baseScale;
+
+    // Параллакс неба: при подъёме камеры верхний блок растёт,
+    // нижние уменьшаются (согласованно с параллаксом линии земли).
+    // В максимуме верхний блок становится выше на две трети своей базовой высоты.
+    const camPeak = Jumper.config.STRIPE_CAM_PEAK || 1;
+    const p = Math.min(1, Math.max(0, cam / camPeak));
+    const delta = baseHeights[0] * (2 / 3) * p;
+    let rest = 0;
+    for (let i = 1; i < n; i++) rest += baseHeights[i];
+    // Нижний прямоугольник дополнительно уменьшается на половину в максимуме.
+    const bottomExtra = baseHeights[n - 1] * 0.5 * p;
+    const middleRest = rest - baseHeights[n - 1];
+
+    const heights = new Array(n);
+    for (let i = 0; i < n; i++) {
+      let h;
+      if (i === 0) {
+        h = baseHeights[i] + delta;
+      } else if (i === n - 1) {
+        // Нижний отдаёт свою долю и ещё половину своей высоты.
+        h = baseHeights[i] - delta * (baseHeights[i] / (rest || 1)) - bottomExtra;
+      } else {
+        // Средние отдают свою долю, но чуть меньше — часть берёт нижний.
+        const share = delta * (baseHeights[i] / (rest || 1));
+        const compensation = middleRest > 0 ? bottomExtra * (baseHeights[i] / middleRest) : 0;
+        h = baseHeights[i] - share + compensation;
+      }
+      heights[i] = Math.max(1, h);
+    }
+    // Добираем rounding-остаток в предпоследний блок, сохраняя верхний и нижний.
+    let sumH = 0;
+    for (let i = 0; i < n; i++) sumH += heights[i];
+    const adjustIdx = n > 2 ? n - 2 : 0;
+    heights[adjustIdx] += bottomY - sumH;
+    if (heights[adjustIdx] < 1) heights[adjustIdx] = 1;
+
+    let y = 0;
+    for (let i = 0; i < n; i++) {
+      let h;
+      if (i === n - 2) {
+        // Предпоследний добирает остаток, сохраняя расчётную высоту нижнего.
+        h = bottomY - y - heights[n - 1];
+      } else {
+        h = heights[i];
+      }
+      if (i === n - 1) h = bottomY - y;
+      if (h < 1) h = 1;
+      ctx.fillStyle = SKY_COLORS[i];
+      ctx.fillRect(0, Math.floor(y), world.screenW, Math.ceil(h) + 1);
+      y += h;
+    }
   }
 
   // Фоновые полосы высоты: шкала от низа экрана вверх до высоты пятого
@@ -31,7 +139,8 @@ window.Jumper = window.Jumper || {};
     const viewW = world.canvasW;
     const viewH = world.canvasH;
 
-    ctx.fillStyle = COLOR_STRIPE;
+    const isLiquid = ui.visualMode === 'liquid';
+    ctx.fillStyle = isLiquid ? '#c91bd3' : COLOR_STRIPE;
     // Низ шкалы — низ экрана, верх — высота пятого прыжка (в мире полос
     // шкала короче на отставание камеры).
     const base = viewH;
@@ -49,9 +158,14 @@ window.Jumper = window.Jumper || {};
       if (bottom <= 0) break;
       // Полоса целиком ниже кадра: пропускаем её.
       if (top >= viewH) continue;
-      // Прозрачность полосы своя у каждой: снизу наполовину прозрачная,
-      // к верхней полосе совсем непрозрачная.
-      ctx.globalAlpha = band.alpha;
+      // В Liquid Glass: верхняя заметнее, нижняя прозрачнее.
+      let alpha = band.alpha;
+      if (isLiquid) {
+        const t = layout.length > 1 ? i / (layout.length - 1) : 0;
+        const transparency = 0.88 + (0.44 - 0.88) * t;
+        alpha = 1 - transparency;
+      }
+      ctx.globalAlpha = alpha;
       ctx.fillRect(camX, top, viewW, band.height);
     }
     ctx.globalAlpha = 1;
@@ -1367,39 +1481,49 @@ window.Jumper = window.Jumper || {};
         item.hint,
         layout.x + layout.pad,
         hintY,
-        layout.decX - layout.pad - 14,
+        (item.isToggle ? layout.incX : layout.decX) - layout.pad - 14,
         hintY2
       );
 
       const btnY = rowY + layout.rowH / 2 - layout.btnSize / 2;
 
-      drawPanelButton(g, layout.decX, btnY, layout.btnSize, layout.btnSize, '−');
-      drawPanelButton(g, layout.incX, btnY, layout.btnSize, layout.btnSize, '+');
-      buttons.push({
-        id: item.id,
-        delta: -1,
-        x: layout.decX,
-        y: btnY,
-        w: layout.btnSize,
-        h: layout.btnSize,
-      });
-      buttons.push({
-        id: item.id,
-        delta: 1,
-        x: layout.incX,
-        y: btnY,
-        w: layout.btnSize,
-        h: layout.btnSize,
-      });
+      if (item.isToggle) {
+        const toggleW = 62;
+        const toggleH = 30;
+        const toggleX = layout.incX + layout.btnSize - toggleW;
+        const toggleY = rowY + layout.rowH / 2 - toggleH / 2;
+        const isOn = !!item.value;
+        g.fillStyle = isOn ? COLOR_INDICATOR : COLOR_BUTTON_BG;
+        g.beginPath();
+        const r = toggleH / 2;
+        g.arc(toggleX + r, toggleY + r, r, Math.PI / 2, Math.PI * 1.5);
+        g.arc(toggleX + toggleW - r, toggleY + r, r, Math.PI * 1.5, Math.PI / 2);
+        g.closePath();
+        g.fill();
+        g.strokeStyle = COLOR_BUTTON_BORDER;
+        g.lineWidth = 1;
+        g.stroke();
+        const knobX = isOn ? toggleX + toggleW - r : toggleX + r;
+        g.fillStyle = '#ffffff';
+        g.beginPath();
+        g.arc(knobX, toggleY + r, r - 4, 0, Math.PI * 2);
+        g.fill();
+        buttons.push({ id: item.id, action: 'toggle', x: toggleX, y: toggleY, w: toggleW, h: toggleH });
+      } else {
+        drawPanelButton(g, layout.decX, btnY, layout.btnSize, layout.btnSize, '−');
+        drawPanelButton(g, layout.incX, btnY, layout.btnSize, layout.btnSize, '+');
+        buttons.push({ id: item.id, delta: -1, x: layout.decX, y: btnY, w: layout.btnSize, h: layout.btnSize });
+        buttons.push({ id: item.id, delta: 1, x: layout.incX, y: btnY, w: layout.btnSize, h: layout.btnSize });
 
-      g.textAlign = 'center';
-      g.font = 'bold 15px Arial, sans-serif';
-      g.fillStyle = item.level >= UPGRADE_LEVEL_MAX ? COLOR_INDICATOR : COLOR_TEXT;
-      g.fillText(
-        item.level + '/' + UPGRADE_LEVEL_MAX,
-        (layout.decX + layout.btnSize + layout.incX) / 2,
-        rowY + layout.rowH / 2
-      );
+        g.textAlign = 'center';
+        g.font = 'bold 15px Arial, sans-serif';
+        g.fillStyle = item.level >= UPGRADE_LEVEL_MAX ? COLOR_INDICATOR : COLOR_TEXT;
+        g.fillText(
+          item.level + '/' + UPGRADE_LEVEL_MAX,
+          (layout.decX + layout.btnSize + layout.incX) / 2,
+          rowY + layout.rowH / 2
+        );
+      }
     }
 
     // Кнопка закрытия меню.
@@ -1462,6 +1586,9 @@ window.Jumper = window.Jumper || {};
     // Режим пустого фона: только заливка, без мира. Нужен для сравнения
     // стоимости самой игры и стоимости браузера (см. ?blank).
     if (world.blankMode) return;
+
+    // Небо за горизонтом: рисуем в экранных координатах, до масштаба мира.
+    drawHorizonSky(cam);
 
     // Мир сдвинут по горизонтали: карта шире экрана.
     // Масштаб кадра: мир всегда в эталонных пикселях, экран показывает его

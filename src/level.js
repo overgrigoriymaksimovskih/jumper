@@ -145,6 +145,8 @@ window.Jumper = window.Jumper || {};
 
     // Земля сдвинулась — мир сдвигается вместе с ней.
     shiftWorld(world.groundTopY - oldTopY);
+    // Высота кадра изменилась — шкала неба/земли пересчитывается под неё.
+    updateStripeLayout();
     ball.x = Math.max(ball.radius, Math.min(ball.x, world.mapW - ball.radius));
     world.cameraX = clampCameraX(world.cameraX);
   }
@@ -630,5 +632,6 @@ window.Jumper = window.Jumper || {};
     getLevel: () => currentLevel,
     getMapCols,
     showLevelComplete,
+    refreshStripeLayout: updateStripeLayout,
   };
 })();

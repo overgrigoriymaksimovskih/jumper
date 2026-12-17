@@ -169,6 +169,8 @@ window.Jumper = window.Jumper || {};
     // Прямоугольники кнопок меню улучшений и рамка панели.
     upgradeButtons: [],
     upgradePanel: null,
+    // Визуальный режим: обычный или Liquid Glass.
+    visualMode: (typeof localStorage !== 'undefined' && localStorage.getItem('jumper.visualMode')) || 'default',
     // Состояние, из которого открыли меню улучшений: к нему возвращает
     // закрытие меню.
     gameStateBeforeMenu: 'playing',

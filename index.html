@@ -3,48 +3,50 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-  <title>РўРµСЃС‚РѕРІР°СЏ РјРµС…Р°РЅРёРєР°: С€Р°СЂРёРє</title>
+  <title>Тестовая механика: шарик</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="style.css?v=93">
+  <link rel="stylesheet" href="style.css?v=106">
 </head>
 <body>
   <div id="game">
     <canvas id="canvas"></canvas>
-    <div id="hint">РўР°Рї СЃР»РµРІР° вЂ” РІР»РµРІРѕ, С‚Р°Рї СЃРїСЂР°РІР° вЂ” РІРїСЂР°РІРѕ. Р”РІРѕР№РЅРѕР№ С‚Р°Рї вЂ” РїРѕРґРїСЂС‹РіРёРІР°РЅРёРµ Рё СЂРµР¶РёРј РїСЂС‹Р¶РєРѕРІ. РўР°Рї РІ РІРѕР·РґСѓС…Рµ = РїСЂС‹Р¶РѕРє + РїРѕР»С‘С‚ РІ СЃС‚РѕСЂРѕРЅСѓ С‚Р°РїР°. РљР°СЃР°РЅРёРµ Р·РµРјР»Рё вЂ” РІРѕР·РІСЂР°С‚ Рє С…РѕРґСЊР±Рµ.</div>
+    <div id="hint">Тап слева — влево, тап справа — вправо. Двойной тап — подпрыгивание и режим прыжков. Тап в воздухе = прыжок + полёт в сторону тапа. Касание земли — возврат к ходьбе.</div>
   </div>
-  <script src="src/config.js?v=93"></script>
-  <script src="src/state.js?v=93"></script>
-  <script src="src/units.js?v=93"></script>
-  <script src="src/utils.js?v=93"></script>
-  <script src="src/upgrades.js?v=93"></script>
-  <script src="src/combat.js?v=93"></script>
-  <script src="src/boxes/miniballs.js?v=93"></script>
-  <script src="src/boxes/teleport.js?v=93"></script>
-  <script src="src/boxes/infection.js?v=93"></script>
-  <script src="src/boxes/purple.js?v=93"></script>
-  <script src="src/boxes/arcade.js?v=93"></script>
-  <script src="src/boxes/white.js?v=93"></script>
-  <script src="src/boxes/black.js?v=93"></script>
-  <script src="src/boxes/bomb.js?v=93"></script>
-  <script src="src/boxes/lightning.js?v=93"></script>
-  <script src="src/boxes/last.js?v=93"></script>
-  <script src="src/boxes/glow.js?v=93"></script>
-  <script src="src/boxes/index.js?v=93"></script>
-  <script src="src/bonuses.js?v=93"></script>
-  <script src="src/ability.js?v=93"></script>
-  <script src="src/level.js?v=93"></script>
-  <script src="src/input.js?v=93"></script>
-  <script src="src/player.js?v=93"></script>
-  <script src="src/render.js?v=93"></script>
-  <script src="src/main.js?v=93"></script>
+  <script src="src/config.js?v=106"></script>
+  <script src="src/state.js?v=106"></script>
+  <script src="src/units.js?v=106"></script>
+  <script src="src/utils.js?v=106"></script>
+  <script src="src/upgrades.js?v=106"></script>
+  <script src="src/combat.js?v=106"></script>
+  <script src="src/boxes/miniballs.js?v=106"></script>
+  <script src="src/boxes/teleport.js?v=106"></script>
+  <script src="src/boxes/infection.js?v=106"></script>
+  <script src="src/boxes/purple.js?v=106"></script>
+  <script src="src/boxes/arcade.js?v=106"></script>
+  <script src="src/boxes/white.js?v=106"></script>
+  <script src="src/boxes/black.js?v=106"></script>
+  <script src="src/boxes/bomb.js?v=106"></script>
+  <script src="src/boxes/lightning.js?v=106"></script>
+  <script src="src/boxes/last.js?v=106"></script>
+  <script src="src/boxes/glow.js?v=106"></script>
+  <script src="src/boxes/index.js?v=106"></script>
+  <script src="src/bonuses.js?v=106"></script>
+  <script src="src/ability.js?v=106"></script>
+  <script src="src/level.js?v=106"></script>
+  <script src="src/input.js?v=106"></script>
+  <script src="src/player.js?v=106"></script>
+  <script src="src/modes/liquid-colors.js?v=106"></script>
+  <script src="src/modes/liquid-glass.js?v=106"></script>
+  <script src="src/render.js?v=106"></script>
+  <script src="src/main.js?v=106"></script>
   <script>
-    // РЎС‚СЂР°С…РѕРІРєР° РЅР° СЃР»СѓС‡Р°Р№ СЃРјРµС€Р°РЅРЅРѕРіРѕ РєСЌС€Р°: GitHub Pages РґРµСЂР¶РёС‚ С„Р°Р№Р»С‹ РІ
-    // РєСЌС€Рµ Рё РїРѕСЃР»Рµ РІС‹РєР»Р°РґРєРё РєР°РєРѕРµ-С‚Рѕ РІСЂРµРјСЏ РјРѕР¶РµС‚ РѕС‚РґР°РІР°С‚СЊ СЃС‚Р°СЂС‹Рµ С„Р°Р№Р»С‹
-    // РІРјРµСЃС‚Рµ СЃ РЅРѕРІС‹РјРё. Р•СЃР»Рё РёРіСЂР° РЅРµ Р·Р°РїСѓСЃС‚РёР»Р°СЃСЊ, РїРѕРєР°Р·С‹РІР°РµРј РѕР± СЌС‚РѕРј
-    // СЃРѕРѕР±С‰РµРЅРёРµ, Р° РЅРµ С‡С‘СЂРЅС‹Р№ СЌРєСЂР°РЅ.
+    // Страховка на случай смешанного кэша: GitHub Pages держит файлы в
+    // кэше и после выкладки какое-то время может отдавать старые файлы
+    // вместе с новыми. Если игра не запустилась, показываем об этом
+    // сообщение, а не чёрный экран.
     (function () {
-      // Р–РґС‘Рј РЅРµ 3, Р° 15 СЃРµРєСѓРЅРґ: РЅР° РјРµРґР»РµРЅРЅРѕР№ СЃРµС‚Рё С„Р°Р№Р»С‹ РјРѕРіСѓС‚ РіСЂСѓР·РёС‚СЊСЃСЏ
-      // РґРѕР»РіРѕ, Рё СЃРѕРѕР±С‰РµРЅРёРµ РЅРµ РґРѕР»Р¶РЅРѕ РїРѕСЏРІР»СЏС‚СЊСЃСЏ РїРѕРІРµСЂС… СЂР°Р±РѕС‚Р°СЋС‰РµР№ РёРіСЂС‹.
+      // Ждём не 3, а 15 секунд: на медленной сети файлы могут грузиться
+      // долго, и сообщение не должно появляться поверх работающей игры.
       var tries = 0;
       var timer = setInterval(function () {
         if (window.Jumper && window.Jumper.main) {
@@ -56,10 +58,10 @@
         clearInterval(timer);
         var box = document.createElement('div');
         box.id = 'load-error';
-        box.innerHTML = 'РРіСЂР° РЅРµ Р·Р°РіСЂСѓР·РёР»Р°СЃСЊ: Р±СЂР°СѓР·РµСЂ РІР·СЏР» СЃС‚Р°СЂС‹Рµ С„Р°Р№Р»С‹ РёР· РєСЌС€Р°.'
-          + '<br>РћР±РЅРѕРІРёС‚Рµ СЃС‚СЂР°РЅРёС†Сѓ.';
+        box.innerHTML = 'Игра не загрузилась: браузер взял старые файлы из кэша.'
+          + '<br>Обновите страницу.';
         var btn = document.createElement('button');
-        btn.textContent = 'РћР±РЅРѕРІРёС‚СЊ';
+        btn.textContent = 'Обновить';
         btn.addEventListener('click', function () {
           var url = new URL(location.href);
           url.searchParams.set('r', Date.now().toString(36));

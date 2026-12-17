@@ -639,9 +639,9 @@ Jumper.ctx = Jumper.canvas ? Jumper.canvas.getContext('2d', { alpha: false }) : 
   // Это максимум коэффициента — для самой нижней полосы. К верхней полосе
   // коэффициент падает линейно до нуля: верхняя полоса не двигается совсем.
   const STRIPE_PARALLAX = 0.72;
-  // Прозрачность полос: снизу полоса прозрачная на 96%, к верхней
-  // прозрачность уходит к 99% — самая тонкая верхняя полоса самая
-  // незаметная и отмечает конец шкалы.
+  // Прозрачность полос (обычный режим): снизу полоса прозрачная на 96%,
+  // к верхней прозрачность уходит к 99%.
+  // Меньше значение — меньше прозрачность и выше видимость.
   const STRIPE_BOTTOM_TRANSPARENCY = 0.96;
   const STRIPE_TOP_TRANSPARENCY = 0.99;
   // Толщина полос шкалы: снизу самая толстая, сверху самая тонкая.
@@ -669,12 +669,16 @@ Jumper.ctx = Jumper.canvas ? Jumper.canvas.getContext('2d', { alpha: false }) : 
   // попадает ровно на вершину пятого прыжка.
   const STRIPE_SCALE_HEIGHT_PX =
     STRIPE_REST_OFFSET + POWER_REF_HEIGHT - STRIPE_CAM_PEAK;
-  // Высота шкалы для поля в fieldRows рядов: стена растёт с уровнем, и
-  // вместе с ней растёт вершина пятого прыжка, поэтому шкала вытягивается
-  // на столько же, на сколько выросла стена. Иначе верх шкалы уехал бы
-  // вниз от вершины прыжка.
+  // Высота шкалы для поля в fieldRows рядов.
+  // В обычном режиме шкала привязана к высоте прыжка. В режиме Liquid Glass
+  // земля занимает чуть меньше трети экрана, а небо — чуть больше двух третей.
   function stripeScaleHeightFor(fieldRows) {
-    return STRIPE_SCALE_HEIGHT_PX + (fieldRows - FIELD_ROWS_BASE) * BASE_CELL;
+    const ui = Jumper.state && Jumper.state.ui;
+    const isLiquid = ui && ui.visualMode === 'liquid';
+    const w = Jumper.state && Jumper.state.world;
+    const canvasH = w && w.canvasH ? w.canvasH : 0;
+    if (isLiquid && canvasH > 0) return Math.round(canvasH * 0.32);
+    return STRIPE_SCALE_HEIGHT_PX + ((Number(fieldRows) || FIELD_ROWS_BASE) - FIELD_ROWS_BASE) * BASE_CELL;
   }
   // Раскладка шкалы снизу вверх: толщина полосы, промежуток до следующей и
   // смещение низа полосы от низа шкалы (в мировых пикселях).
