@@ -684,7 +684,11 @@ Jumper.ctx = Jumper.canvas ? Jumper.canvas.getContext('2d', { alpha: false }) : 
   // смещение низа полосы от низа шкалы (в мировых пикселях).
   // Считается функцией: высота шкалы зависит от высоты стены, а стена
   // растёт с уровнем, поэтому раскладку приходится пересобирать.
-  function stripeLayoutFor(scaleHeight) {
+  // fit — шкала целиком занимает отведённую высоту: полосы и промежутки
+  // масштабируются в одном соотношении (так в режиме Liquid Glass, где
+  // высота шкалы задана долей экрана). Без fit толщина полос фиксирована,
+  // а лишнее место уходит в промежутки.
+  function stripeLayoutFor(scaleHeight, fit) {
     const count = STRIPE_COUNT;
     const bottomHeight = STRIPE_BOTTOM_HEIGHT_CELLS * BASE_CELL;
     const topHeight = STRIPE_TOP_HEIGHT_CELLS * BASE_CELL;
@@ -697,12 +701,31 @@ Jumper.ctx = Jumper.canvas ? Jumper.canvas.getContext('2d', { alpha: false }) : 
       heights.push(height);
       heightsSum += height;
     }
+    if (fit === undefined) {
+      const st = Jumper.state && Jumper.state.ui;
+      fit = !!(st && st.visualMode === 'liquid');
+    }
     // Промежуток между полосами одинаковый: шкала ровно вписана в свою
     // высоту и читается как линейка.
-    const gap = (scaleHeight - heightsSum) / (count - 1);
+    let gap = (scaleHeight - heightsSum) / (count - 1);
+    if (fit) {
+      // Шкала ровно занимает отведённую высоту: полосы и промежутки
+      // масштабируются в одном соотношении, поэтому полосы не наезжают
+      // друг на друга, а верх шкалы стоит ровно на линии горизонта.
+      const refGap = (STRIPE_SCALE_HEIGHT_PX - heightsSum) / (count - 1);
+      const k = scaleHeight / (heightsSum + refGap * (count - 1));
+      for (let i = 0; i < count; i++) heights[i] *= k;
+      gap = refGap * k;
+    } else if (gap < 0) {
+      // Шкала ниже суммы толщин: полосы сжимаются, промежутков нет.
+      // Иначе полосы наезжают друг на друга и вылезают выше горизонта.
+      const k = Math.max(0, scaleHeight) / heightsSum;
+      for (let i = 0; i < count; i++) heights[i] *= k;
+      gap = 0;
+    }
     // Градиент прозрачности идёт от низа шкалы до верха верхней полосы:
     // нижняя полоса наполовину прозрачная, верхняя совсем непрозрачная.
-    const alphaSpan = scaleHeight - heights[count - 1];
+    const alphaSpan = Math.max(1, scaleHeight - heights[count - 1]);
     const layout = [];
     let offset = 0;
     for (let i = 0; i < count; i++) {

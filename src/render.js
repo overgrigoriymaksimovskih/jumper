@@ -26,13 +26,11 @@
     '#7c255c', '#a1265c', '#c3456f', '#e6889e',
   ];
 
-  function drawHorizonSky(cam) {
-    if (ui.visualMode !== 'liquid') return;
+  // Верхний край самой верхней полосы земли (в мировых координатах).
+  function horizonWorldY(cam) {
     const layout = Jumper.config.STRIPE_LAYOUT || [];
     const stripeCam = cam * STRIPE_PARALLAX;
     const base = world.canvasH;
-
-    // Верхний край самой верхней полосы земли (с учётом её параллакса).
     let groundTopWorldY = base - (typeof Jumper.config.stripeScaleHeightFor === 'function'
       ? Jumper.config.stripeScaleHeightFor(world.fieldRows)
       : (Jumper.config.STRIPE_SCALE_HEIGHT_PX || 0));
@@ -42,6 +40,12 @@
       const bottom = base - band.offset + stripeCam * parallax;
       groundTopWorldY = bottom - band.height;
     }
+    return groundTopWorldY;
+  }
+
+  function drawHorizonSky(cam) {
+    if (ui.visualMode !== 'liquid') return;
+    const groundTopWorldY = horizonWorldY(cam);
 
     // Переводим в экранные пиксели: вертикальный сдвиг камеры тут не нужен.
     const bottomY = groundTopWorldY * world.viewScale;
@@ -106,20 +110,22 @@
     heights[adjustIdx] += bottomY - sumH;
     if (heights[adjustIdx] < 1) heights[adjustIdx] = 1;
 
-    let y = 0;
+    // Границы полос неба: соседние полосы делят общую границу, поэтому
+    // между ними нет ни щелей, ни наложений. Нижняя граница — ровно линия
+    // горизонта (верх земли): где кончается земля, начинается небо.
+    const edges = new Array(n + 1);
+    edges[0] = 0;
+    let acc = 0;
     for (let i = 0; i < n; i++) {
-      let h;
-      if (i === n - 2) {
-        // Предпоследний добирает остаток, сохраняя расчётную высоту нижнего.
-        h = bottomY - y - heights[n - 1];
-      } else {
-        h = heights[i];
-      }
-      if (i === n - 1) h = bottomY - y;
-      if (h < 1) h = 1;
+      acc += heights[i];
+      edges[i + 1] = Math.min(bottomY, Math.max(edges[i], acc));
+    }
+    edges[n] = bottomY;
+    for (let i = 0; i < n; i++) {
+      const y0 = Math.round(edges[i]);
+      const y1 = Math.round(edges[i + 1]);
       ctx.fillStyle = SKY_COLORS[i];
-      ctx.fillRect(0, Math.floor(y), world.screenW, Math.ceil(h) + 1);
-      y += h;
+      ctx.fillRect(0, y0, world.screenW, Math.max(0, y1 - y0));
     }
   }
 
@@ -179,7 +185,8 @@
   // экрана и граница карты «скакала» по вертикали.
   function drawMapEdges(camX) {
     // За краем карты видно чуть больше, а полоса за краем должна доставать
-    // до низа экрана.
+    // до низа экрана. Полоса идёт на всю высоту кадра и перекрывает небо:
+    // край карты виден и над горизонтом.
     const viewRight = camX + world.canvasW;
     const viewH = world.canvasH;
 
@@ -299,7 +306,8 @@
       // Полоса целиком за кадром: её тоже не видно.
       if (left > viewW || left + isl.width < 0) continue;
       // Кадр уже сдвинут камерой мира, поэтому рисуем в мире: экранная
-      // координата полосы плюс сдвиг камеры.
+      // координата полосы плюс сдвиг камеры. Полоса идёт на всю высоту
+      // кадра: она перекрывает небо и отмечает остров до самого верха.
       ctx.fillRect(left + camX, 0, isl.width, world.canvasH);
     }
   }
