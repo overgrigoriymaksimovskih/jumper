@@ -296,10 +296,12 @@
     const viewW = world.canvasW;
     const center = viewW / 2;
     const p = ISLAND_STRIP_PARALLAX;
-    // Полоса полупрозрачная: сквозь неё видно небо.
+    // Полоса полупрозрачная: сквозь неё видно небо. При прозрачности 0
+    // полоса не рисуется вовсе.
     const alpha = typeof Jumper.config.ISLAND_STRIP_ALPHA === 'number'
       ? Jumper.config.ISLAND_STRIP_ALPHA
-      : 0.35;
+      : 0;
+    if (alpha <= 0) return;
     ctx.save();
     ctx.globalAlpha = alpha;
     ctx.fillStyle = COLOR_ISLAND_STRIP;
