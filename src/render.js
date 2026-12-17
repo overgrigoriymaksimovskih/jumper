@@ -296,6 +296,12 @@
     const viewW = world.canvasW;
     const center = viewW / 2;
     const p = ISLAND_STRIP_PARALLAX;
+    // Полоса полупрозрачная: сквозь неё видно небо.
+    const alpha = typeof Jumper.config.ISLAND_STRIP_ALPHA === 'number'
+      ? Jumper.config.ISLAND_STRIP_ALPHA
+      : 0.35;
+    ctx.save();
+    ctx.globalAlpha = alpha;
     ctx.fillStyle = COLOR_ISLAND_STRIP;
     for (const isl of level.islands) {
       // Центр острова на экране.
@@ -310,6 +316,7 @@
       // кадра: она перекрывает небо и отмечает остров до самого верха.
       ctx.fillRect(left + camX, 0, isl.width, world.canvasH);
     }
+    ctx.restore();
   }
 
   // Рисует неразрушаемые острова: сплошные колонны во всю высоту поля.
