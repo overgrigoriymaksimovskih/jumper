@@ -238,12 +238,11 @@
     ctx.globalAlpha = 1;
   }
 
-  // Сетка на земле (режим Liquid Glass): только вертикальные линии. Они
-  // строго вертикальные — от горизонта до низа экрана — и заполняют кадр
-  // по всей ширине, без сужения к горизонту. Шаг берётся из мировой
-  // текстуры, поэтому узор едет вместе с миром. Слой — поверх земли, полос
-  // и тени, но под островами и стеной: сетка лежит на земле, а не висит
-  // над блоками.
+  // Сетка на земле (режим Liquid Glass): только вертикальные линии, но с
+  // перспективой — они сходятся к точке схода у горизонта и замощают всю
+  // видимую землю. Шаг берётся из мировой текстуры, поэтому узор едет
+  // вместе с миром. Слой — поверх земли, полос и тени, но под островами и
+  // стеной: сетка лежит на земле, а не висит над блоками.
   function drawGroundGrid(cam, camX) {
     if (ui.visualMode !== 'liquid') return;
 
@@ -252,6 +251,10 @@
     const color = Jumper.config.GRID_COLOR || '#ff5ec4';
     const cell = typeof Jumper.config.GRID_CELL_PX === 'number' && Jumper.config.GRID_CELL_PX > 0
       ? Jumper.config.GRID_CELL_PX : 34;
+    const farRatio = typeof Jumper.config.GRID_FAR_RATIO === 'number'
+      ? Jumper.config.GRID_FAR_RATIO : 0;
+    const reach = typeof Jumper.config.GRID_REACH_W === 'number' && Jumper.config.GRID_REACH_W > 0
+      ? Jumper.config.GRID_REACH_W : 8;
     const lineWidth = typeof Jumper.config.GRID_LINE_WIDTH === 'number' && Jumper.config.GRID_LINE_WIDTH > 0
       ? Jumper.config.GRID_LINE_WIDTH : 1.5;
     const glowWidth = typeof Jumper.config.GRID_GLOW_WIDTH === 'number' && Jumper.config.GRID_GLOW_WIDTH > 0
@@ -269,6 +272,10 @@
     const horizon = horizonWorldY(cam);
     if (horizon >= viewH) return;
 
+    // Точка схода — у центра кадра (в мировых координатах): камера не
+    // поворачивается, поэтому схождение не уезжает вместе с миром.
+    const vpX = camX + viewW / 2;
+
     ctx.save();
     const grad = ctx.createLinearGradient(0, horizon, 0, viewH);
     grad.addColorStop(0, hexToRgba(color, alphaTop));
@@ -276,14 +283,18 @@
 
     ctx.beginPath();
 
-    // Вертикальные линии: строго вертикальные, шаг — из мировой текстуры.
-    // Линий берём с запасом по краям, чтобы узор закрывал весь кадр.
-    const first = Math.floor(camX / cell) - 1;
-    const last = Math.ceil((camX + viewW) / cell) + 1;
+    // Вертикальные линии: шаг — из мировой текстуры. Линии, чьи нижние
+    // точки лежат далеко за краями экрана, тоже рисуются: они «приходят»
+    // из-под горизонта у краёв кадра и замощают всю видимую землю — одних
+    // линий в пределах экрана хватает только на центральный клин.
+    const span = reach * viewW;
+    const first = Math.floor((camX - span) / cell) - 1;
+    const last = Math.ceil((camX + viewW + span) / cell) + 1;
     for (let i = first; i <= last; i++) {
-      const x = i * cell;
-      ctx.moveTo(x, horizon);
-      ctx.lineTo(x, viewH);
+      const bottomX = i * cell;
+      const topX = vpX + (bottomX - vpX) * farRatio;
+      ctx.moveTo(topX, horizon);
+      ctx.lineTo(bottomX, viewH);
     }
 
     // Свечение: широкий бледный штрих по той же траектории, потом тонкий
