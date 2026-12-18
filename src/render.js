@@ -291,6 +291,9 @@
   // параллаксом и отстаёт от острова к центру экрана, поэтому тень наклонена
   // к центру, а когда остров стоит ровно в центре, тень вырождается в ноль.
   //
+  // Копия втрое уже острова, поэтому тень сужается кверху: внизу она во всю
+  // ширину острова, вверху — втрое уже.
+  //
   // Сама дальняя копия полностью прозрачна (ISLAND_SHADOW_COPY_ALPHA = 0) —
   // рисуется только соединяющая тень.
   //
@@ -302,11 +305,15 @@
     if (ui.visualMode !== 'liquid') return;
     const alpha = typeof Jumper.config.ISLAND_SHADOW_ALPHA === 'number'
       ? Jumper.config.ISLAND_SHADOW_ALPHA
-      : 0.5;
+      : 0.25;
     if (alpha <= 0) return;
     const copyAlpha = typeof Jumper.config.ISLAND_SHADOW_COPY_ALPHA === 'number'
       ? Jumper.config.ISLAND_SHADOW_COPY_ALPHA
       : 0;
+    const widthRatio = typeof Jumper.config.ISLAND_SHADOW_COPY_WIDTH_RATIO === 'number'
+      && Jumper.config.ISLAND_SHADOW_COPY_WIDTH_RATIO > 0
+      ? Jumper.config.ISLAND_SHADOW_COPY_WIDTH_RATIO
+      : 1 / 3;
     const color = Jumper.config.COLOR_ISLAND_SHADOW || '#0a0512';
     const p = typeof Jumper.config.ISLAND_SHADOW_PARALLAX === 'number'
       ? Jumper.config.ISLAND_SHADOW_PARALLAX
@@ -325,12 +332,14 @@
     for (const isl of level.islands) {
       // Центр острова на экране.
       const islandCenter = isl.x + isl.width / 2 - camX;
-      // Дальняя копия отстаёт от острова к центру экрана.
+      // Дальняя копия отстаёт от острова к центру экрана и уже самого
+      // острова — тень сужается кверху.
+      const copyWidth = isl.width * widthRatio;
       const copyCenter = center + p * (islandCenter - center);
-      const copyLeft = copyCenter - isl.width / 2;
+      const copyLeft = copyCenter - copyWidth / 2;
       const islandLeft = isl.x - camX;
       // И остров, и его копия за кадром — рисовать нечего.
-      if (copyLeft + isl.width < 0 && islandLeft + isl.width < 0) continue;
+      if (copyLeft + copyWidth < 0 && islandLeft + isl.width < 0) continue;
       if (copyLeft > viewW && islandLeft > viewW) continue;
 
       // Тень: четырёхугольник от основания острова к верхним вершинам
@@ -340,7 +349,7 @@
       ctx.beginPath();
       ctx.moveTo(isl.x, baseY);
       ctx.lineTo(isl.x + isl.width, baseY);
-      ctx.lineTo(copyLeft + isl.width + camX, horizon);
+      ctx.lineTo(copyLeft + copyWidth + camX, horizon);
       ctx.lineTo(copyLeft + camX, horizon);
       ctx.closePath();
       ctx.fill();
@@ -349,7 +358,7 @@
       // полностью прозрачный — рисуется только тень.
       if (copyAlpha > 0) {
         ctx.globalAlpha = copyAlpha;
-        ctx.fillRect(copyLeft + camX, horizon, isl.width, world.canvasH - horizon);
+        ctx.fillRect(copyLeft + camX, horizon, copyWidth, world.canvasH - horizon);
         ctx.globalAlpha = alpha;
       }
     }
