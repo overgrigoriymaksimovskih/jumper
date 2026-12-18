@@ -28,6 +28,10 @@
   ];
   // Нижняя полоса неба — вдвое ниже полосы над ней.
   const SKY_BOTTOM_BAND_RATIO = 0.5;
+  // Две самые нижние полосы неба (у горизонта) — вдвое ниже геометрической
+  // раскладки. Высоту, которую они освобождают, забирают верхние полосы:
+  // иначе небо не дойдёт до линии горизонта.
+  const SKY_BOTTOM_BANDS_SCALE = 0.5;
   // Раскладка неба на пике подъёма камеры. Верхняя (самая тёмная) полоса
   // растягивается в 1.85 раза относительно покоя — прежний параллакс давал
   // 1.38, то есть нынешний верх на треть сильнее. Нижняя полоса у горизонта
@@ -92,30 +96,32 @@
     const minBottomH = 20;
     // Нижняя полоса неба — вдвое ниже нижней полосы тела.
     const bottomRatio = SKY_BOTTOM_BAND_RATIO;
-    // Высоты растут снизу вверх: нижний блок — 20px, верхние — толще.
-    // Подбираем коэффициент r: sum(minBottomH * r^k) + нижняя полоса =
-    // bottomY.
+    // Высоты растут снизу вверх: нижние полосы заданы отдельно (вдвое ниже
+    // раскладки), верхние идут геометрической раскладкой. Подбираем
+    // коэффициент r: sum(minBottomH * r^k, k=1..bodyCount-1) + две нижние
+    // полосы = bottomY.
+    const lowBodyH = minBottomH * SKY_BOTTOM_BANDS_SCALE;
+    const lowBottomH = lowBodyH * bottomRatio;
     let lo = 1.0001;
     let hi = 3;
     for (let it = 0; it < 50; it++) {
       const mid = (lo + hi) / 2;
-      const sum = minBottomH * ((Math.pow(mid, bodyCount) - 1) / (mid - 1) + bottomRatio);
+      const sum = minBottomH * ((Math.pow(mid, bodyCount) - mid) / (mid - 1)) + lowBodyH + lowBottomH;
       if (sum < bottomY) lo = mid; else hi = mid;
     }
     const r = (lo + hi) / 2;
 
     // Базовые высоты от нижней полосы тела (index bodyCount-1) к верхней
-    // (index 0).
+    // (index 0). Две самые нижние полосы — вдвое ниже геометрии.
     const baseHeights = new Array(n);
-    let sumBase = 0;
     for (let i = bodyCount - 1; i >= 0; i--) {
       const k = (bodyCount - 1) - i; // 0 для нижней, bodyCount-1 для верхней
       baseHeights[i] = minBottomH * Math.pow(r, k);
-      sumBase += baseHeights[i];
     }
-    // Нижняя полоса неба — вдвое ниже полосы над ней.
-    baseHeights[n - 1] = baseHeights[bodyCount - 1] * bottomRatio;
-    sumBase += baseHeights[n - 1];
+    baseHeights[bodyCount - 1] = lowBodyH;
+    baseHeights[n - 1] = lowBottomH;
+    let sumBase = 0;
+    for (let i = 0; i < n; i++) sumBase += baseHeights[i];
     const baseScale = bottomY / sumBase;
     for (let i = 0; i < n; i++) baseHeights[i] *= baseScale;
 
