@@ -782,7 +782,7 @@ Jumper.ctx = Jumper.canvas ? Jumper.canvas.getContext('2d', { alpha: false }) : 
   const GRID_GLOW_ALPHA = 0.22;
   const COLOR_BALL_FILL = '#ff3b3b';
   const COLOR_BALL_STROKE = '#cc0000';
-  // SVG-шарик режима Liquid Glass: путь к файлу с вектором.
+  // SVG-шарик: путь к файлу с вектором.
   const BALL_SVG_URL = 'src/models/ball.svg';
   const COLOR_MINI_BALL_FILL = '#ff9f1c';
   const COLOR_MINI_BALL_STROKE = '#cc6a00';

@@ -1018,12 +1018,12 @@
     }
   }
 
-  // Новый шарик режима Liquid Glass — вектор из src/models/ball.svg. Файл
-  // грузится один раз отдельным запросом: сервер может отдавать .svg как
-  // application/octet-stream, и тогда <img src="...svg"> не рисуется — поэтому
-  // читаем текст и отдаём его Image как Blob с правильным типом. Если файл
-  // не загрузился (нет сети, старая выкладка, открытие по file://) — остаётся
-  // обычный красный круг.
+  // Новый шарик — вектор из src/models/ball.svg (рисуется в любом режиме).
+  // Файл грузится один раз отдельным запросом: сервер может отдавать .svg
+  // как application/octet-stream, и тогда <img src="...svg"> не рисуется —
+  // поэтому читаем текст и отдаём его Image как Blob с правильным типом.
+  // Если файл не загрузился (нет сети, старая выкладка, открытие по
+  // file://) — остаётся обычный красный круг.
   const ballSvg = { img: null, loading: false, failed: false };
 
   function loadBallSvg() {
@@ -1054,16 +1054,13 @@
 
   // Рисует основной шарик.
   function drawBall(cam) {
-    // В режиме Liquid Glass — новый SVG-шарик. Пока он не загрузился,
-    // рисуется обычный круг.
-    if (ui.visualMode === 'liquid') {
-      loadBallSvg();
-      const img = ballSvg.img;
-      if (img) {
-        const r = ball.radius;
-        ctx.drawImage(img, ball.x - r, ball.y + cam - r, r * 2, r * 2);
-        return;
-      }
+    // Новый SVG-шарик. Пока он не загрузился, рисуется обычный круг.
+    loadBallSvg();
+    const img = ballSvg.img;
+    if (img) {
+      const r = ball.radius;
+      ctx.drawImage(img, ball.x - r, ball.y + cam - r, r * 2, r * 2);
+      return;
     }
     ctx.beginPath();
     ctx.arc(ball.x, ball.y + cam, ball.radius, 0, Math.PI * 2);
