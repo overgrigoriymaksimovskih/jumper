@@ -240,14 +240,16 @@
 
   // Прозрачности линий сетки: считаются один раз на карту (по её ширине) и
   // дальше не меняются — линия остаётся такой же, когда камера едет вбок.
-  // У середины карты — GRID_ALPHA (100 %, непрозрачная), у краёв карты —
-  // ноль (полностью прозрачная), между ними линейно. Ключ кэша — ширина
-  // карты, шаг и максимальная прозрачность, поэтому при смене уровня или
-  // настройки всё пересчитывается.
+  // У середины карты — GRID_ALPHA (100 %, непрозрачная), у краёв зоны
+  // профиля — ноль (полностью прозрачная), между ними линейно. Зона профиля
+  // шире карты в GRID_SPAN_RATIO раз, поэтому гаснут линии уже за краями
+  // карты и переход при езде камеры почти незаметен. Ключ кэша — ширина
+  // карты, шаг, максимальная прозрачность и ширина зоны, поэтому при смене
+  // уровня или настройки всё пересчитывается.
   const gridAlphaCache = { key: '', alphas: {} };
 
-  function gridLineAlpha(index, mapW, cell, maxAlpha) {
-    const key = mapW + '|' + cell + '|' + maxAlpha;
+  function gridLineAlpha(index, mapW, cell, maxAlpha, spanRatio) {
+    const key = mapW + '|' + cell + '|' + maxAlpha + '|' + spanRatio;
     if (gridAlphaCache.key !== key) {
       gridAlphaCache.key = key;
       gridAlphaCache.alphas = {};
@@ -255,8 +257,9 @@
     const alphas = gridAlphaCache.alphas;
     let a = alphas[index];
     if (a === undefined) {
-      const half = mapW / 2;
-      const off = Math.min(1, Math.abs(index * cell - half) / half);
+      // Половина зоны профиля: карта, растянутая в spanRatio раз.
+      const half = mapW * spanRatio / 2;
+      const off = Math.min(1, Math.abs(index * cell - mapW / 2) / half);
       a = maxAlpha * (1 - off);
       alphas[index] = a;
     }
@@ -267,9 +270,10 @@
   // перспективой — они сходятся к точке схода у горизонта. Шаг берётся из
   // мировой текстуры, поэтому узор едет вместе с миром. Прозрачность у
   // каждой линии своя и задаётся один раз (см. gridLineAlpha): у середины
-  // карты — 100 %, у краёв карты — ноль, между ними линейно, и во время
-  // игры она не меняется. Слой — поверх земли, полос и тени, но под
-  // островами и стеной: сетка лежит на земле, а не висит над блоками.
+  // карты — 100 %, у краёв зоны профиля (в GRID_SPAN_RATIO карт шире карты)
+  // — ноль, между ними линейно, и во время игры она не меняется. Слой —
+  // поверх земли, полос и тени, но под островами и стеной: сетка лежит на
+  // земле, а не висит над блоками.
   function drawGroundGrid(cam, camX) {
     if (ui.visualMode !== 'liquid') return;
 
@@ -277,7 +281,9 @@
     // конфигом и наоборот должны работать (смешанный кэш на телефоне).
     const color = Jumper.config.GRID_COLOR || '#ff5ec4';
     const cell = typeof Jumper.config.GRID_CELL_PX === 'number' && Jumper.config.GRID_CELL_PX > 0
-      ? Jumper.config.GRID_CELL_PX : 61.2;
+      ? Jumper.config.GRID_CELL_PX : 306;
+    const spanRatio = typeof Jumper.config.GRID_SPAN_RATIO === 'number' && Jumper.config.GRID_SPAN_RATIO > 0
+      ? Jumper.config.GRID_SPAN_RATIO : 5;
     const farRatio = typeof Jumper.config.GRID_FAR_RATIO === 'number'
       ? Jumper.config.GRID_FAR_RATIO : 0;
     const reach = typeof Jumper.config.GRID_REACH_W === 'number' && Jumper.config.GRID_REACH_W > 0
@@ -301,9 +307,13 @@
     // поворачивается, поэтому схождение не уезжает вместе с миром.
     const vpX = camX + viewW / 2;
 
-    // Ширина карты — граница, где прозрачность линии максимальная.
+    // Ширина карты — середина зоны прозрачности (там линии самые яркие).
     const mapW = world.mapW > 0 ? world.mapW
       : (world.mapCols * world.cell) || viewW;
+    const mapCenter = mapW / 2;
+    // Зона профиля: карта, растянутая в spanRatio раз. За её пределами
+    // линии гаснут до нуля и не рисуются.
+    const profileHalf = mapW * spanRatio / 2;
 
     ctx.save();
     ctx.strokeStyle = color;
@@ -311,19 +321,21 @@
 
     // Вертикальные линии: шаг — из мировой текстуры. Линии, чьи нижние
     // точки лежат далеко за краями экрана, тоже считаются: они «приходят»
-    // из-под горизонта у краёв кадра.
+    // из-под горизонта у краёв кадра. Набор линий привязан к миру, а не к
+    // камере: при езде вбок линии не появляются и не исчезают.
     const span = reach * viewW;
-    const first = Math.floor((camX - span) / cell) - 1;
-    const last = Math.ceil((camX + viewW + span) / cell) + 1;
+    const first = Math.floor((mapCenter - profileHalf - span) / cell) - 1;
+    const last = Math.ceil((mapCenter + profileHalf + span) / cell) + 1;
     for (let i = first; i <= last; i++) {
       const bottomX = i * cell;
       const topX = vpX + (bottomX - vpX) * farRatio;
 
       // Прозрачность линии: своя у каждой и задаётся один раз — по
       // положению линии в мире. У середины карты — GRID_ALPHA (100 %),
-      // у краёв карты — ноль (полностью прозрачная), между ними линейно.
-      // Камера на это не влияет: линия остаётся такой же, когда мы едем вбок.
-      const a = gridLineAlpha(i, mapW, cell, alphaCenter);
+      // у краёв зоны профиля (в spanRatio раз шире карты) — ноль,
+      // между ними линейно. Камера на это не влияет: линия остаётся
+      // такой же, когда мы едем вбок.
+      const a = gridLineAlpha(i, mapW, cell, alphaCenter, spanRatio);
       if (a <= 0.001) continue;
 
       ctx.beginPath();
