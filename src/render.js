@@ -270,13 +270,16 @@
   }
 
   // Сетка на земле (режим Liquid Glass): только вертикальные линии, но с
-  // перспективой — они сходятся к точке схода у горизонта. Шаг берётся из
-  // мировой текстуры, поэтому узор едет вместе с миром. Прозрачность у
-  // каждой линии своя и задаётся один раз (см. gridLineAlpha): у середины
-  // карты — 100 %, у краёв зоны профиля (в GRID_SPAN_RATIO карт шире карты)
-  // — ноль, между ними линейно, и во время игры она не меняется. Слой —
-  // поверх земли, полос и тени, но под островами и стеной: сетка лежит на
-  // земле, а не висит над блоками.
+  // перспективой — они сходятся к точке схода у горизонта и сужаются к ней:
+  // у нижнего края экрана линия шире, у горизонта сходит на ноль. Поэтому
+  // рисуется не штрих, а треугольник-«клин» (основание — на нижнем краю
+  // экрана, вершина — в точке схода); так же рисуется тень острова (см.
+  // drawIslandShadows). Шаг берётся из мировой текстуры, поэтому узор едет
+  // вместе с миром. Прозрачность у каждой линии своя и задаётся один раз
+  // (см. gridLineAlpha): у середины карты — 100 %, у краёв зоны профиля (в
+  // GRID_SPAN_RATIO карт шире карты) — ноль, между ними линейно, и во время
+  // игры она не меняется. Слой — поверх земли, полос и тени, но под островами
+  // и стеной: сетка лежит на земле, а не висит над блоками.
   function drawGroundGrid(cam, camX) {
     if (ui.visualMode !== 'liquid') return;
 
@@ -319,8 +322,29 @@
     const profileHalf = mapW * spanRatio / 2;
 
     ctx.save();
-    ctx.strokeStyle = color;
-    ctx.lineCap = 'butt';
+    ctx.fillStyle = color;
+
+    // Клин линии: треугольник от основания на нижнем краю экрана (ширина
+    // width) к вершине в точке схода у горизонта. Так линия сужается к
+    // перспективе: у горизонта её ширина сходит на ноль.
+    const drawGridWedge = (topX, bottomX, width, alpha) => {
+      if (alpha <= 0) return;
+      const half = width / 2;
+      // Основание перпендикулярно линии: толщина у нижнего края одинаковая
+      // у всех линий, дальние не вырождаются в нить.
+      const dx = bottomX - topX;
+      const dy = viewH - horizon;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = -dy / len;
+      const ny = dx / len;
+      ctx.globalAlpha = alpha;
+      ctx.beginPath();
+      ctx.moveTo(bottomX + nx * half, viewH + ny * half);
+      ctx.lineTo(topX, horizon);
+      ctx.lineTo(bottomX - nx * half, viewH - ny * half);
+      ctx.closePath();
+      ctx.fill();
+    };
 
     // Вертикальные линии: шаг — из мировой текстуры. Линии, чьи нижние
     // точки лежат далеко за краями экрана, тоже считаются: они «приходят»
@@ -341,19 +365,11 @@
       const a = gridLineAlpha(i, mapW, cell, alphaCenter, spanRatio);
       if (a <= 0.001) continue;
 
-      ctx.beginPath();
-      ctx.moveTo(topX, horizon);
-      ctx.lineTo(bottomX, viewH);
-
-      // Свечение: широкий бледный штрих по той же траектории, потом тонкий
-      // яркий. Два stroke — дёшево, а неон получается без shadowBlur
+      // Свечение: широкий бледный клин по той же траектории, потом узкий
+      // яркий. Два fill — дёшево, а неон получается без shadowBlur
       // (он дорогой на телефоне).
-      ctx.globalAlpha = a * glowAlpha;
-      ctx.lineWidth = glowWidth;
-      ctx.stroke();
-      ctx.globalAlpha = a;
-      ctx.lineWidth = lineWidth;
-      ctx.stroke();
+      drawGridWedge(topX, bottomX, glowWidth, a * glowAlpha);
+      drawGridWedge(topX, bottomX, lineWidth, a);
     }
     ctx.globalAlpha = 1;
     ctx.restore();
