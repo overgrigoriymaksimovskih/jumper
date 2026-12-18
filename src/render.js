@@ -1130,12 +1130,25 @@
   // места покоя (верх стены) до POWER_REF_HEIGHT — высоты всей цепочки
   // прыжков. Кадр 0 — шар у земли, последний — на вершине прыжка.
   function ballFrameIndex() {
-    const count = Jumper.config.BALL_FRAME_COUNT || 11;
+    const count = Jumper.config.BALL_FRAME_COUNT || 6;
     if (count < 2 || !world.groundTopY) return 0;
     const rise = Math.max(0, (world.groundTopY - ball.radius) - ball.y);
     const ref = Jumper.config.POWER_REF_HEIGHT || 1174;
     const t = Math.min(1, rise / ref);
     return Math.round(t * (count - 1));
+  }
+
+  // Номер клетки спрайта по логическому кадру. При смешанном кэше спрайт
+  // может оказаться старым — тогда клеток в нём другое количество. Логический
+  // кадр переносится на реальное число клеток, чтобы шар наверху не остался
+  // пустым и кадры не вышли за границу картинки.
+  function ballSpriteCell(idx, cols, rows) {
+    const total = cols * rows;
+    const count = Math.max(2, Jumper.config.BALL_FRAME_COUNT || 6);
+    const used = Math.min(total, count - 1);
+    if (used <= 1) return 0;
+    const step = (idx - 1) / Math.max(1, count - 2);
+    return Math.max(0, Math.min(used - 1, Math.round(step * (used - 1))));
   }
 
   // Рисует основной шарик.
@@ -1149,8 +1162,14 @@
     // Кадр 0 лежит отдельным файлом, остальные — клетки спрайта.
     if (idx > 0 && ballFrames.img) {
       const cell = Jumper.config.BALL_FRAME_CELL || 272;
-      const cols = Jumper.config.BALL_FRAME_COLS || 5;
-      const i = idx - 1;
+      // Раскладка спрайта — по его размеру (в конфигурации она тоже указана,
+      // но файл мог остаться старым из кэша).
+      const cols = Math.min(
+        Jumper.config.BALL_FRAME_COLS || 5,
+        Math.max(1, Math.floor(ballFrames.img.width / cell))
+      );
+      const rows = Math.max(1, Math.floor(ballFrames.img.height / cell));
+      const i = ballSpriteCell(idx, cols, rows);
       ctx.drawImage(ballFrames.img,
         (i % cols) * cell, Math.floor(i / cols) * cell, cell, cell,
         x, y, r * 2, r * 2);
