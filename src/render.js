@@ -32,6 +32,31 @@
   // неба растёт примерно на 40 %, низ сжимается примерно на 60 %.
   const SKY_CAM_STRETCH = 1;
 
+  // Земля в режиме Liquid Glass: фиолетовая заливка под горизонтом, а
+  // горизонтальные полосы шкалы высоты поверх неё — синие.
+  const COLOR_GROUND_LIQUID = '#c91bd3';
+  const COLOR_STRIPE_LIQUID = '#04217e';
+  // Прозрачность земли: у горизонта плотная, у низа экрана почти
+  // прозрачная.
+  const GROUND_LIQUID_ALPHA_TOP = 0.5;
+  const GROUND_LIQUID_ALPHA_BOTTOM = 0.12;
+  // Прозрачность полос в Liquid Glass: полосы лежат поверх фиолетовой
+  // земли, поэтому им нужно быть плотнее, чем земля, — иначе синий цвет
+  // разбавляется фиолетовым и полосы не читаются как синие.
+  const STRIPE_LIQUID_ALPHA_TOP = 0.75;
+  const STRIPE_LIQUID_ALPHA_BOTTOM = 0.3;
+
+  // Цвет с прозрачностью: #rrggbb (или #rgb) → rgba().
+  function hexToRgba(hex, alpha) {
+    const raw = String(hex).trim().slice(1);
+    const num = parseInt(raw.length === 3
+      ? raw[0] + raw[0] + raw[1] + raw[1] + raw[2] + raw[2]
+      : raw, 16);
+    if (!Number.isFinite(num)) return hex;
+    const a = Math.max(0, Math.min(1, Number(alpha) || 0));
+    return 'rgba(' + ((num >> 16) & 255) + ',' + ((num >> 8) & 255) + ',' + (num & 255) + ',' + a + ')';
+  }
+
   // Верхний край самой верхней полосы земли (в мировых координатах).
   function horizonWorldY(cam) {
     const layout = Jumper.config.STRIPE_LAYOUT || [];
@@ -138,6 +163,32 @@
     }
   }
 
+  // Земля в режиме Liquid Glass: фиолетовая полупрозрачная заливка под
+  // горизонтом — от линии горизонта до низа экрана. Прозрачность идёт по
+  // градиенту: у горизонта земля плотная, у низа экрана почти прозрачная.
+  // Поверх земли идут синие горизонтальные полосы шкалы высоты, а тень от
+  // острова лежит между землёй и полосами.
+  function drawLiquidGround(cam, camX) {
+    if (ui.visualMode !== 'liquid') return;
+    const layout = Jumper.config.STRIPE_LAYOUT || [];
+    if (!layout.length) return;
+    const stripeCam = cam * STRIPE_PARALLAX;
+    const viewW = world.canvasW;
+    const viewH = world.canvasH;
+    const base = viewH;
+    // Верх земли — верх самой верхней полосы шкалы: он и есть линия
+    // горизонта.
+    const topBand = layout[layout.length - 1];
+    const topParallax = typeof topBand.parallax === 'number' ? topBand.parallax : 1;
+    const groundTop = base - topBand.offset + stripeCam * topParallax - topBand.height;
+    if (groundTop >= viewH) return;
+    const g = ctx.createLinearGradient(0, groundTop, 0, viewH);
+    g.addColorStop(0, hexToRgba(COLOR_GROUND_LIQUID, GROUND_LIQUID_ALPHA_TOP));
+    g.addColorStop(1, hexToRgba(COLOR_GROUND_LIQUID, GROUND_LIQUID_ALPHA_BOTTOM));
+    ctx.fillStyle = g;
+    ctx.fillRect(camX, groundTop, viewW, viewH - groundTop);
+  }
+
   // Фоновые полосы высоты: шкала от низа экрана вверх до высоты пятого
   // прыжка. Самая нижняя полоса — самая толстая, выше полосы тоньше, а
   // выше самой тонкой шкала заканчивается — там пусто.
@@ -155,13 +206,14 @@
     const viewH = world.canvasH;
 
     const isLiquid = ui.visualMode === 'liquid';
-    ctx.fillStyle = isLiquid ? '#04217e' : COLOR_STRIPE;
     // Низ шкалы — низ экрана, верх — высота пятого прыжка (в мире полос
     // шкала короче на отставание камеры).
     const base = viewH;
     // Раскладка шкалы пересобирается, когда растёт стена: шкала тянется
     // вместе с ней, поэтому верх остаётся на вершине пятого прыжка.
     const layout = Jumper.config.STRIPE_LAYOUT || [];
+
+    ctx.fillStyle = isLiquid ? COLOR_STRIPE_LIQUID : COLOR_STRIPE;
     for (let i = 0; i < layout.length; i++) {
       const band = layout[i];
       // У полосы своя доля параллакса: снизу полная, у верхней нулевая.
@@ -177,8 +229,8 @@
       let alpha = band.alpha;
       if (isLiquid) {
         const t = layout.length > 1 ? i / (layout.length - 1) : 0;
-        const transparency = 0.88 + (0.44 - 0.88) * t;
-        alpha = 1 - transparency;
+        alpha = STRIPE_LIQUID_ALPHA_BOTTOM
+          + (STRIPE_LIQUID_ALPHA_TOP - STRIPE_LIQUID_ALPHA_BOTTOM) * t;
       }
       ctx.globalAlpha = alpha;
       ctx.fillRect(camX, top, viewW, band.height);
@@ -1671,10 +1723,13 @@
     ctx.scale(world.viewScale, world.viewScale);
     ctx.translate(-camX, 0);
 
-    // Тень от острова — самый дальний план: она под полосами шкалы высоты
-    // («землёй»), поэтому полосы ложатся поверх тени. Тень за стеной:
-    // блоки её не затеняют, а видна она в зазорах вокруг острова и там,
-    // где стена уже разрушена.
+    // Земля в Liquid Glass — фиолетовая заливка под горизонтом: самый дальний
+    // план.
+    drawLiquidGround(cam, camX);
+    // Тень от острова — на земле, но под полосами шкалы высоты: полосы
+    // ложатся поверх тени, а она затемняет фиолетовую землю. Тень за
+    // стеной: блоки её не затеняют, а видна она в зазорах вокруг острова и
+    // там, где стена уже разрушена.
     drawIslandShadows(camX, cam);
     // Полосы шкалы высоты и края карты — тоже дальний план.
     drawHeightStripes(cam, camX);
