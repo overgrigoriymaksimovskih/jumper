@@ -252,11 +252,9 @@
     // конфигом и наоборот должны работать (смешанный кэш на телефоне).
     const color = Jumper.config.GRID_COLOR || '#ff5ec4';
     const cell = typeof Jumper.config.GRID_CELL_PX === 'number' && Jumper.config.GRID_CELL_PX > 0
-      ? Jumper.config.GRID_CELL_PX : 51;
+      ? Jumper.config.GRID_CELL_PX : 34;
     const farRatio = typeof Jumper.config.GRID_FAR_RATIO === 'number' && Jumper.config.GRID_FAR_RATIO > 0
       ? Jumper.config.GRID_FAR_RATIO : 0.22;
-    const parallaxX = typeof Jumper.config.GRID_PARALLAX_X === 'number'
-      ? Jumper.config.GRID_PARALLAX_X : 0.35;
     const parallaxY = typeof Jumper.config.GRID_PARALLAX_Y === 'number'
       ? Jumper.config.GRID_PARALLAX_Y : 0.5;
     const openLow = typeof Jumper.config.GRID_OPEN_LOW === 'number'
@@ -264,13 +262,17 @@
     const openHigh = typeof Jumper.config.GRID_OPEN_HIGH === 'number'
       ? Jumper.config.GRID_OPEN_HIGH : 1.4;
     const rows = Math.max(2, Math.round(
-      typeof Jumper.config.GRID_ROWS === 'number' ? Jumper.config.GRID_ROWS : 14));
+      typeof Jumper.config.GRID_ROWS === 'number' ? Jumper.config.GRID_ROWS : 16));
     const lineWidth = typeof Jumper.config.GRID_LINE_WIDTH === 'number' && Jumper.config.GRID_LINE_WIDTH > 0
       ? Jumper.config.GRID_LINE_WIDTH : 1.5;
+    const glowWidth = typeof Jumper.config.GRID_GLOW_WIDTH === 'number' && Jumper.config.GRID_GLOW_WIDTH > 0
+      ? Jumper.config.GRID_GLOW_WIDTH : 4.5;
+    const glowAlpha = typeof Jumper.config.GRID_GLOW_ALPHA === 'number'
+      ? Jumper.config.GRID_GLOW_ALPHA : 0.22;
     const alphaTop = typeof Jumper.config.GRID_ALPHA === 'number'
-      ? Jumper.config.GRID_ALPHA : 0.55;
+      ? Jumper.config.GRID_ALPHA : 0.6;
     const alphaBottom = typeof Jumper.config.GRID_ALPHA_BOTTOM === 'number'
-      ? Jumper.config.GRID_ALPHA_BOTTOM : 0.3;
+      ? Jumper.config.GRID_ALPHA_BOTTOM : 0.33;
 
     const viewW = world.canvasW;
     const viewH = world.canvasH;
@@ -285,16 +287,16 @@
     const camT = Math.min(1, Math.max(0, cam / camPeak));
     const p = openLow + (openHigh - openLow) * camT;
 
-    // Центр дальнего края (экранная координата): стоит у центра кадра и
-    // медленно уезжает вместе с миром — параллакс дальнего плана.
-    const farCenter = viewW / 2 - camX * parallaxX;
+    // Точка схода — у центра кадра: камера не поворачивается, поэтому
+    // дальний край (сжатая полоса у горизонта) стоит на месте, а
+    // параллакс сетки — в том, что он отстаёт от ближнего края: верхние
+    // точки едут в GRID_FAR_RATIO раз медленнее нижних.
+    const farCenter = viewW / 2;
 
     ctx.save();
-    ctx.lineWidth = lineWidth;
     const grad = ctx.createLinearGradient(0, horizon, 0, viewH);
     grad.addColorStop(0, hexToRgba(color, alphaTop));
     grad.addColorStop(1, hexToRgba(color, alphaBottom));
-    ctx.strokeStyle = grad;
 
     ctx.beginPath();
 
@@ -322,6 +324,15 @@
       ctx.lineTo(camX + viewW, y);
     }
 
+    // Свечение: широкий бледный штрих по той же траектории, потом тонкий
+    // яркий. Два stroke по одному пути — дёшево, а неон получается без
+    // shadowBlur (он дорогой на телефоне).
+    ctx.strokeStyle = grad;
+    ctx.globalAlpha = glowAlpha;
+    ctx.lineWidth = glowWidth;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    ctx.lineWidth = lineWidth;
     ctx.stroke();
     ctx.restore();
   }
