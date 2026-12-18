@@ -283,7 +283,7 @@
     const cell = typeof Jumper.config.GRID_CELL_PX === 'number' && Jumper.config.GRID_CELL_PX > 0
       ? Jumper.config.GRID_CELL_PX : 306;
     const spanRatio = typeof Jumper.config.GRID_SPAN_RATIO === 'number' && Jumper.config.GRID_SPAN_RATIO > 0
-      ? Jumper.config.GRID_SPAN_RATIO : 5;
+      ? Jumper.config.GRID_SPAN_RATIO : 1;
     const farRatio = typeof Jumper.config.GRID_FAR_RATIO === 'number'
       ? Jumper.config.GRID_FAR_RATIO : 0;
     const reach = typeof Jumper.config.GRID_REACH_W === 'number' && Jumper.config.GRID_REACH_W > 0
