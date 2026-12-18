@@ -250,7 +250,7 @@
     // конфигом и наоборот должны работать (смешанный кэш на телефоне).
     const color = Jumper.config.GRID_COLOR || '#ff5ec4';
     const cell = typeof Jumper.config.GRID_CELL_PX === 'number' && Jumper.config.GRID_CELL_PX > 0
-      ? Jumper.config.GRID_CELL_PX : 102;
+      ? Jumper.config.GRID_CELL_PX : 306;
     const farRatio = typeof Jumper.config.GRID_FAR_RATIO === 'number'
       ? Jumper.config.GRID_FAR_RATIO : 0;
     const reach = typeof Jumper.config.GRID_REACH_W === 'number' && Jumper.config.GRID_REACH_W > 0
