@@ -34,8 +34,8 @@
 
   // Земля в режиме Liquid Glass: синяя заливка под горизонтом, а
   // горизонтальные полосы шкалы высоты поверх неё — фиолетовые.
-  const COLOR_GROUND_LIQUID = '#04217e';
-  const COLOR_STRIPE_LIQUID = '#c91bd3';
+  const COLOR_GROUND_LIQUID = '#09154c';
+  const COLOR_STRIPE_LIQUID = '#6f0080';
   // Прозрачность земли: у горизонта плотная, у низа экрана почти
   // прозрачная.
   const GROUND_LIQUID_ALPHA_TOP = 0.5;
