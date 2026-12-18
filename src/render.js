@@ -34,7 +34,7 @@
 
   // Земля в режиме Liquid Glass: фиолетовая заливка под горизонтом, а
   // горизонтальные полосы шкалы высоты поверх неё — синие.
-  const COLOR_GROUND_LIQUID = '#6f0080';
+  const COLOR_GROUND_LIQUID = '#56115c';
   const COLOR_STRIPE_LIQUID = '#09154c';
   // Прозрачность земли: у горизонта плотная, у низа экрана почти
   // прозрачная.
@@ -1063,7 +1063,10 @@
     }
   }
 
-  // Новый шарик — вектор из src/models/ball.svg (рисуется в любом режиме).
+  // Новый шарик — вектор из src/models/ball.svg (кадр 0: шар у земли) и
+  // спрайта кадров src/models/ball_frames.svg (кадры 1..N-1). Чем выше шар,
+  // тем ниже уходит светлая «стальная» зона, сверху прорастает отражение
+  // чёрного неба, а фиолетовое тело сжимается.
   // Загрузка двухступенчатая:
   // 1) обычный <img> — работает и по http, и по file:// (там fetch() запрещён
   //    политикой CORS), но только если сервер отдаёт .svg как image/svg+xml;
@@ -1071,13 +1074,14 @@
   //    — читаем файл через fetch и отдаём Image как Blob с правильным типом.
   // Если не загрузился ни так, ни так — остаётся обычный красный круг.
   const ballSvg = { img: null, loading: false, failed: false };
+  const ballFrames = { img: null, loading: false, failed: false };
 
   // Запасной путь: fetch → текст → Blob(image/svg+xml) → Image.
-  function loadBallSvgViaFetch(url) {
+  function loadSvgViaFetch(state, url) {
     if (typeof fetch !== 'function' || typeof Blob !== 'function'
       || typeof URL === 'undefined') {
-      ballSvg.failed = true;
-      ballSvg.loading = false;
+      state.failed = true;
+      state.loading = false;
       return;
     }
     fetch(url, { cache: 'no-store' })
@@ -1092,36 +1096,68 @@
         };
         img.src = blobUrl;
       }))
-      .then((img) => { ballSvg.img = img; })
-      .catch(() => { ballSvg.failed = true; })
-      .then(() => { ballSvg.loading = false; });
+      .then((img) => { state.img = img; })
+      .catch(() => { state.failed = true; })
+      .then(() => { state.loading = false; });
+  }
+
+  // Загрузка одного SVG-изображения: спрайта кадров или одиночного шара.
+  function loadSvgImage(state, url) {
+    if (state.img || state.loading || state.failed) return;
+    if (typeof Image === 'undefined') {
+      state.failed = true;
+      return;
+    }
+    state.loading = true;
+    const img = new Image();
+    img.onload = () => {
+      state.img = img;
+      state.loading = false;
+    };
+    img.onerror = () => { loadSvgViaFetch(state, url); };
+    img.src = url;
   }
 
   function loadBallSvg() {
-    if (ballSvg.img || ballSvg.loading || ballSvg.failed) return;
-    if (typeof Image === 'undefined') {
-      ballSvg.failed = true;
-      return;
-    }
-    ballSvg.loading = true;
-    const url = Jumper.config.BALL_SVG_URL || 'src/models/ball.svg';
-    const img = new Image();
-    img.onload = () => {
-      ballSvg.img = img;
-      ballSvg.loading = false;
-    };
-    img.onerror = () => { loadBallSvgViaFetch(url); };
-    img.src = url;
+    loadSvgImage(ballSvg, Jumper.config.BALL_SVG_URL || 'src/models/ball.svg');
+    // Спрайт кадров лежит по новому пути — у него своя запись в кэше.
+    // Если файла нет (старый кэш), шар остаётся на кадре 0.
+    const framesUrl = Jumper.config.BALL_FRAMES_SVG_URL;
+    if (framesUrl) loadSvgImage(ballFrames, framesUrl);
+  }
+
+  // Кадр шара по высоте над землёй. Высота та же, что у шкалы силы: от
+  // места покоя (верх стены) до POWER_REF_HEIGHT — высоты всей цепочки
+  // прыжков. Кадр 0 — шар у земли, последний — на вершине прыжка.
+  function ballFrameIndex() {
+    const count = Jumper.config.BALL_FRAME_COUNT || 11;
+    if (count < 2 || !world.groundTopY) return 0;
+    const rise = Math.max(0, (world.groundTopY - ball.radius) - ball.y);
+    const ref = Jumper.config.POWER_REF_HEIGHT || 1174;
+    const t = Math.min(1, rise / ref);
+    return Math.round(t * (count - 1));
   }
 
   // Рисует основной шарик.
   function drawBall(cam) {
     // Новый SVG-шарик. Пока он не загрузился, рисуется обычный круг.
     loadBallSvg();
-    const img = ballSvg.img;
-    if (img) {
-      const r = ball.radius;
-      ctx.drawImage(img, ball.x - r, ball.y + cam - r, r * 2, r * 2);
+    const r = ball.radius;
+    const x = ball.x - r;
+    const y = ball.y + cam - r;
+    const idx = ballFrameIndex();
+    // Кадр 0 лежит отдельным файлом, остальные — клетки спрайта.
+    if (idx > 0 && ballFrames.img) {
+      const cell = Jumper.config.BALL_FRAME_CELL || 272;
+      const cols = Jumper.config.BALL_FRAME_COLS || 5;
+      const i = idx - 1;
+      ctx.drawImage(ballFrames.img,
+        (i % cols) * cell, Math.floor(i / cols) * cell, cell, cell,
+        x, y, r * 2, r * 2);
+      return;
+    }
+    if (ballSvg.img) {
+      ctx.drawImage(ballSvg.img, x, y, r * 2, r * 2);
       return;
     }
     ctx.beginPath();
