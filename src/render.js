@@ -239,10 +239,11 @@
   }
 
   // Сетка на земле (режим Liquid Glass): только вертикальные линии, но с
-  // перспективой — они сходятся к точке схода у горизонта и замощают всю
-  // видимую землю. Шаг берётся из мировой текстуры, поэтому узор едет
-  // вместе с миром. Слой — поверх земли, полос и тени, но под островами и
-  // стеной: сетка лежит на земле, а не висит над блоками.
+  // перспективой — они сходятся к точке схода у горизонта. Шаг берётся из
+  // мировой текстуры, поэтому узор едет вместе с миром. У каждой линии своя
+  // прозрачность: у центральной — максимум, у боковых — ноль, и вдоль самой
+  // линии прозрачность не меняется. Слой — поверх земли, полос и тени, но
+  // под островами и стеной: сетка лежит на земле, а не висит над блоками.
   function drawGroundGrid(cam, camX) {
     if (ui.visualMode !== 'liquid') return;
 
@@ -262,7 +263,7 @@
     const glowAlpha = typeof Jumper.config.GRID_GLOW_ALPHA === 'number'
       ? Jumper.config.GRID_GLOW_ALPHA : 0.22;
     const alphaCenter = typeof Jumper.config.GRID_ALPHA === 'number'
-      ? Jumper.config.GRID_ALPHA : 0.6;
+      ? Jumper.config.GRID_ALPHA : 1;
 
     const viewW = world.canvasW;
     const viewH = world.canvasH;
@@ -275,41 +276,41 @@
     const vpX = camX + viewW / 2;
 
     ctx.save();
-    // Прозрачность растёт линейно от центра кадра к бокам: у центра линии
-    // самые яркие, у краёв экрана — совсем прозрачные. Градиент задан по
-    // экранной ширине, поэтому линии гаснут одинаково у левого и правого
-    // края кадра.
-    const grad = ctx.createLinearGradient(camX, 0, camX + viewW, 0);
-    grad.addColorStop(0, hexToRgba(color, 0));
-    grad.addColorStop(0.5, hexToRgba(color, alphaCenter));
-    grad.addColorStop(1, hexToRgba(color, 0));
-
-    ctx.beginPath();
+    ctx.strokeStyle = color;
+    ctx.lineCap = 'butt';
 
     // Вертикальные линии: шаг — из мировой текстуры. Линии, чьи нижние
-    // точки лежат далеко за краями экрана, тоже рисуются: они «приходят»
-    // из-под горизонта у краёв кадра и замощают всю видимую землю — одних
-    // линий в пределах экрана хватает только на центральный клин.
+    // точки лежат далеко за краями экрана, тоже считаются: они «приходят»
+    // из-под горизонта у краёв кадра.
     const span = reach * viewW;
     const first = Math.floor((camX - span) / cell) - 1;
     const last = Math.ceil((camX + viewW + span) / cell) + 1;
     for (let i = first; i <= last; i++) {
       const bottomX = i * cell;
       const topX = vpX + (bottomX - vpX) * farRatio;
+
+      // Прозрачность — своя у каждой линии и не меняется вдоль неё: у
+      // самых боковых (нижняя точка у края кадра или за ним) ноль, у
+      // центральной — GRID_ALPHA (100 %), между ними линейное изменение.
+      const off = Math.abs(bottomX - vpX) / (viewW / 2);
+      const a = alphaCenter * Math.max(0, Math.min(1, 1 - off));
+      if (a <= 0.001) continue;
+
+      ctx.beginPath();
       ctx.moveTo(topX, horizon);
       ctx.lineTo(bottomX, viewH);
-    }
 
-    // Свечение: широкий бледный штрих по той же траектории, потом тонкий
-    // яркий. Два stroke по одному пути — дёшево, а неон получается без
-    // shadowBlur (он дорогой на телефоне).
-    ctx.strokeStyle = grad;
-    ctx.globalAlpha = glowAlpha;
-    ctx.lineWidth = glowWidth;
-    ctx.stroke();
+      // Свечение: широкий бледный штрих по той же траектории, потом тонкий
+      // яркий. Два stroke — дёшево, а неон получается без shadowBlur
+      // (он дорогой на телефоне).
+      ctx.globalAlpha = a * glowAlpha;
+      ctx.lineWidth = glowWidth;
+      ctx.stroke();
+      ctx.globalAlpha = a;
+      ctx.lineWidth = lineWidth;
+      ctx.stroke();
+    }
     ctx.globalAlpha = 1;
-    ctx.lineWidth = lineWidth;
-    ctx.stroke();
     ctx.restore();
   }
 
@@ -421,17 +422,11 @@
     ctx.drawImage(ui.hudCanvas, 0, 0);
   }
 
-  // Тень от острова: четырёхугольник, который соединяет основание острова
-  // с верхними вершинами дальней копии острова (нижние вершины — низ
-  // острова, верхние — верх копии). Дальняя копия едет с горизонтальным
-  // параллаксом и отстаёт от острова к центру экрана, поэтому тень наклонена
-  // к центру, а когда остров стоит ровно в центре, тень вырождается в ноль.
-  //
-  // Копия втрое уже острова, поэтому тень сужается кверху: внизу она во всю
-  // ширину острова, вверху — втрое уже.
-  //
-  // Сама дальняя копия полностью прозрачна (ISLAND_SHADOW_COPY_ALPHA = 0) —
-  // рисуется только соединяющая тень.
+  // Тень от острова: треугольник от основания острова к точке схода у
+  // горизонта — той же, к которой сходятся вертикальные линии сетки (центр
+  // кадра). Раньше тень сводилась к верхним вершинам невидимой дальней
+  // копии острова (она ехала с параллаксом и была втрое уже острова) —
+  // копия удалена, тень уходит прямо в точку схода.
   //
   // Тень — самый дальний план: она за стеной, поэтому блоки её не перекрывают
   // визуально, а видна она в зазорах вокруг острова и там, где стена уже
@@ -444,17 +439,7 @@
       ? Jumper.config.ISLAND_SHADOW_ALPHA
       : 0.167;
     if (alpha <= 0) return;
-    const copyAlpha = typeof Jumper.config.ISLAND_SHADOW_COPY_ALPHA === 'number'
-      ? Jumper.config.ISLAND_SHADOW_COPY_ALPHA
-      : 0;
-    const widthRatio = typeof Jumper.config.ISLAND_SHADOW_COPY_WIDTH_RATIO === 'number'
-      && Jumper.config.ISLAND_SHADOW_COPY_WIDTH_RATIO > 0
-      ? Jumper.config.ISLAND_SHADOW_COPY_WIDTH_RATIO
-      : 1 / 3;
     const color = Jumper.config.COLOR_ISLAND_SHADOW || '#0a0512';
-    const p = typeof Jumper.config.ISLAND_SHADOW_PARALLAX === 'number'
-      ? Jumper.config.ISLAND_SHADOW_PARALLAX
-      : 0.55;
 
     // Линия горизонта: верх земли. Если она за экраном, тени не на чем
     // держаться — она закрыла бы весь кадр.
@@ -462,42 +447,29 @@
     if (horizon < 0) return;
 
     const viewW = world.canvasW;
-    const center = viewW / 2;
+    // Точка схода — у центра кадра, как у сетки: камера не поворачивается,
+    // поэтому точка не уезжает вместе с миром.
+    const vpX = camX + viewW / 2;
+
     ctx.save();
     ctx.globalAlpha = alpha;
     ctx.fillStyle = color;
     for (const isl of level.islands) {
-      // Центр острова на экране.
-      const islandCenter = isl.x + isl.width / 2 - camX;
-      // Дальняя копия отстаёт от острова к центру экрана и уже самого
-      // острова — тень сужается кверху.
-      const copyWidth = isl.width * widthRatio;
-      const copyCenter = center + p * (islandCenter - center);
-      const copyLeft = copyCenter - copyWidth / 2;
+      // Остров за кадром — рисовать нечего.
       const islandLeft = isl.x - camX;
-      // И остров, и его копия за кадром — рисовать нечего.
-      if (copyLeft + copyWidth < 0 && islandLeft + isl.width < 0) continue;
-      if (copyLeft > viewW && islandLeft > viewW) continue;
+      if (islandLeft + isl.width < 0) continue;
+      if (islandLeft > viewW) continue;
 
-      // Тень: четырёхугольник от основания острова к верхним вершинам
-      // дальней копии. Кадр уже сдвинут камерой мира, поэтому рисуем
-      // в мире: экранная координата копии плюс сдвиг камеры.
+      // Тень: треугольник от основания острова к точке схода. Кадр уже
+      // сдвинут камерой мира, поэтому рисуем в мире: экранная точка схода
+      // плюс сдвиг камеры.
       const baseY = isl.y + isl.height + cam;
       ctx.beginPath();
       ctx.moveTo(isl.x, baseY);
       ctx.lineTo(isl.x + isl.width, baseY);
-      ctx.lineTo(copyLeft + copyWidth + camX, horizon);
-      ctx.lineTo(copyLeft + camX, horizon);
+      ctx.lineTo(vpX, horizon);
       ctx.closePath();
       ctx.fill();
-
-      // Дальняя копия острова: прямоугольник высотой с землю. Сейчас он
-      // полностью прозрачный — рисуется только тень.
-      if (copyAlpha > 0) {
-        ctx.globalAlpha = copyAlpha;
-        ctx.fillRect(copyLeft + camX, horizon, copyWidth, world.canvasH - horizon);
-        ctx.globalAlpha = alpha;
-      }
     }
     ctx.restore();
   }
@@ -1046,8 +1018,53 @@
     }
   }
 
+  // Новый шарик режима Liquid Glass — вектор из src/models/ball.svg. Файл
+  // грузится один раз отдельным запросом: сервер может отдавать .svg как
+  // application/octet-stream, и тогда <img src="...svg"> не рисуется — поэтому
+  // читаем текст и отдаём его Image как Blob с правильным типом. Если файл
+  // не загрузился (нет сети, старая выкладка, открытие по file://) — остаётся
+  // обычный красный круг.
+  const ballSvg = { img: null, loading: false, failed: false };
+
+  function loadBallSvg() {
+    if (ballSvg.img || ballSvg.loading || ballSvg.failed) return;
+    if (typeof fetch !== 'function' || typeof Blob !== 'function'
+      || typeof Image === 'undefined' || typeof URL === 'undefined') {
+      ballSvg.failed = true;
+      return;
+    }
+    ballSvg.loading = true;
+    const url = Jumper.config.BALL_SVG_URL || 'src/models/ball.svg';
+    fetch(url, { cache: 'no-store' })
+      .then((res) => (res.ok ? res.text() : Promise.reject(new Error('http ' + res.status))))
+      .then((text) => new Promise((resolve, reject) => {
+        const blobUrl = URL.createObjectURL(new Blob([text], { type: 'image/svg+xml' }));
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => {
+          URL.revokeObjectURL(blobUrl);
+          reject(new Error('svg'));
+        };
+        img.src = blobUrl;
+      }))
+      .then((img) => { ballSvg.img = img; })
+      .catch(() => { ballSvg.failed = true; })
+      .then(() => { ballSvg.loading = false; });
+  }
+
   // Рисует основной шарик.
   function drawBall(cam) {
+    // В режиме Liquid Glass — новый SVG-шарик. Пока он не загрузился,
+    // рисуется обычный круг.
+    if (ui.visualMode === 'liquid') {
+      loadBallSvg();
+      const img = ballSvg.img;
+      if (img) {
+        const r = ball.radius;
+        ctx.drawImage(img, ball.x - r, ball.y + cam - r, r * 2, r * 2);
+        return;
+      }
+    }
     ctx.beginPath();
     ctx.arc(ball.x, ball.y + cam, ball.radius, 0, Math.PI * 2);
     ctx.fillStyle = COLOR_BALL_FILL;
