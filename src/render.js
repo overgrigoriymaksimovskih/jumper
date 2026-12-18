@@ -261,10 +261,8 @@
       ? Jumper.config.GRID_GLOW_WIDTH : 4.5;
     const glowAlpha = typeof Jumper.config.GRID_GLOW_ALPHA === 'number'
       ? Jumper.config.GRID_GLOW_ALPHA : 0.22;
-    const alphaTop = typeof Jumper.config.GRID_ALPHA === 'number'
+    const alphaCenter = typeof Jumper.config.GRID_ALPHA === 'number'
       ? Jumper.config.GRID_ALPHA : 0.6;
-    const alphaBottom = typeof Jumper.config.GRID_ALPHA_BOTTOM === 'number'
-      ? Jumper.config.GRID_ALPHA_BOTTOM : 0.33;
 
     const viewW = world.canvasW;
     const viewH = world.canvasH;
@@ -277,9 +275,14 @@
     const vpX = camX + viewW / 2;
 
     ctx.save();
-    const grad = ctx.createLinearGradient(0, horizon, 0, viewH);
-    grad.addColorStop(0, hexToRgba(color, alphaTop));
-    grad.addColorStop(1, hexToRgba(color, alphaBottom));
+    // Прозрачность растёт линейно от центра кадра к бокам: у центра линии
+    // самые яркие, у краёв экрана — совсем прозрачные. Градиент задан по
+    // экранной ширине, поэтому линии гаснут одинаково у левого и правого
+    // края кадра.
+    const grad = ctx.createLinearGradient(camX, 0, camX + viewW, 0);
+    grad.addColorStop(0, hexToRgba(color, 0));
+    grad.addColorStop(0.5, hexToRgba(color, alphaCenter));
+    grad.addColorStop(1, hexToRgba(color, 0));
 
     ctx.beginPath();
 
