@@ -242,10 +242,10 @@
   // дальше не меняются — линия остаётся такой же, когда камера едет вбок.
   // У середины карты — GRID_ALPHA (100 %, непрозрачная), у краёв зоны
   // профиля — ноль (полностью прозрачная), между ними линейно. Зона профиля
-  // шире карты в GRID_SPAN_RATIO раз, поэтому гаснут линии уже за краями
-  // карты и переход при езде камеры почти незаметен. Ключ кэша — ширина
-  // карты, шаг, максимальная прозрачность и ширина зоны, поэтому при смене
-  // уровня или настройки всё пересчитывается.
+  // шире карты в GRID_SPAN_RATIO раз, поэтому прозрачные линии уходят за
+  // пределы карты — шарик туда не доходит. Ключ кэша — ширина карты, шаг,
+  // максимальная прозрачность и ширина зоны, поэтому при смене уровня или
+  // настройки всё пересчитывается.
   const gridAlphaCache = { key: '', alphas: {} };
 
   function gridLineAlpha(index, mapW, cell, maxAlpha, spanRatio) {
@@ -283,7 +283,7 @@
     const cell = typeof Jumper.config.GRID_CELL_PX === 'number' && Jumper.config.GRID_CELL_PX > 0
       ? Jumper.config.GRID_CELL_PX : 306;
     const spanRatio = typeof Jumper.config.GRID_SPAN_RATIO === 'number' && Jumper.config.GRID_SPAN_RATIO > 0
-      ? Jumper.config.GRID_SPAN_RATIO : 1;
+      ? Jumper.config.GRID_SPAN_RATIO : 6;
     const farRatio = typeof Jumper.config.GRID_FAR_RATIO === 'number'
       ? Jumper.config.GRID_FAR_RATIO : 0;
     const reach = typeof Jumper.config.GRID_REACH_W === 'number' && Jumper.config.GRID_REACH_W > 0
