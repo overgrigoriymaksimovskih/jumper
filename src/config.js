@@ -201,7 +201,8 @@ Jumper.ctx = Jumper.canvas ? Jumper.canvas.getContext('2d', { alpha: false }) : 
   // к которой тень привязана. Слой — за стеной: блоки её не затеняют,
   // а видна она в зазорах вокруг острова и там, где стена разрушена.
   const COLOR_ISLAND_SHADOW = '#0a0512';
-  const ISLAND_SHADOW_ALPHA = 0.25;
+  // Прозрачность тени: 0.167 — на треть меньше прежних 0.25, тень плотнее.
+  const ISLAND_SHADOW_ALPHA = 0.167;
   const ISLAND_SHADOW_COPY_ALPHA = 0;
   const ISLAND_SHADOW_COPY_WIDTH_RATIO = 1 / 3;
   const ISLAND_SHADOW_PARALLAX = 0.55;

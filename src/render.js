@@ -367,7 +367,7 @@
     if (ui.visualMode !== 'liquid') return;
     const alpha = typeof Jumper.config.ISLAND_SHADOW_ALPHA === 'number'
       ? Jumper.config.ISLAND_SHADOW_ALPHA
-      : 0.25;
+      : 0.167;
     if (alpha <= 0) return;
     const copyAlpha = typeof Jumper.config.ISLAND_SHADOW_COPY_ALPHA === 'number'
       ? Jumper.config.ISLAND_SHADOW_COPY_ALPHA
