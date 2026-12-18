@@ -324,23 +324,33 @@
     ctx.save();
     ctx.fillStyle = color;
 
-    // Клин линии: треугольник от основания на нижнем краю экрана (ширина
-    // width) к вершине в точке схода у горизонта. Так линия сужается к
-    // перспективе: у горизонта её ширина сходит на ноль.
+    // Клин линии: трапеция от основания на нижнем краю экрана (ширина
+    // width) к верхнему основанию у горизонта. Так линия сужается к
+    // перспективе, но у горизонта не исчезает: там остаётся GRID_TAPER_MIN
+    // от её толщины (0 — сужение до нуля, 1 — без сужения).
+    const taperMin = typeof Jumper.config.GRID_TAPER_MIN === 'number'
+      ? Math.max(0, Math.min(1, Jumper.config.GRID_TAPER_MIN))
+      : 0.6;
+
     const drawGridWedge = (topX, bottomX, width, alpha) => {
       if (alpha <= 0) return;
       const half = width / 2;
-      // Основание перпендикулярно линии: толщина у нижнего края одинаковая
-      // у всех линий, дальние не вырождаются в нить.
+      const halfTop = half * taperMin;
+      // Основания перпендикулярны линии: толщина одинаковая у всех линий,
+      // дальние не вырождаются в нить.
       const dx = bottomX - topX;
       const dy = viewH - horizon;
       const len = Math.hypot(dx, dy) || 1;
       const nx = -dy / len;
       const ny = dx / len;
+      // Верхнее основание опускается вдоль линии так, чтобы его край
+      // остался на горизонте, а не вылез за него в небо.
+      const topY = horizon - Math.abs(ny) * halfTop;
       ctx.globalAlpha = alpha;
       ctx.beginPath();
       ctx.moveTo(bottomX + nx * half, viewH + ny * half);
-      ctx.lineTo(topX, horizon);
+      ctx.lineTo(topX + nx * halfTop, topY + ny * halfTop);
+      ctx.lineTo(topX - nx * halfTop, topY - ny * halfTop);
       ctx.lineTo(bottomX - nx * half, viewH - ny * half);
       ctx.closePath();
       ctx.fill();
