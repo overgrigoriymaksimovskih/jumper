@@ -15,7 +15,7 @@
     ctx.fillRect(0, 0, world.screenW, world.screenH);
   }
 
-  // Небо за горизонтом для режима Liquid Glass: 12 полос от верха окна
+  // Небо за горизонтом для режима Liquid Glass: полосы от верха окна
   // до верхней полосы шкалы («земля»). Цвета заданы сверху вниз, нижние
   // полосы тоньше верхних. Высота подстраивается под параллакс: нижний
   // край самого нижнего блока неба всегда совпадает с верхним краем
@@ -24,7 +24,13 @@
     '#050313', '#0c0620', '#160931', '#200d42',
     '#2b1050', '#3c185c', '#52225f', '#5f255f',
     '#7c255c', '#a1265c', '#c3456f', '#e6889e',
+    '#ff958d',
   ];
+  // Нижняя полоса неба — вдвое ниже полосы над ней.
+  const SKY_BOTTOM_BAND_RATIO = 0.5;
+  // Насколько сильно полосы неба тянутся при подъёме камеры: 1 — верх
+  // неба растёт примерно на 40 %, низ сжимается примерно на 60 %.
+  const SKY_CAM_STRETCH = 1;
 
   // Верхний край самой верхней полосы земли (в мировых координатах).
   function horizonWorldY(cam) {
@@ -52,56 +58,59 @@
     if (bottomY <= 0) return;
 
     const n = SKY_COLORS.length;
+    // Тело градиента — все полосы, кроме самой нижней.
+    const bodyCount = n - 1;
     const minBottomH = 20;
+    // Нижняя полоса неба — вдвое ниже нижней полосы тела.
+    const bottomRatio = SKY_BOTTOM_BAND_RATIO;
     // Высоты растут снизу вверх: нижний блок — 20px, верхние — толще.
-    // Подбираем коэффициент r: sum(minBottomH * r^k) = bottomY.
+    // Подбираем коэффициент r: sum(minBottomH * r^k) + нижняя полоса =
+    // bottomY.
     let lo = 1.0001;
     let hi = 3;
     for (let it = 0; it < 50; it++) {
       const mid = (lo + hi) / 2;
-      const sum = minBottomH * (Math.pow(mid, n) - 1) / (mid - 1);
+      const sum = minBottomH * ((Math.pow(mid, bodyCount) - 1) / (mid - 1) + bottomRatio);
       if (sum < bottomY) lo = mid; else hi = mid;
     }
     const r = (lo + hi) / 2;
 
-    // Базовые высоты от нижнего (index n-1) к верхнему (index 0).
+    // Базовые высоты от нижней полосы тела (index bodyCount-1) к верхней
+    // (index 0).
     const baseHeights = new Array(n);
     let sumBase = 0;
-    for (let i = n - 1; i >= 0; i--) {
-      const k = (n - 1) - i; // 0 для нижнего, n-1 для верхнего
+    for (let i = bodyCount - 1; i >= 0; i--) {
+      const k = (bodyCount - 1) - i; // 0 для нижней, bodyCount-1 для верхней
       baseHeights[i] = minBottomH * Math.pow(r, k);
       sumBase += baseHeights[i];
     }
+    // Нижняя полоса неба — вдвое ниже полосы над ней.
+    baseHeights[n - 1] = baseHeights[bodyCount - 1] * bottomRatio;
+    sumBase += baseHeights[n - 1];
     const baseScale = bottomY / sumBase;
     for (let i = 0; i < n; i++) baseHeights[i] *= baseScale;
 
-    // Параллакс неба: при подъёме камеры верхний блок растёт,
-    // нижние уменьшаются (согласованно с параллаксом линии земли).
-    // В максимуме верхний блок становится выше на две трети своей базовой высоты.
+    // Параллакс неба: при подъёме камеры верх неба растягивается, а низ
+    // сжимается. Зависимость линейная: у каждой полосы свой вес — снизу 0,
+    // сверху 1, — и высота полосы меняется на долю (вес минус средний вес
+    // по небу). Поэтому нижние полосы сжимаются, верхние растягиваются, а
+    // промежуточные идут по прямой между ними. Сумма изменений равна нулю,
+    // поэтому общая высота неба не меняется: линия горизонта остаётся на
+    // месте.
     const camPeak = Jumper.config.STRIPE_CAM_PEAK || 1;
     const p = Math.min(1, Math.max(0, cam / camPeak));
-    const delta = baseHeights[0] * (2 / 3) * p;
-    let rest = 0;
-    for (let i = 1; i < n; i++) rest += baseHeights[i];
-    // Нижний прямоугольник дополнительно уменьшается на половину в максимуме.
-    const bottomExtra = baseHeights[n - 1] * 0.5 * p;
-    const middleRest = rest - baseHeights[n - 1];
+    const weights = new Array(n);
+    let weightedSum = 0;
+    for (let i = 0; i < n; i++) {
+      weights[i] = bodyCount > 0 ? (bodyCount - i) / bodyCount : 0;
+      weightedSum += weights[i] * baseHeights[i];
+    }
+    const weightMean = sumBase > 0 ? weightedSum / sumBase : 0.5;
 
     const heights = new Array(n);
     for (let i = 0; i < n; i++) {
-      let h;
-      if (i === 0) {
-        h = baseHeights[i] + delta;
-      } else if (i === n - 1) {
-        // Нижний отдаёт свою долю и ещё половину своей высоты.
-        h = baseHeights[i] - delta * (baseHeights[i] / (rest || 1)) - bottomExtra;
-      } else {
-        // Средние отдают свою долю, но чуть меньше — часть берёт нижний.
-        const share = delta * (baseHeights[i] / (rest || 1));
-        const compensation = middleRest > 0 ? bottomExtra * (baseHeights[i] / middleRest) : 0;
-        h = baseHeights[i] - share + compensation;
-      }
-      heights[i] = Math.max(1, h);
+      const stretch = 1 + p * SKY_CAM_STRETCH * (weights[i] - weightMean);
+      heights[i] = Math.max(1, baseHeights[i] * stretch);
     }
     // Добираем rounding-остаток в предпоследний блок, сохраняя верхний и нижний.
     let sumH = 0;
