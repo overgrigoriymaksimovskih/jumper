@@ -28,9 +28,12 @@
   ];
   // Нижняя полоса неба — вдвое ниже полосы над ней.
   const SKY_BOTTOM_BAND_RATIO = 0.5;
-  // Насколько сильно полосы неба тянутся при подъёме камеры: 1 — верх
-  // неба растёт примерно на 40 %, низ сжимается примерно на 60 %.
-  const SKY_CAM_STRETCH = 1;
+  // Раскладка неба на пике подъёма камеры. Верхняя (самая тёмная) полоса
+  // растягивается в 1.85 раза относительно покоя — прежний параллакс давал
+  // 1.38, то есть нынешний верх на треть сильнее. Нижняя полоса у горизонта
+  // не схлопывается, а растёт: 1.4 от высоты покоя.
+  const SKY_TOP_PEAK_FACTOR = 1.85;
+  const SKY_BOTTOM_PEAK_FACTOR = 1.4;
 
   // Земля в режиме Liquid Glass: фиолетовая заливка под горизонтом, а
   // горизонтальные полосы шкалы высоты поверх неё — синие.
@@ -116,27 +119,31 @@
     const baseScale = bottomY / sumBase;
     for (let i = 0; i < n; i++) baseHeights[i] *= baseScale;
 
-    // Параллакс неба: при подъёме камеры верх неба растягивается, а низ
-    // сжимается. Зависимость линейная: у каждой полосы свой вес — снизу 0,
-    // сверху 1, — и высота полосы меняется на долю (вес минус средний вес
-    // по небу). Поэтому нижние полосы сжимаются, верхние растягиваются, а
-    // промежуточные идут по прямой между ними. Сумма изменений равна нулю,
-    // поэтому общая высота неба не меняется: линия горизонта остаётся на
-    // месте.
+    // Параллакс неба: при подъёме камеры полосы плавно переходят от
+    // раскладки покоя к раскладке пика. Зависимость линейная по высоте
+    // камеры, поэтому промежуточные положения идут по прямой между двумя
+    // раскладками. На пике верхняя (самая тёмная) полоса вырастает на треть
+    // относительно прежнего параллакса, нижняя полоса у горизонта не
+    // сжимается, а средние делят оставшуюся высоту неба. Сумма высот полос
+    // не меняется — общая высота неба постоянна, поэтому линия горизонта
+    // остаётся на месте.
     const camPeak = Jumper.config.STRIPE_CAM_PEAK || 1;
     const p = Math.min(1, Math.max(0, cam / camPeak));
-    const weights = new Array(n);
-    let weightedSum = 0;
-    for (let i = 0; i < n; i++) {
-      weights[i] = bodyCount > 0 ? (bodyCount - i) / bodyCount : 0;
-      weightedSum += weights[i] * baseHeights[i];
-    }
-    const weightMean = sumBase > 0 ? weightedSum / sumBase : 0.5;
+
+    // Раскладка пика: верх и низ получают своё, средние полосы делят
+    // остаток — так общая высота неба остаётся прежней.
+    const peakHeights = new Array(n);
+    peakHeights[0] = baseHeights[0] * SKY_TOP_PEAK_FACTOR;
+    peakHeights[n - 1] = baseHeights[n - 1] * SKY_BOTTOM_PEAK_FACTOR;
+    let middleBase = 0;
+    for (let i = 1; i < n - 1; i++) middleBase += baseHeights[i];
+    const middlePeak = Math.max(0, bottomY - peakHeights[0] - peakHeights[n - 1]);
+    const middleScale = middleBase > 0 ? middlePeak / middleBase : 0;
+    for (let i = 1; i < n - 1; i++) peakHeights[i] = baseHeights[i] * middleScale;
 
     const heights = new Array(n);
     for (let i = 0; i < n; i++) {
-      const stretch = 1 + p * SKY_CAM_STRETCH * (weights[i] - weightMean);
-      heights[i] = Math.max(1, baseHeights[i] * stretch);
+      heights[i] = Math.max(1, baseHeights[i] + (peakHeights[i] - baseHeights[i]) * p);
     }
     // Добираем rounding-остаток в предпоследний блок, сохраняя верхний и нижний.
     let sumH = 0;
