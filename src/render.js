@@ -1,7 +1,7 @@
 ﻿window.Jumper = window.Jumper || {};
 
 (() => {
-  const { MAX_JUMPS, DURABLE_HP_MAX, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_COLOR_FILL, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_WARN_MS, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_LEVEL_MAX, UPGRADE_LEVEL_MAX, ABILITY_MARK_WARN_MS, ABILITY_MARK_RADIUS_RATIO, COLOR_PURPLE, COLOR_PURPLE_RING_BG, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, COLOR_INFECTED, COLOR_BG, COLOR_MAP_EDGE, COLOR_MAP_EDGE_LINE, COLOR_STRIPE, STRIPE_PARALLAX, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, TRAIL_SEGMENTS, TRAIL_SEGMENT_COLORS, COLOR_JUMP_DOT_ON, COLOR_JUMP_DOT_OFF, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_ABILITY_MARK, COLOR_ABILITY_MARK_STROKE, COLOR_ABILITY_MARK_BOLT, COLOR_ABILITY_LIGHTNING, COLOR_ABILITY_LIGHTNING_GLOW, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_HEART, COLOR_ISLAND, COLOR_ISLAND_EDGE, COLOR_ISLAND_STRIP, ISLAND_STRIP_PARALLAX, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, UNIT_BY_SIZE, UNIT_FLASH_COLOR, UNIT_EDGE_WIDTH, UNIT_TEXT_HALO, UNIT_TEXT_FONT, UNIT_TEXT_RATIO, UNIT_TEXT_MIN_PX, UNIT_TEXT_MAX_PX, UNIT_TEXT_MAX_WIDTH_RATIO, UNIT_TEXT_HALO_WIDTH, UNIT_TEXT_GRADIENT, BLOCK_DEPTH_MAX, COLOR_DEPTH_LIGHT, COLOR_DEPTH_COVERED, blockDepthColor, blockCornerColor, unitDepthFactor, unitCornerFactor, shadeColor, durableColor, COLOR_LONELY_EDGE, COLOR_SCORE_LABEL, COLOR_SCORE_LABEL_SHADOW, LONELY_EDGE_WIDTH, LABEL_RISE_PX, LABEL_FONT_SIZE } = Jumper.config;
+  const { MAX_JUMPS, DURABLE_HP_MAX, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_COLOR_FILL, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_WARN_MS, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_LEVEL_MAX, UPGRADE_LEVEL_MAX, ABILITY_MARK_WARN_MS, ABILITY_MARK_RADIUS_RATIO, COLOR_PURPLE, COLOR_PURPLE_RING_BG, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, COLOR_INFECTED, COLOR_BG, COLOR_MAP_EDGE, COLOR_MAP_EDGE_LINE, COLOR_STRIPE, STRIPE_PARALLAX, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, TRAIL_SEGMENTS, TRAIL_SEGMENT_COLORS, COLOR_JUMP_DOT_ON, COLOR_JUMP_DOT_OFF, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_ABILITY_MARK, COLOR_ABILITY_MARK_STROKE, COLOR_ABILITY_MARK_BOLT, COLOR_ABILITY_LIGHTNING, COLOR_ABILITY_LIGHTNING_GLOW, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_HEART, COLOR_ISLAND, COLOR_ISLAND_EDGE, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, UNIT_BY_SIZE, UNIT_FLASH_COLOR, UNIT_EDGE_WIDTH, UNIT_TEXT_HALO, UNIT_TEXT_FONT, UNIT_TEXT_RATIO, UNIT_TEXT_MIN_PX, UNIT_TEXT_MAX_PX, UNIT_TEXT_MAX_WIDTH_RATIO, UNIT_TEXT_HALO_WIDTH, UNIT_TEXT_GRADIENT, BLOCK_DEPTH_MAX, COLOR_DEPTH_LIGHT, COLOR_DEPTH_COVERED, blockDepthColor, blockCornerColor, unitDepthFactor, unitCornerFactor, shadeColor, durableColor, COLOR_LONELY_EDGE, COLOR_SCORE_LABEL, COLOR_SCORE_LABEL_SHADOW, LONELY_EDGE_WIDTH, LABEL_RISE_PX, LABEL_FONT_SIZE } = Jumper.config;
   const { world, level, fx, ui, ball, bonuses } = Jumper.state;
   const { ctx } = Jumper;
 
@@ -285,38 +285,63 @@
     ctx.drawImage(ui.hudCanvas, 0, 0);
   }
 
-  // Фоновые полосы за островами: полоса той же ширины, что и остров, но
-  // живёт на самом дальнем плане — под светлыми горизонтальными полосами
-  // шкалы высоты, — и едет медленнее мира, с горизонтальным параллаксом.
-  // Полоса темнее фона, поэтому светлые полосы шкалы поверх неё
-  // остаются светлыми. Из-за этого положение острова и видно: полоса
-  // отстаёт от острова, а когда остров в центре экрана, полоса встаёт
-  // точно в центр вместе с ним.
-  function drawIslandStrips(camX) {
+  // Тень от острова: дальняя копия острова (та же ширина, высотой с землю —
+  // от линии горизонта до низа экрана) и четырёхугольник, который соединяет
+  // её с основанием острова: нижние вершины — низ острова, верхние — верх
+  // дальней копии. Дальняя копия едет с горизонтальным параллаксом и
+  // отстаёт от острова к центру экрана, поэтому тень наклонена к центру, а
+  // когда остров стоит ровно в центре, тень вырождается в ноль.
+  //
+  // Рисуется только в Liquid Glass: там есть линия горизонта, к которой
+  // тень привязана. Слой — поверх стены: земля под стеной — узкая полоса,
+  // и за стеной тень было бы почти не видно. Остров рисуется после тени,
+  // чтобы тень не лежала на самом острове.
+  function drawIslandShadows(camX, cam) {
+    if (ui.visualMode !== 'liquid') return;
+    const alpha = typeof Jumper.config.ISLAND_SHADOW_ALPHA === 'number'
+      ? Jumper.config.ISLAND_SHADOW_ALPHA
+      : 0.5;
+    if (alpha <= 0) return;
+    const color = Jumper.config.COLOR_ISLAND_SHADOW || '#0a0512';
+    const p = typeof Jumper.config.ISLAND_SHADOW_PARALLAX === 'number'
+      ? Jumper.config.ISLAND_SHADOW_PARALLAX
+      : 0.55;
+
+    // Линия горизонта: верх земли. Если она за экраном, тени не на чем
+    // держаться — она закрыла бы весь кадр.
+    const horizon = horizonWorldY(cam);
+    if (horizon < 0) return;
+
     const viewW = world.canvasW;
     const center = viewW / 2;
-    const p = ISLAND_STRIP_PARALLAX;
-    // Полоса полупрозрачная: сквозь неё видно небо. При прозрачности 0
-    // полоса не рисуется вовсе.
-    const alpha = typeof Jumper.config.ISLAND_STRIP_ALPHA === 'number'
-      ? Jumper.config.ISLAND_STRIP_ALPHA
-      : 0;
-    if (alpha <= 0) return;
     ctx.save();
     ctx.globalAlpha = alpha;
-    ctx.fillStyle = COLOR_ISLAND_STRIP;
+    ctx.fillStyle = color;
     for (const isl of level.islands) {
       // Центр острова на экране.
       const islandCenter = isl.x + isl.width / 2 - camX;
-      // Полоса отстаёт от острова, но в центре экрана с ним совпадает.
-      const stripCenter = center + p * (islandCenter - center);
-      const left = stripCenter - isl.width / 2;
-      // Полоса целиком за кадром: её тоже не видно.
-      if (left > viewW || left + isl.width < 0) continue;
-      // Кадр уже сдвинут камерой мира, поэтому рисуем в мире: экранная
-      // координата полосы плюс сдвиг камеры. Полоса идёт на всю высоту
-      // кадра: она перекрывает небо и отмечает остров до самого верха.
-      ctx.fillRect(left + camX, 0, isl.width, world.canvasH);
+      // Дальняя копия отстаёт от острова к центру экрана.
+      const copyCenter = center + p * (islandCenter - center);
+      const copyLeft = copyCenter - isl.width / 2;
+      const islandLeft = isl.x - camX;
+      // И остров, и его копия за кадром — рисовать нечего.
+      if (copyLeft + isl.width < 0 && islandLeft + isl.width < 0) continue;
+      if (copyLeft > viewW && islandLeft > viewW) continue;
+
+      // Тень: четырёхугольник от основания острова к верхним вершинам
+      // дальней копии. Кадр уже сдвинут камерой мира, поэтому рисуем
+      // в мире: экранная координата копии плюс сдвиг камеры.
+      const baseY = isl.y + isl.height + cam;
+      ctx.beginPath();
+      ctx.moveTo(isl.x, baseY);
+      ctx.lineTo(isl.x + isl.width, baseY);
+      ctx.lineTo(copyLeft + isl.width + camX, horizon);
+      ctx.lineTo(copyLeft + camX, horizon);
+      ctx.closePath();
+      ctx.fill();
+
+      // Дальняя копия острова: прямоугольник высотой с землю.
+      ctx.fillRect(copyLeft + camX, horizon, isl.width, world.canvasH - horizon);
     }
     ctx.restore();
   }
@@ -1617,13 +1642,16 @@
     ctx.scale(world.viewScale, world.viewScale);
     ctx.translate(-camX, 0);
 
-    // Полоса за островом — самый дальний план: под полосами шкалы высоты.
-    drawIslandStrips(camX);
+    // Полосы шкалы высоты и края карты — самый дальний план.
     drawHeightStripes(cam, camX);
     drawMapEdges(camX);
-    drawIslands(cam);
     drawUnits(cam);
     drawBlocks(cam);
+    // Тень от острова ложится поверх стены: земля под стеной — узкая
+    // полоса, и за стеной тень было бы почти не видно. Остров рисуется
+    // после тени, чтобы тень не лежала на самом острове.
+    drawIslandShadows(camX, cam);
+    drawIslands(cam);
     drawBoxes(cam);
     Jumper.boxes.bomb.drawBomb(cam);
     drawParticles(cam);
