@@ -238,6 +238,94 @@
     ctx.globalAlpha = 1;
   }
 
+  // Перспективная сетка на земле (режим Liquid Glass): у горизонта дальний
+  // край — узкий отрезок (трапеция), у низа экрана — вся ширина кадра.
+  // Продольные линии идут из мировой текстуры: их нижние точки едут вместе
+  // с миром, а верхние сжаты к центру дальнего края и отстают по
+  // параллаксу. Поперечные линии жмутся к горизонту (степень p) и едут
+  // вниз вместе с камерой. Слой — поверх земли, полос и тени, но под
+  // островами и стеной: сетка лежит на земле, а не висит над блоками.
+  function drawGroundGrid(cam, camX) {
+    if (ui.visualMode !== 'liquid') return;
+
+    // Все настройки читаются с запасным значением: старый рендер с новым
+    // конфигом и наоборот должны работать (смешанный кэш на телефоне).
+    const color = Jumper.config.GRID_COLOR || '#ff5ec4';
+    const cell = typeof Jumper.config.GRID_CELL_PX === 'number' && Jumper.config.GRID_CELL_PX > 0
+      ? Jumper.config.GRID_CELL_PX : 51;
+    const farRatio = typeof Jumper.config.GRID_FAR_RATIO === 'number' && Jumper.config.GRID_FAR_RATIO > 0
+      ? Jumper.config.GRID_FAR_RATIO : 0.22;
+    const parallaxX = typeof Jumper.config.GRID_PARALLAX_X === 'number'
+      ? Jumper.config.GRID_PARALLAX_X : 0.35;
+    const parallaxY = typeof Jumper.config.GRID_PARALLAX_Y === 'number'
+      ? Jumper.config.GRID_PARALLAX_Y : 0.5;
+    const openLow = typeof Jumper.config.GRID_OPEN_LOW === 'number'
+      ? Jumper.config.GRID_OPEN_LOW : 3;
+    const openHigh = typeof Jumper.config.GRID_OPEN_HIGH === 'number'
+      ? Jumper.config.GRID_OPEN_HIGH : 1.4;
+    const rows = Math.max(2, Math.round(
+      typeof Jumper.config.GRID_ROWS === 'number' ? Jumper.config.GRID_ROWS : 14));
+    const lineWidth = typeof Jumper.config.GRID_LINE_WIDTH === 'number' && Jumper.config.GRID_LINE_WIDTH > 0
+      ? Jumper.config.GRID_LINE_WIDTH : 1.5;
+    const alphaTop = typeof Jumper.config.GRID_ALPHA === 'number'
+      ? Jumper.config.GRID_ALPHA : 0.55;
+    const alphaBottom = typeof Jumper.config.GRID_ALPHA_BOTTOM === 'number'
+      ? Jumper.config.GRID_ALPHA_BOTTOM : 0.3;
+
+    const viewW = world.canvasW;
+    const viewH = world.canvasH;
+    // Линия горизонта — верх земли.
+    const horizon = horizonWorldY(cam);
+    if (horizon >= viewH) return;
+    const groundH = viewH - horizon;
+
+    // Раскрытие перспективы зависит от высоты шарика: чем выше камера, тем
+    // ровнее линии (степень ближе к единице).
+    const camPeak = Jumper.config.STRIPE_CAM_PEAK || 1;
+    const camT = Math.min(1, Math.max(0, cam / camPeak));
+    const p = openLow + (openHigh - openLow) * camT;
+
+    // Центр дальнего края (экранная координата): стоит у центра кадра и
+    // медленно уезжает вместе с миром — параллакс дальнего плана.
+    const farCenter = viewW / 2 - camX * parallaxX;
+
+    ctx.save();
+    ctx.lineWidth = lineWidth;
+    const grad = ctx.createLinearGradient(0, horizon, 0, viewH);
+    grad.addColorStop(0, hexToRgba(color, alphaTop));
+    grad.addColorStop(1, hexToRgba(color, alphaBottom));
+    ctx.strokeStyle = grad;
+
+    ctx.beginPath();
+
+    // Продольные линии: нижняя точка — из мировой текстуры (шаг cell),
+    // верхняя — сжатая к центру дальнего края.
+    const first = Math.floor(camX / cell) - 1;
+    const last = Math.ceil((camX + viewW) / cell) + 1;
+    for (let i = first; i <= last; i++) {
+      const bottomX = i * cell;
+      const topX = farCenter + (bottomX - camX - farCenter) * farRatio + camX;
+      ctx.moveTo(topX, horizon);
+      ctx.lineTo(bottomX, viewH);
+    }
+
+    // Поперечные линии: распределены по степени p, поэтому у горизонта они
+    // жмутся, а у низа экрана расходятся. Сдвиг — вместе с камерой: линии
+    // едут вниз, когда шарик поднимается.
+    const phase = cam * parallaxY / cell;
+    const jStart = -Math.floor(phase) - 1;
+    for (let j = jStart; j <= jStart + rows + 1; j++) {
+      const t = (j + phase) / rows;
+      if (t <= 0 || t >= 1) continue;
+      const y = horizon + groundH * Math.pow(t, p);
+      ctx.moveTo(camX, y);
+      ctx.lineTo(camX + viewW, y);
+    }
+
+    ctx.stroke();
+    ctx.restore();
+  }
+
   // Края карты: за ними шарик не летает. Видимая часть за краем красится
   // чуть иначе, чтобы граница карты была видна.
   // По вертикали заливка всегда идёт от края кадра до края: сдвиг камеры
@@ -1733,6 +1821,9 @@
     drawIslandShadows(camX, cam);
     // Полосы шкалы высоты и края карты — тоже дальний план.
     drawHeightStripes(cam, camX);
+    // Перспективная сетка на земле: поверх заливки, полос и тени, но под
+    // островами и стеной.
+    drawGroundGrid(cam, camX);
     drawMapEdges(camX);
     drawIslands(cam);
     drawUnits(cam);
