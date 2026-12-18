@@ -1019,22 +1019,22 @@
   }
 
   // Новый шарик — вектор из src/models/ball.svg (рисуется в любом режиме).
-  // Файл грузится один раз отдельным запросом: сервер может отдавать .svg
-  // как application/octet-stream, и тогда <img src="...svg"> не рисуется —
-  // поэтому читаем текст и отдаём его Image как Blob с правильным типом.
-  // Если файл не загрузился (нет сети, старая выкладка, открытие по
-  // file://) — остаётся обычный красный круг.
+  // Загрузка двухступенчатая:
+  // 1) обычный <img> — работает и по http, и по file:// (там fetch() запрещён
+  //    политикой CORS), но только если сервер отдаёт .svg как image/svg+xml;
+  // 2) если <img> не справился (сервер отдаёт .svg как application/octet-stream)
+  //    — читаем файл через fetch и отдаём Image как Blob с правильным типом.
+  // Если не загрузился ни так, ни так — остаётся обычный красный круг.
   const ballSvg = { img: null, loading: false, failed: false };
 
-  function loadBallSvg() {
-    if (ballSvg.img || ballSvg.loading || ballSvg.failed) return;
+  // Запасной путь: fetch → текст → Blob(image/svg+xml) → Image.
+  function loadBallSvgViaFetch(url) {
     if (typeof fetch !== 'function' || typeof Blob !== 'function'
-      || typeof Image === 'undefined' || typeof URL === 'undefined') {
+      || typeof URL === 'undefined') {
       ballSvg.failed = true;
+      ballSvg.loading = false;
       return;
     }
-    ballSvg.loading = true;
-    const url = Jumper.config.BALL_SVG_URL || 'src/models/ball.svg';
     fetch(url, { cache: 'no-store' })
       .then((res) => (res.ok ? res.text() : Promise.reject(new Error('http ' + res.status))))
       .then((text) => new Promise((resolve, reject) => {
@@ -1050,6 +1050,23 @@
       .then((img) => { ballSvg.img = img; })
       .catch(() => { ballSvg.failed = true; })
       .then(() => { ballSvg.loading = false; });
+  }
+
+  function loadBallSvg() {
+    if (ballSvg.img || ballSvg.loading || ballSvg.failed) return;
+    if (typeof Image === 'undefined') {
+      ballSvg.failed = true;
+      return;
+    }
+    ballSvg.loading = true;
+    const url = Jumper.config.BALL_SVG_URL || 'src/models/ball.svg';
+    const img = new Image();
+    img.onload = () => {
+      ballSvg.img = img;
+      ballSvg.loading = false;
+    };
+    img.onerror = () => { loadBallSvgViaFetch(url); };
+    img.src = url;
   }
 
   // Рисует основной шарик.
