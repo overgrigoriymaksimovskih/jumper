@@ -238,13 +238,12 @@
     ctx.globalAlpha = 1;
   }
 
-  // Перспективная сетка на земле (режим Liquid Glass): у горизонта дальний
-  // край — узкий отрезок (трапеция), у низа экрана — вся ширина кадра.
-  // Продольные линии идут из мировой текстуры: их нижние точки едут вместе
-  // с миром, а верхние сжаты к центру дальнего края и отстают по
-  // параллаксу. Поперечные линии жмутся к горизонту (степень p) и едут
-  // вниз вместе с камерой. Слой — поверх земли, полос и тени, но под
-  // островами и стеной: сетка лежит на земле, а не висит над блоками.
+  // Сетка на земле (режим Liquid Glass): только вертикальные линии. Они
+  // строго вертикальные — от горизонта до низа экрана — и заполняют кадр
+  // по всей ширине, без сужения к горизонту. Шаг берётся из мировой
+  // текстуры, поэтому узор едет вместе с миром. Слой — поверх земли, полос
+  // и тени, но под островами и стеной: сетка лежит на земле, а не висит
+  // над блоками.
   function drawGroundGrid(cam, camX) {
     if (ui.visualMode !== 'liquid') return;
 
@@ -253,16 +252,6 @@
     const color = Jumper.config.GRID_COLOR || '#ff5ec4';
     const cell = typeof Jumper.config.GRID_CELL_PX === 'number' && Jumper.config.GRID_CELL_PX > 0
       ? Jumper.config.GRID_CELL_PX : 34;
-    const farRatio = typeof Jumper.config.GRID_FAR_RATIO === 'number' && Jumper.config.GRID_FAR_RATIO > 0
-      ? Jumper.config.GRID_FAR_RATIO : 0.22;
-    const parallaxY = typeof Jumper.config.GRID_PARALLAX_Y === 'number'
-      ? Jumper.config.GRID_PARALLAX_Y : 0.5;
-    const openLow = typeof Jumper.config.GRID_OPEN_LOW === 'number'
-      ? Jumper.config.GRID_OPEN_LOW : 3;
-    const openHigh = typeof Jumper.config.GRID_OPEN_HIGH === 'number'
-      ? Jumper.config.GRID_OPEN_HIGH : 1.4;
-    const rows = Math.max(2, Math.round(
-      typeof Jumper.config.GRID_ROWS === 'number' ? Jumper.config.GRID_ROWS : 16));
     const lineWidth = typeof Jumper.config.GRID_LINE_WIDTH === 'number' && Jumper.config.GRID_LINE_WIDTH > 0
       ? Jumper.config.GRID_LINE_WIDTH : 1.5;
     const glowWidth = typeof Jumper.config.GRID_GLOW_WIDTH === 'number' && Jumper.config.GRID_GLOW_WIDTH > 0
@@ -279,19 +268,6 @@
     // Линия горизонта — верх земли.
     const horizon = horizonWorldY(cam);
     if (horizon >= viewH) return;
-    const groundH = viewH - horizon;
-
-    // Раскрытие перспективы зависит от высоты шарика: чем выше камера, тем
-    // ровнее линии (степень ближе к единице).
-    const camPeak = Jumper.config.STRIPE_CAM_PEAK || 1;
-    const camT = Math.min(1, Math.max(0, cam / camPeak));
-    const p = openLow + (openHigh - openLow) * camT;
-
-    // Точка схода — у центра кадра: камера не поворачивается, поэтому
-    // дальний край (сжатая полоса у горизонта) стоит на месте, а
-    // параллакс сетки — в том, что он отстаёт от ближнего края: верхние
-    // точки едут в GRID_FAR_RATIO раз медленнее нижних.
-    const farCenter = viewW / 2;
 
     ctx.save();
     const grad = ctx.createLinearGradient(0, horizon, 0, viewH);
@@ -300,28 +276,14 @@
 
     ctx.beginPath();
 
-    // Продольные линии: нижняя точка — из мировой текстуры (шаг cell),
-    // верхняя — сжатая к центру дальнего края.
+    // Вертикальные линии: строго вертикальные, шаг — из мировой текстуры.
+    // Линий берём с запасом по краям, чтобы узор закрывал весь кадр.
     const first = Math.floor(camX / cell) - 1;
     const last = Math.ceil((camX + viewW) / cell) + 1;
     for (let i = first; i <= last; i++) {
-      const bottomX = i * cell;
-      const topX = farCenter + (bottomX - camX - farCenter) * farRatio + camX;
-      ctx.moveTo(topX, horizon);
-      ctx.lineTo(bottomX, viewH);
-    }
-
-    // Поперечные линии: распределены по степени p, поэтому у горизонта они
-    // жмутся, а у низа экрана расходятся. Сдвиг — вместе с камерой: линии
-    // едут вниз, когда шарик поднимается.
-    const phase = cam * parallaxY / cell;
-    const jStart = -Math.floor(phase) - 1;
-    for (let j = jStart; j <= jStart + rows + 1; j++) {
-      const t = (j + phase) / rows;
-      if (t <= 0 || t >= 1) continue;
-      const y = horizon + groundH * Math.pow(t, p);
-      ctx.moveTo(camX, y);
-      ctx.lineTo(camX + viewW, y);
+      const x = i * cell;
+      ctx.moveTo(x, horizon);
+      ctx.lineTo(x, viewH);
     }
 
     // Свечение: широкий бледный штрих по той же траектории, потом тонкий
