@@ -396,13 +396,15 @@ window.Jumper = window.Jumper || {};
       // Полоса целиком ниже кадра: пропускаем её.
       if (top >= viewH) continue;
       // В Liquid Glass: верхняя заметнее, нижняя прозрачнее. С высотой
-      // шарика земля темнеет — полосы тоже становятся прозрачнее.
+      // шарика земля темнеет — полосы тоже становятся прозрачнее, но вдвое
+      // слабее заливки: иначе на пике они гаснут совсем и шкала высоты
+      // перестаёт читаться.
       let alpha = band.alpha;
       if (isLiquid) {
         const t = layout.length > 1 ? i / (layout.length - 1) : 0;
         alpha = (STRIPE_LIQUID_ALPHA_BOTTOM
           + (STRIPE_LIQUID_ALPHA_TOP - STRIPE_LIQUID_ALPHA_BOTTOM) * t)
-          * groundDarkenFactor();
+          * groundDarkenFactor(GROUND_STRIPE_DARKEN_RATIO);
       }
       ctx.globalAlpha = alpha;
       ctx.fillRect(camX, top, viewW, band.height);
