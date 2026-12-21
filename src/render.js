@@ -362,15 +362,17 @@ window.Jumper = window.Jumper || {};
   // Прозрачности линий сетки: считаются один раз на карту (по её ширине) и
   // дальше не меняются — линия остаётся такой же, когда камера едет вбок.
   // У середины карты — GRID_ALPHA (100 %, непрозрачная), у краёв зоны
-  // профиля — ноль (полностью прозрачная), между ними линейно. Зона профиля
-  // шире карты в GRID_SPAN_RATIO раз, поэтому прозрачные линии уходят за
-  // пределы карты — шарик туда не доходит. Ключ кэша — ширина карты, шаг,
-  // максимальная прозрачность и ширина зоны, поэтому при смене уровня или
-  // настройки всё пересчитывается.
+  // профиля — ноль (полностью прозрачная), между ними линейно. Зона
+  // профиля — фиксированное число шагов сетки (GRID_PROFILE_STEPS), а не
+  // доля от ширины карты: карта растёт с уровнем (50 → 300 клеток), и при
+  // старом правиле линий у горизонта на поздних уровнях было в разы
+  // больше, чем на первом. Ключ кэша — ширина карты, шаг, максимальная
+  // прозрачность и ширина зоны, поэтому при смене уровня или настройки
+  // всё пересчитывается.
   const gridAlphaCache = { key: '', alphas: {} };
 
-  function gridLineAlpha(index, mapW, cell, maxAlpha, spanRatio) {
-    const key = mapW + '|' + cell + '|' + maxAlpha + '|' + spanRatio;
+  function gridLineAlpha(index, mapW, cell, maxAlpha, profileHalf) {
+    const key = mapW + '|' + cell + '|' + maxAlpha + '|' + profileHalf;
     if (gridAlphaCache.key !== key) {
       gridAlphaCache.key = key;
       gridAlphaCache.alphas = {};
@@ -378,9 +380,8 @@ window.Jumper = window.Jumper || {};
     const alphas = gridAlphaCache.alphas;
     let a = alphas[index];
     if (a === undefined) {
-      // Половина зоны профиля: карта, растянутая в spanRatio раз.
-      const half = mapW * spanRatio / 2;
-      const off = Math.min(1, Math.abs(index * cell - mapW / 2) / half);
+      // Половина зоны профиля: фиксированное число шагов сетки.
+      const off = Math.min(1, Math.abs(index * cell - mapW / 2) / profileHalf);
       a = maxAlpha * (1 - off);
       alphas[index] = a;
     }
@@ -394,10 +395,13 @@ window.Jumper = window.Jumper || {};
   // экрана, вершина — в точке схода); так же рисуется тень острова (см.
   // drawIslandShadows). Шаг берётся из мировой текстуры, поэтому узор едет
   // вместе с миром. Прозрачность у каждой линии своя и задаётся один раз
-  // (см. gridLineAlpha): у середины карты — 100 %, у краёв зоны профиля (в
-  // GRID_SPAN_RATIO карт шире карты) — ноль, между ними линейно, и во время
-  // игры она не меняется. Слой — поверх земли, полос и тени, но под островами
-  // и стеной: сетка лежит на земле, а не висит над блоками.
+  // (см. gridLineAlpha): у середины карты — 100 %, у краёв зоны профиля —
+  // ноль, между ними линейно, и во время игры она не меняется. Зона
+  // профиля — фиксированное число шагов сетки (GRID_PROFILE_STEPS), а не
+  // доля от ширины карты: карта растёт с уровнем, и при старом правиле
+  // линий у горизонта на поздних уровнях было в разы больше. Слой —
+  // поверх земли, полос и тени, но под островами и стеной: сетка лежит
+  // на земле, а не висит над блоками.
   function drawGroundGrid(cam, camX) {
     if (ui.visualMode !== 'liquid') return;
 
@@ -406,12 +410,11 @@ window.Jumper = window.Jumper || {};
     const color = Jumper.config.GRID_COLOR || '#ff5ec4';
     const cell = typeof Jumper.config.GRID_CELL_PX === 'number' && Jumper.config.GRID_CELL_PX > 0
       ? Jumper.config.GRID_CELL_PX : 306;
-    const spanRatio = typeof Jumper.config.GRID_SPAN_RATIO === 'number' && Jumper.config.GRID_SPAN_RATIO > 0
-      ? Jumper.config.GRID_SPAN_RATIO : 3;
+    // Ширина зоны профиля — фиксированное число шагов сетки.
+    const profileSteps = typeof Jumper.config.GRID_PROFILE_STEPS === 'number' && Jumper.config.GRID_PROFILE_STEPS > 0
+      ? Jumper.config.GRID_PROFILE_STEPS : 20;
     const farRatio = typeof Jumper.config.GRID_FAR_RATIO === 'number'
       ? Jumper.config.GRID_FAR_RATIO : 0;
-    const reach = typeof Jumper.config.GRID_REACH_W === 'number' && Jumper.config.GRID_REACH_W > 0
-      ? Jumper.config.GRID_REACH_W : 8;
     const lineWidth = typeof Jumper.config.GRID_LINE_WIDTH === 'number' && Jumper.config.GRID_LINE_WIDTH > 0
       ? Jumper.config.GRID_LINE_WIDTH : 1.5;
     const glowWidth = typeof Jumper.config.GRID_GLOW_WIDTH === 'number' && Jumper.config.GRID_GLOW_WIDTH > 0
@@ -435,9 +438,9 @@ window.Jumper = window.Jumper || {};
     const mapW = world.mapW > 0 ? world.mapW
       : (world.mapCols * world.cell) || viewW;
     const mapCenter = mapW / 2;
-    // Зона профиля: карта, растянутая в spanRatio раз. За её пределами
-    // линии гаснут до нуля и не рисуются.
-    const profileHalf = mapW * spanRatio / 2;
+    // Зона профиля: фиксированное число шагов сетки вокруг середины карты.
+    // За её пределами линии гаснут до нуля и не рисуются.
+    const profileHalf = profileSteps * cell / 2;
 
     ctx.save();
     ctx.fillStyle = color;
@@ -475,22 +478,21 @@ window.Jumper = window.Jumper || {};
     };
 
     // Вертикальные линии: шаг — из мировой текстуры. Линии, чьи нижние
-    // точки лежат далеко за краями экрана, тоже считаются: они «приходят»
-    // из-под горизонта у краёв кадра. Набор линий привязан к миру, а не к
-    // камере: при езде вбок линии не появляются и не исчезают.
-    const span = reach * viewW;
-    const first = Math.floor((mapCenter - profileHalf - span) / cell) - 1;
-    const last = Math.ceil((mapCenter + profileHalf + span) / cell) + 1;
+    // точки лежат за краями экрана, тоже считаются: они «приходят»
+    // из-под горизонта у краёв кадра — зона профиля шире кадра. Набор
+    // линий привязан к миру, а не к камере: при езде вбок линии не
+    // появляются и не исчезают.
+    const first = Math.floor((mapCenter - profileHalf) / cell) - 1;
+    const last = Math.ceil((mapCenter + profileHalf) / cell) + 1;
     for (let i = first; i <= last; i++) {
       const bottomX = i * cell;
       const topX = vpX + (bottomX - vpX) * farRatio;
 
       // Прозрачность линии: своя у каждой и задаётся один раз — по
       // положению линии в мире. У середины карты — GRID_ALPHA (100 %),
-      // у краёв зоны профиля (в spanRatio раз шире карты) — ноль,
-      // между ними линейно. Камера на это не влияет: линия остаётся
-      // такой же, когда мы едем вбок.
-      const a = gridLineAlpha(i, mapW, cell, alphaCenter, spanRatio);
+      // у краёв зоны профиля — ноль, между ними линейно. Камера на это
+      // не влияет: линия остаётся такой же, когда мы едем вбок.
+      const a = gridLineAlpha(i, mapW, cell, alphaCenter, profileHalf);
       if (a <= 0.001) continue;
 
       // Свечение: широкий бледный клин по той же траектории, потом узкий
