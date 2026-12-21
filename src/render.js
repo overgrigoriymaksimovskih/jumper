@@ -1,4 +1,4 @@
-﻿window.Jumper = window.Jumper || {};
+window.Jumper = window.Jumper || {};
 
 (() => {
   const { MAX_JUMPS, DURABLE_HP_MAX, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_COLOR_FILL, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_WARN_MS, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_LEVEL_MAX, UPGRADE_LEVEL_MAX, ABILITY_MARK_WARN_MS, ABILITY_MARK_RADIUS_RATIO, COLOR_PURPLE, COLOR_PURPLE_RING_BG, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, COLOR_INFECTED, COLOR_BG, COLOR_MAP_EDGE, COLOR_MAP_EDGE_LINE, COLOR_STRIPE, STRIPE_PARALLAX, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, TRAIL_SEGMENTS, TRAIL_SEGMENT_COLORS, COLOR_JUMP_DOT_ON, COLOR_JUMP_DOT_OFF, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_ABILITY_MARK, COLOR_ABILITY_MARK_STROKE, COLOR_ABILITY_MARK_BOLT, COLOR_ABILITY_LIGHTNING, COLOR_ABILITY_LIGHTNING_GLOW, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_HEART, COLOR_ISLAND, COLOR_ISLAND_EDGE, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, UNIT_BY_SIZE, UNIT_FLASH_COLOR, UNIT_EDGE_WIDTH, UNIT_TEXT_HALO, UNIT_TEXT_FONT, UNIT_TEXT_RATIO, UNIT_TEXT_MIN_PX, UNIT_TEXT_MAX_PX, UNIT_TEXT_MAX_WIDTH_RATIO, UNIT_TEXT_HALO_WIDTH, UNIT_TEXT_GRADIENT, BLOCK_DEPTH_MAX, COLOR_DEPTH_LIGHT, COLOR_DEPTH_COVERED, blockDepthColor, blockCornerColor, unitDepthFactor, unitCornerFactor, shadeColor, durableColor, COLOR_LONELY_EDGE, COLOR_SCORE_LABEL, COLOR_SCORE_LABEL_SHADOW, LONELY_EDGE_WIDTH, LABEL_RISE_PX, LABEL_FONT_SIZE } = Jumper.config;
@@ -26,18 +26,69 @@
     '#7c255c', '#a1265c', '#c3456f', '#e6889e',
     '#ff958d',
   ];
-  // Нижняя полоса неба — вдвое ниже полосы над ней.
+  // Самая нижняя полоса неба — вдвое ниже полосы над ней.
   const SKY_BOTTOM_BAND_RATIO = 0.5;
-  // Две самые нижние полосы неба (у горизонта) — вдвое ниже геометрической
-  // раскладки. Высоту, которую они освобождают, забирают верхние полосы:
-  // иначе небо не дойдёт до линии горизонта.
-  const SKY_BOTTOM_BANDS_SCALE = 0.5;
+  // Во сколько раз верхняя полоса неба выше самой нижней полосы тела (той,
+  // что стоит прямо над самой нижней). Остальные полосы тела идут между
+  // ними равномерным шагом: высоты распределены линейно.
+  const SKY_TOP_BODY_RATIO = 7.5;
   // Раскладка неба на пике подъёма камеры. Верхняя (самая тёмная) полоса
   // растягивается в 1.85 раза относительно покоя — прежний параллакс давал
   // 1.38, то есть нынешний верх на треть сильнее. Нижняя полоса у горизонта
   // не схлопывается, а растёт: 1.4 от высоты покоя.
   const SKY_TOP_PEAK_FACTOR = 1.85;
   const SKY_BOTTOM_PEAK_FACTOR = 1.4;
+
+  // Тёмное небо за верхними полосами: чёрный прямоугольник, лежащий под
+  // полосами градиента. Когда шарик поднимается, верхние полосы становятся
+  // прозрачнее, и сквозь них проступает тёмное небо — так читается
+  // приближение шарика к нему.
+  const COLOR_SKY_DARK = '#000000';
+  // Сколько верхних полос неба открываются навстречу шарику.
+  const SKY_DARK_BANDS = 8;
+  // Прозрачность самой верхней полосы на пике прыжка: совсем прозрачная,
+  // видно только тёмное небо.
+  const SKY_DARK_TOP_ALPHA = 0;
+  // Прозрачность восьмой полосы сверху: прозрачна на треть.
+  const SKY_DARK_LOW_ALPHA = 2 / 3;
+
+  // Звёзды на тёмном небе: маленькие точки, разбросанные по тёмной части
+  // неба. Чем выше шарик, тем ярче звёзды, а у самой земли они видны, но
+  // еле заметны.
+  const SKY_STAR_COUNT = 90;
+  const SKY_STAR_SIZE_MIN = 1;
+  const SKY_STAR_SIZE_MAX = 2;
+  // Яркость звёзд у земли и на пике прыжка.
+  const SKY_STAR_ALPHA_MIN = 0.35;
+  const SKY_STAR_ALPHA_MAX = 1;
+  // Какая доля тёмного прямоугольника занята звёздами: только тёмная
+  // верхняя часть неба, а не всё поле до горизонта.
+  const SKY_STAR_FIELD_RATIO = 0.55;
+  // Во сколько раз нижние звёзды слабее верхних: небо темнеет к верху,
+  // там им и место.
+  const SKY_STAR_BOTTOM_FACTOR = 0.25;
+
+  // Звёзды неба: позиции заданы один раз случайно и больше не меняются,
+  // поэтому звёзды не мерцают от кадра к кадру. Координаты — доли тёмного
+  // прямоугольника, поэтому при смене размера окна они остаются на своих
+  // местах.
+  const skyStars = (() => {
+    const stars = [];
+    let seed = 0x5eed1a;
+    const rnd = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    for (let i = 0; i < SKY_STAR_COUNT; i++) {
+      stars.push({
+        x: rnd(),
+        y: rnd(),
+        size: SKY_STAR_SIZE_MIN + rnd() * (SKY_STAR_SIZE_MAX - SKY_STAR_SIZE_MIN),
+        alpha: 0.5 + rnd() * 0.5,
+      });
+    }
+    return stars;
+  })();
 
   // Земля в режиме Liquid Glass: фиолетовая заливка под горизонтом, а
   // горизонтальные полосы шкалы высоты поверх неё — синие.
@@ -82,6 +133,51 @@
     return groundTopWorldY;
   }
 
+  // Линейная раскладка высот полос неба: от верхней полосы (самая высокая)
+  // к нижней полосе тела — равномерным шагом. Самая нижняя полоса неба
+  // вдвое ниже полосы над ней.
+  function skyLinearHeights(topH, lowH) {
+    const heights = new Array(SKY_COLORS.length);
+    const count = SKY_COLORS.length - 1;
+    const step = count > 1 ? (topH - lowH) / (count - 1) : 0;
+    for (let i = 0; i < count; i++) {
+      heights[i] = lowH + step * (count - 1 - i);
+    }
+    heights[count] = lowH * SKY_BOTTOM_BAND_RATIO;
+    return heights;
+  }
+
+  // Насколько шарик поднялся над землёй: доля полной цепочки прыжков.
+  // По ней небо темнеет: чем выше шарик, тем прозрачнее верхние полосы и
+  // тем ярче звёзды на тёмном небе.
+  function skyRiseFactor() {
+    if (!world.groundTopY) return 0;
+    const rise = Math.max(0, (world.groundTopY - ball.radius) - ball.y);
+    const ref = Jumper.config.POWER_REF_HEIGHT || 1174;
+    if (!(ref > 0)) return 0;
+    return Math.min(1, rise / ref);
+  }
+
+  // Рисует звёзды на тёмном небе. Яркость — по высоте шарика: чем выше
+  // шарик, тем ярче звёзды, а у земли они видны, но еле заметны. Верхние
+  // звёзды ярче нижних: небо темнеет к верху, там им и место.
+  function drawSkyStars(x, y, w, h, bright) {
+    const alpha = SKY_STAR_ALPHA_MIN + (SKY_STAR_ALPHA_MAX - SKY_STAR_ALPHA_MIN) * bright;
+    if (alpha <= 0) return;
+    // Звёзды живут в верхней, самой тёмной части тёмного прямоугольника.
+    const fieldH = h * SKY_STAR_FIELD_RATIO;
+    ctx.fillStyle = '#ffffff';
+    for (let i = 0; i < skyStars.length; i++) {
+      const s = skyStars[i];
+      const size = Math.max(1, Math.round(s.size));
+      // Верхние звёзды — самые яркие, нижние гаснут.
+      const vertical = 1 - s.y * (1 - SKY_STAR_BOTTOM_FACTOR);
+      ctx.globalAlpha = Math.min(1, alpha * vertical * s.alpha);
+      ctx.fillRect(Math.round(x + s.x * w), Math.round(y + s.y * fieldH), size, size);
+    }
+    ctx.globalAlpha = 1;
+  }
+
   function drawHorizonSky(cam) {
     if (ui.visualMode !== 'liquid') return;
     const groundTopWorldY = horizonWorldY(cam);
@@ -93,37 +189,15 @@
     const n = SKY_COLORS.length;
     // Тело градиента — все полосы, кроме самой нижней.
     const bodyCount = n - 1;
-    const minBottomH = 20;
-    // Нижняя полоса неба — вдвое ниже нижней полосы тела.
-    const bottomRatio = SKY_BOTTOM_BAND_RATIO;
-    // Высоты растут снизу вверх: нижние полосы заданы отдельно (вдвое ниже
-    // раскладки), верхние идут геометрической раскладкой. Подбираем
-    // коэффициент r: sum(minBottomH * r^k, k=1..bodyCount-1) + две нижние
-    // полосы = bottomY.
-    const lowBodyH = minBottomH * SKY_BOTTOM_BANDS_SCALE;
-    const lowBottomH = lowBodyH * bottomRatio;
-    let lo = 1.0001;
-    let hi = 3;
-    for (let it = 0; it < 50; it++) {
-      const mid = (lo + hi) / 2;
-      const sum = minBottomH * ((Math.pow(mid, bodyCount) - mid) / (mid - 1)) + lowBodyH + lowBottomH;
-      if (sum < bottomY) lo = mid; else hi = mid;
-    }
-    const r = (lo + hi) / 2;
 
-    // Базовые высоты от нижней полосы тела (index bodyCount-1) к верхней
-    // (index 0). Две самые нижние полосы — вдвое ниже геометрии.
-    const baseHeights = new Array(n);
-    for (let i = bodyCount - 1; i >= 0; i--) {
-      const k = (bodyCount - 1) - i; // 0 для нижней, bodyCount-1 для верхней
-      baseHeights[i] = minBottomH * Math.pow(r, k);
-    }
-    baseHeights[bodyCount - 1] = lowBodyH;
-    baseHeights[n - 1] = lowBottomH;
-    let sumBase = 0;
-    for (let i = 0; i < n; i++) sumBase += baseHeights[i];
-    const baseScale = bottomY / sumBase;
-    for (let i = 0; i < n; i++) baseHeights[i] *= baseScale;
+    // Высоты полос тела распределены линейно: от самой верхней (самой
+    // высокой) до самой нижней полосы тела. Отношение крайних высот задано
+    // константой, общая высота — высотой неба, поэтому масштаб полос
+    // считается от неё: нижняя полоса тела = высота неба, делённая на
+    // (тело + вдвое меньшая нижняя полоса).
+    const bodyLowH = bottomY /
+      (bodyCount * (SKY_TOP_BODY_RATIO + 1) / 2 + SKY_BOTTOM_BAND_RATIO);
+    const baseHeights = skyLinearHeights(bodyLowH * SKY_TOP_BODY_RATIO, bodyLowH);
 
     // Параллакс неба: при подъёме камеры полосы плавно переходят от
     // раскладки покоя к раскладке пика. Зависимость линейная по высоте
@@ -169,12 +243,43 @@
       edges[i + 1] = Math.min(bottomY, Math.max(edges[i], acc));
     }
     edges[n] = bottomY;
+
+    // Тёмное небо: чёрный прямоугольник под верхними полосами градиента.
+    // Сквозь прозрачные полосы он проступает — так шарик приближается к
+    // нему. Чем выше шарик, тем прозрачнее верхние полосы. Пока шарик у
+    // земли, полосы непрозрачные и тёмное неба не видно — его тогда и не
+    // рисуем.
+    const rise = skyRiseFactor();
+    const darkBottom = Math.min(bottomY, edges[SKY_DARK_BANDS]);
+    if (rise > 0 && darkBottom > 0) {
+      ctx.fillStyle = COLOR_SKY_DARK;
+      ctx.fillRect(0, 0, world.screenW, darkBottom);
+    }
+
     for (let i = 0; i < n; i++) {
       const y0 = Math.round(edges[i]);
       const y1 = Math.round(edges[i + 1]);
+      // Прозрачность верхних полос растёт с высотой шарика: на пике прыжка
+      // самая верхняя полоса прозрачная совсем, восьмая — на треть, а
+      // между ними прозрачность идёт линейно.
+      let alpha = 1;
+      if (i < SKY_DARK_BANDS) {
+        const target = SKY_DARK_TOP_ALPHA +
+          (SKY_DARK_LOW_ALPHA - SKY_DARK_TOP_ALPHA) * (i / (SKY_DARK_BANDS - 1));
+        alpha = 1 - rise * (1 - target);
+      }
+      ctx.globalAlpha = alpha;
       ctx.fillStyle = SKY_COLORS[i];
       ctx.fillRect(0, y0, world.screenW, Math.max(0, y1 - y0));
     }
+
+    // Звёзды — поверх полос градиента: их видно всегда, и у самой земли
+    // тоже, где тёмное небо ещё не проступило. Яркость зависит от высоты
+    // шарика, а верхние звёзды всегда ярче нижних.
+    if (darkBottom > 0) {
+      drawSkyStars(0, 0, world.screenW, darkBottom, rise);
+    }
+    ctx.globalAlpha = 1;
   }
 
   // Земля в режиме Liquid Glass: синяя полупрозрачная заливка под
