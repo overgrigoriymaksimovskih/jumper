@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SVG Editor — Jumper</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="../src/svgeditor/editor.css?v=1">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">SVG Editor</div>
+      <div class="topbar-actions">
+        <button id="btnNewProject" class="btn">Новый</button>
+        <button id="btnSaveProject" class="btn" title="Сохранить проект в браузере">Сохранить</button>
+        <button id="btnLoadProject" class="btn" title="Загрузить сохранённый проект">Загрузить</button>
+        <button id="btnExportSvg" class="btn">Экспорт SVG</button>
+        <button id="btnExportBall" class="btn" title="Кадр 0 сцены в квадрат 272×272 — файл src/models/ball.svg">Экспорт шара (272×272)</button>
+        <button id="btnExportFrames" class="btn" title="Кадры сцены в спрайт-сетку квадратных клеток 272×272 — файл src/models/ball_frames.svg">Экспорт кадров (спрайт)</button>
+        <label class="btn file-btn">Импорт SVG<input id="importSvgInput" type="file" accept=".svg,image/svg+xml" hidden></label>
+        <label class="btn file-btn">Векторизовать PNG<input id="vectorizePngInput" type="file" accept="image/png,image/jpeg,image/webp,image/*" hidden></label>
+        <span class="sep"></span>
+        <button id="btnUndo" class="btn" title="Отмена (Ctrl+Z)">↶ Отменить</button>
+        <button id="btnRedo" class="btn" title="Повтор (Ctrl+Y)">↷ Повторить</button>
+      </div>
+      <div class="topbar-hint">Перетаскивай точки и узлы направляющих. Двойной клик по фигуре — правка точек.</div>
+    </header>
+
+    <div class="main">
+      <aside class="leftbar">
+        <div class="tool-group">
+          <div class="group-title">Инструменты</div>
+          <button class="tool-btn active" data-tool="select" title="Выбор (V). Тяни по пустому месту — рамка выделения.">
+            <svg viewBox="0 0 24 24" width="20" height="20"><path d="M4 3l13 8-7 1-3 7z" fill="currentColor"/></svg>
+            <span>Выбор</span>
+          </button>
+          <button class="tool-btn" data-tool="rect" title="Прямоугольник (R)">
+            <svg viewBox="0 0 24 24" width="20" height="20"><rect x="4" y="6" width="16" height="12" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+            <span>Прямоугольник</span>
+          </button>
+          <button class="tool-btn" data-tool="circle" title="Круг (C)">
+            <svg viewBox="0 0 24 24" width="20" height="20"><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+            <span>Круг</span>
+          </button>
+          <button class="tool-btn" data-tool="zoom" title="Лупа (Z): клик — приблизить, Alt+клик — отдалить">
+            <svg viewBox="0 0 24 24" width="20" height="20"><circle cx="10" cy="10" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M14.5 14.5L20 20" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+            <span>Лупа</span>
+          </button>
+        </div>
+
+        <div class="tool-group">
+          <div class="group-title">Булевы операции</div>
+          <button class="tool-btn" id="btnUnion" title="Сложение (объединение)">
+            <svg viewBox="0 0 24 24" width="20" height="20"><circle cx="9" cy="10" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="15" cy="14" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+            <span>Сложение</span>
+          </button>
+          <button class="tool-btn" id="btnSubtract" title="Вычитание (верхняя минус нижняя)">
+            <svg viewBox="0 0 24 24" width="20" height="20"><circle cx="9" cy="10" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="15" cy="14" r="5" fill="currentColor" opacity=".35"/></svg>
+            <span>Вычитание</span>
+          </button>
+          <button class="tool-btn" id="btnIntersect" title="Пересечение">
+            <svg viewBox="0 0 24 24" width="20" height="20"><circle cx="9" cy="10" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="15" cy="14" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M12 10.5a5 5 0 0 0 0 7 5 5 0 0 0 0-7z" fill="currentColor" opacity=".5"/></svg>
+            <span>Пересечение</span>
+          </button>
+          <div class="hint-small">Выдели 2 фигуры (Shift+клик). Результат заменяет их.</div>
+        </div>
+
+        <div class="tool-group">
+          <div class="group-title">Точки кривой</div>
+          <button class="tool-btn" id="btnEditPoints" title="Редактировать точки (двойной клик по фигуре)"><span>Редактировать точки</span></button>
+          <button class="tool-btn" id="btnAddPoint" title="Добавить точку на ближайший сегмент"><span>+ Точка</span></button>
+          <button class="tool-btn" id="btnDeletePoint" title="Удалить выбранную точку"><span>− Точка</span></button>
+          <div class="hint-small">Двойной клик по фигуре — режим точек. Двойной клик по контуру в этом режиме — добавить точку.</div>
+        </div>
+
+        <div class="tool-group">
+          <div class="group-title">Действия</div>
+          <button class="tool-btn" id="btnDuplicate" title="Дублировать (Ctrl+D)"><span>Дублировать</span></button>
+          <button class="tool-btn" id="btnDelete" title="Удалить (Del)"><span>Удалить</span></button>
+        </div>
+      </aside>
+
+      <section class="workspace-wrap">
+        <div class="workspace-toolbar">
+          <label>Заливка <input type="color" id="fillColor" value="#5aa9ff"></label>
+          <input type="text" id="fillColorHex" value="#5aa9ff" class="hex-input" maxlength="9" spellcheck="false">
+          <label class="inline-check"><input type="checkbox" id="fillEnabled" checked> вкл</label>
+          <span class="sep"></span>
+          <label>Обводка <input type="color" id="strokeColor" value="#d7e6f7"></label>
+          <input type="text" id="strokeColorHex" value="#d7e6f7" class="hex-input" maxlength="9" spellcheck="false">
+          <label class="inline-check"><input type="checkbox" id="strokeEnabled" checked> вкл</label>
+          <label>Толщина <input type="number" id="strokeWidth" value="2" min="0" max="40" step="0.5" class="num"></label>
+          <span class="sep"></span>
+          <label>Сетка <input type="checkbox" id="snapGrid"></label>
+          <label>Шаг <input type="number" id="gridSize" value="20" min="2" max="200" class="num"></label>
+          <span class="sep"></span>
+          <button id="btnZoomOut" class="btn small" title="Уменьшить">−</button>
+          <span id="zoomLabel" class="muted zoom-label">100%</span>
+          <button id="btnZoomIn" class="btn small" title="Увеличить">+</button>
+          <button id="btnZoomFit" class="btn small" title="Показать всё">Вписать</button>
+        </div>
+        <div class="canvas-host" id="canvasHost">
+          <svg id="editorSvg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600">
+            <defs>
+              <pattern id="gridPattern" width="20" height="20" patternUnits="userSpaceOnUse">
+                <path d="M 20 0 L 0 0 0 20" fill="none" stroke="#2a3442" stroke-width="0.6"/>
+              </pattern>
+            </defs>
+            <rect id="gridRect" x="0" y="0" width="800" height="600" fill="url(#gridPattern)" opacity="0.5"/>
+            <rect id="artboard" x="0" y="0" width="800" height="600" fill="none" stroke="#3a4658" stroke-width="1"/>
+            <g id="sceneLayer"></g>
+            <g id="overlayLayer"></g>
+          </svg>
+        </div>
+        <div class="workspace-status" id="statusBar">Готово</div>
+      </section>
+
+      <aside class="rightbar">
+        <div class="panel">
+          <div class="group-title">Элемент</div>
+          <div class="prop-row"><label>Имя <input type="text" id="propName" class="text-input" placeholder="element"></label></div>
+          <div class="prop-row"><label>Ширина <input type="number" id="propWidth" class="num wide" value="0" min="1" step="1"></label></div>
+          <div class="prop-row"><label>Высота <input type="number" id="propHeight" class="num wide" value="0" min="1" step="1"></label></div>
+          <div class="prop-row"><label>Поворот (°) <input type="number" id="propRotation" class="num wide" value="0" step="1" min="-3600" max="3600"></label></div>
+          <div class="prop-row muted" id="propInfo">Ничего не выбрано</div>
+        </div>
+        <div class="panel">
+          <div class="group-title">Кадры элемента</div>
+          <div class="frame-actions">
+            <button id="btnAddFrameCopy" class="btn small">+ Копия</button>
+            <button id="btnAddFrameEmpty" class="btn small">+ Пустой</button>
+            <button id="btnDeleteFrame" class="btn small danger">Удалить</button>
+          </div>
+          <div class="frames-list" id="framesList"></div>
+          <div class="prop-row">
+            <label>Время кадра (мс)
+              <input type="number" id="frameDuration" value="200" min="20" max="10000" step="10" class="num wide">
+            </label>
+          </div>
+          <div class="playback-row">
+            <button id="btnPlay" class="btn">▶ Играть</button>
+            <button id="btnStop" class="btn">■ Стоп</button>
+            <span id="playState" class="muted">остановлено</span>
+          </div>
+          <div class="hint-small">«Копия» — дублирует текущий кадр. «Пустой» — чистый кадр. У времени кадра своё значение.</div>
+        </div>
+        <div class="panel">
+          <div class="group-title">Слои</div>
+          <div class="frame-actions">
+            <button id="btnLayerUp" class="btn small" title="Поднять слой">↑</button>
+            <button id="btnLayerDown" class="btn small" title="Опустить слой">↓</button>
+            <button id="btnLayerToggle" class="btn small" title="Показать/скрыть">Глаз</button>
+          </div>
+          <div class="elements-list" id="elementsList"></div>
+          <div class="hint-small">Слои: верх списка = выше на рисунке. Клик по глазу — скрыть/показать.</div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <script src="../src/svgeditor/editor.js?v=1"></script>
+</body>
+</html>
