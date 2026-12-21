@@ -40,17 +40,22 @@ window.Jumper = window.Jumper || {};
   const SKY_BOTTOM_PEAK_FACTOR = 1.4;
 
   // Тёмное небо за верхними полосами: чёрный прямоугольник, лежащий под
-  // полосами градиента. Когда шарик поднимается, верхние полосы становятся
+  // полосами градиента. Когда шарик поднимается, полосы становятся
   // прозрачнее, и сквозь них проступает тёмное небо — так читается
   // приближение шарика к нему.
   const COLOR_SKY_DARK = '#000000';
-  // Сколько верхних полос неба открываются навстречу шарику.
-  const SKY_DARK_BANDS = 8;
+  // Сколько полос неба открываются навстречу шарику: все, кроме самой
+  // нижней (у горизонта) — та остаётся непрозрачной, горизонт не гаснет.
+  const SKY_DARK_BANDS = SKY_COLORS.length - 1;
   // Прозрачность самой верхней полосы на пике прыжка: совсем прозрачная,
   // видно только тёмное небо.
   const SKY_DARK_TOP_ALPHA = 0;
-  // Прозрачность восьмой полосы сверху: прозрачна на треть.
+  // Прозрачность полосы над самой нижней: прозрачна на треть.
   const SKY_DARK_LOW_ALPHA = 2 / 3;
+
+  // На сколько (в мировых пикселях) линия горизонта идёт вверх за шариком
+  // на пике прыжка. Сдвиг небольшой: горизонт лишь слегка идёт за шариком.
+  const SKY_HORIZON_RISE_SHIFT = 40;
 
   // Звёзды на тёмном небе: маленькие точки, разбросанные по тёмной части
   // неба. Чем выше шарик, тем ярче звёзды, а у самой земли они видны, но
@@ -94,6 +99,15 @@ window.Jumper = window.Jumper || {};
   // горизонтальные полосы шкалы высоты поверх неё — синие.
   const COLOR_GROUND_LIQUID = '#56115c';
   const COLOR_STRIPE_LIQUID = '#09154c';
+  // Чёрная подложка земли: лежит под заливкой и проступает сквозь неё,
+  // когда заливка становится прозрачнее.
+  const COLOR_GROUND_DARK = '#000000';
+  // Насколько земля темнеет с высотой шарика: на пике прыжка от заливки
+  // остаётся треть, видно чёрную подложку.
+  const GROUND_DARKEN_RATIO = 0.7;
+  // Полосы шкалы высоты темнеют вдвое слабее заливки — иначе на пике они
+  // гаснут совсем и шкала перестаёт читаться.
+  const GROUND_STRIPE_DARKEN_RATIO = 0.35;
   // Прозрачность земли: у горизонта плотная, у низа экрана почти
   // прозрачная.
   const GROUND_LIQUID_ALPHA_TOP = 0.5;
@@ -130,7 +144,24 @@ window.Jumper = window.Jumper || {};
       const bottom = base - band.offset + stripeCam * parallax;
       groundTopWorldY = bottom - band.height;
     }
-    return groundTopWorldY;
+    // Горизонт идёт вверх за шариком: небо, земля, полосы шкалы, сетка и
+    // тень острова берут одну и ту же точку, иначе слои разъедутся.
+    return groundTopWorldY - horizonRiseShift();
+  }
+
+  // Сдвиг горизонта за шариком (в мировых пикселях): чем выше шарик, тем
+  // выше линия горизонта. Сдвиг маленький — горизонт лишь слегка идёт за
+  // шариком.
+  function horizonRiseShift() {
+    return skyRiseFactor() * SKY_HORIZON_RISE_SHIFT;
+  }
+
+  // Насколько земля темнеет с высотой шарика: заливка и полосы становятся
+  // прозрачнее, сквозь них видно чёрную подложку. Доля потемнения у полос
+  // меньше — иначе они гаснут совсем и шкала высоты перестаёт читаться.
+  function groundDarkenFactor(ratio) {
+    const r = typeof ratio === 'number' ? ratio : GROUND_DARKEN_RATIO;
+    return Math.max(0, 1 - skyRiseFactor() * r);
   }
 
   // Линейная раскладка высот полос неба: от верхней полосы (самая высокая)
@@ -244,11 +275,10 @@ window.Jumper = window.Jumper || {};
     }
     edges[n] = bottomY;
 
-    // Тёмное небо: чёрный прямоугольник под верхними полосами градиента.
+    // Тёмное небо: чёрный прямоугольник под полосами градиента.
     // Сквозь прозрачные полосы он проступает — так шарик приближается к
-    // нему. Чем выше шарик, тем прозрачнее верхние полосы. Пока шарик у
-    // земли, полосы непрозрачные и тёмное неба не видно — его тогда и не
-    // рисуем.
+    // нему. Чем выше шарик, тем прозрачнее полосы. Пока шарик у земли,
+    // полосы непрозрачные и тёмное небо не видно — его тогда и не рисуем.
     const rise = skyRiseFactor();
     const darkBottom = Math.min(bottomY, edges[SKY_DARK_BANDS]);
     if (rise > 0 && darkBottom > 0) {
@@ -259,9 +289,11 @@ window.Jumper = window.Jumper || {};
     for (let i = 0; i < n; i++) {
       const y0 = Math.round(edges[i]);
       const y1 = Math.round(edges[i + 1]);
-      // Прозрачность верхних полос растёт с высотой шарика: на пике прыжка
-      // самая верхняя полоса прозрачная совсем, восьмая — на треть, а
-      // между ними прозрачность идёт линейно.
+      // Прозрачность полос растёт с высотой шарика: на пике прыжка самая
+      // верхняя полоса прозрачная совсем, полоса над нижней — на треть, а
+      // между ними прозрачность идёт линейно. Прозрачность меняют все
+      // полосы, кроме самой нижней (у горизонта) — та остаётся
+      // непрозрачной, и горизонт не гаснет.
       let alpha = 1;
       if (i < SKY_DARK_BANDS) {
         const target = SKY_DARK_TOP_ALPHA +
@@ -282,11 +314,13 @@ window.Jumper = window.Jumper || {};
     ctx.globalAlpha = 1;
   }
 
-  // Земля в режиме Liquid Glass: синяя полупрозрачная заливка под
-  // горизонтом — от линии горизонта до низа экрана. Прозрачность идёт по
-  // градиенту: у горизонта земля плотная, у низа экрана почти прозрачная.
-  // Поверх земли идут фиолетовые горизонтальные полосы шкалы высоты, а тень
-  // от острова лежит между землёй и полосами.
+  // Земля в режиме Liquid Glass: полупрозрачная заливка под горизонтом —
+  // от линии горизонта до низа экрана. Прозрачность идёт по градиенту: у
+  // горизонта земля плотная, у низа экрана почти прозрачная.
+  // Под заливкой лежит чёрная подложка: чем выше шарик, тем прозрачнее
+  // заливка, и сквозь неё проступает чёрное — земля темнеет.
+  // Поверх земли идут горизонтальные полосы шкалы высоты, а тень от острова
+  // лежит между землёй и полосами.
   function drawLiquidGround(cam, camX) {
     if (ui.visualMode !== 'liquid') return;
     const layout = Jumper.config.STRIPE_LAYOUT || [];
@@ -296,14 +330,23 @@ window.Jumper = window.Jumper || {};
     const viewH = world.canvasH;
     const base = viewH;
     // Верх земли — верх самой верхней полосы шкалы: он и есть линия
-    // горизонта.
+    // горизонта. Горизонт идёт вверх за шариком (см. horizonRiseShift).
     const topBand = layout[layout.length - 1];
     const topParallax = typeof topBand.parallax === 'number' ? topBand.parallax : 1;
-    const groundTop = base - topBand.offset + stripeCam * topParallax - topBand.height;
+    const groundTop = base - topBand.offset + stripeCam * topParallax - topBand.height
+      - horizonRiseShift();
     if (groundTop >= viewH) return;
+
+    // Чёрная подложка земли: под заливкой, поэтому с высотой шарика земля
+    // темнеет — заливка становится прозрачнее, и видно чёрное.
+    ctx.fillStyle = COLOR_GROUND_DARK;
+    ctx.fillRect(camX, groundTop, viewW, viewH - groundTop);
+
+    // Насколько земля потемнела: чем выше шарик, тем прозрачнее заливка.
+    const dark = groundDarkenFactor();
     const g = ctx.createLinearGradient(0, groundTop, 0, viewH);
-    g.addColorStop(0, hexToRgba(COLOR_GROUND_LIQUID, GROUND_LIQUID_ALPHA_TOP));
-    g.addColorStop(1, hexToRgba(COLOR_GROUND_LIQUID, GROUND_LIQUID_ALPHA_BOTTOM));
+    g.addColorStop(0, hexToRgba(COLOR_GROUND_LIQUID, GROUND_LIQUID_ALPHA_TOP * dark));
+    g.addColorStop(1, hexToRgba(COLOR_GROUND_LIQUID, GROUND_LIQUID_ALPHA_BOTTOM * dark));
     ctx.fillStyle = g;
     ctx.fillRect(camX, groundTop, viewW, viewH - groundTop);
   }
@@ -335,23 +378,31 @@ window.Jumper = window.Jumper || {};
     const layout = Jumper.config.STRIPE_LAYOUT || [];
 
     ctx.fillStyle = isLiquid ? COLOR_STRIPE_LIQUID : COLOR_STRIPE;
+    // Горизонт идёт вверх за шариком: шкала растягивается — нижняя полоса
+    // стоит на месте, а верхняя (та, что у горизонта) уходит на весь
+    // сдвиг. Поэтому верх шкалы всегда стоит ровно на линии горизонта.
+    // Только в Liquid Glass: там есть горизонт, к которому привязана шкала.
+    const riseShift = isLiquid ? horizonRiseShift() : 0;
     for (let i = 0; i < layout.length; i++) {
       const band = layout[i];
       // У полосы своя доля параллакса: снизу полная, у верхней нулевая.
       // В старой раскладке доли нет — тогда полосы едут целиком.
       const parallax = typeof band.parallax === 'number' ? band.parallax : 1;
-      const bottom = base - band.offset + stripeCam * parallax;
+      const shift = layout.length > 1 ? riseShift * (i / (layout.length - 1)) : 0;
+      const bottom = base - band.offset + stripeCam * parallax - shift;
       const top = bottom - band.height;
       // Полоса целиком выше кадра: дальше полосы тоже нет.
       if (bottom <= 0) break;
       // Полоса целиком ниже кадра: пропускаем её.
       if (top >= viewH) continue;
-      // В Liquid Glass: верхняя заметнее, нижняя прозрачнее.
+      // В Liquid Glass: верхняя заметнее, нижняя прозрачнее. С высотой
+      // шарика земля темнеет — полосы тоже становятся прозрачнее.
       let alpha = band.alpha;
       if (isLiquid) {
         const t = layout.length > 1 ? i / (layout.length - 1) : 0;
-        alpha = STRIPE_LIQUID_ALPHA_BOTTOM
-          + (STRIPE_LIQUID_ALPHA_TOP - STRIPE_LIQUID_ALPHA_BOTTOM) * t;
+        alpha = (STRIPE_LIQUID_ALPHA_BOTTOM
+          + (STRIPE_LIQUID_ALPHA_TOP - STRIPE_LIQUID_ALPHA_BOTTOM) * t)
+          * groundDarkenFactor();
       }
       ctx.globalAlpha = alpha;
       ctx.fillRect(camX, top, viewW, band.height);
