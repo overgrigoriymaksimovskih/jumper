@@ -1210,9 +1210,9 @@ window.Jumper = window.Jumper || {};
   }
 
   // Новый шарик — вектор из src/models/ball.svg (кадр 0: шар у земли) и
-  // спрайта кадров src/models/ball_frames.svg (кадры 1..N-1). Чем выше шар,
+  // спрайта кадров src/models/ball_frames.svg (кадры 1..N). Чем выше шар,
   // тем ниже уходит светлая «стальная» зона, сверху прорастает отражение
-  // чёрного неба, а фиолетовое тело сжимается.
+  // чёрного неба, а корпус сжимается.
   // Загрузка двухступенчатая:
   // 1) обычный <img> — работает и по http, и по file:// (там fetch() запрещён
   //    политикой CORS), но только если сервер отдаёт .svg как image/svg+xml;
@@ -1267,16 +1267,112 @@ window.Jumper = window.Jumper || {};
   function loadBallSvg() {
     loadSvgImage(ballSvg, Jumper.config.BALL_SVG_URL || 'src/models/ball.svg');
     // Спрайт кадров лежит по новому пути — у него своя запись в кэше.
-    // Если файла нет (старый кэш), шар остаётся на кадре 0.
+    // Если файла нет (старый кэш или кадры ещё не нарисованы), шар
+    // остаётся на кадре 0 и рисуется на любой высоте.
     const framesUrl = Jumper.config.BALL_FRAMES_SVG_URL;
     if (framesUrl) loadSvgImage(ballFrames, framesUrl);
+  }
+
+  // Прямоугольник содержимого SVG-картинки: у файла из редактора шар занимает
+  // малую часть полотна 800×600, поэтому ищем непрозрачные пиксели и обрезаем
+  // по ним. Нужен для ассетов не в игровом формате. По file:// canvas с
+  // SVG-картинкой недоступен (taint) — там остаётся весь холст.
+  function svgContentRect(img) {
+    if (img._rect !== undefined) return img._rect;
+    img._rect = null;
+    const maxSide = 256;
+    const s = Math.min(1, maxSide / Math.max(img.width, img.height));
+    const w = Math.max(1, Math.round(img.width * s));
+    const h = Math.max(1, Math.round(img.height * s));
+    try {
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      const g = c.getContext('2d');
+      g.drawImage(img, 0, 0, w, h);
+      const d = g.getImageData(0, 0, w, h).data;
+      let minX = w, minY = h, maxX = -1, maxY = -1;
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          if (d[(y * w + x) * 4 + 3] > 16) {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+          }
+        }
+      }
+      if (maxX >= minX && maxY >= minY) {
+        img._rect = {
+          x: minX / s, y: minY / s,
+          w: (maxX - minX + 1) / s, h: (maxY - minY + 1) / s
+        };
+      }
+    } catch (e) {
+      img._rect = null;
+    }
+    return img._rect;
+  }
+
+  // Рисует SVG-картинку в квадрат шара, сохраняя пропорции. Формат файла
+  // шара — квадрат 272×272 с кругом по центру, так что обычно это просто
+  // drawImage во весь квадрат; если файл другой (старый кэш, чужой ассет),
+  // картинка вписывается в квадрат и не растягивается, а если содержимое
+  // занимает малую часть полотна — обрезается по нему.
+  function drawBallImage(img, x, y, size) {
+    let sx = 0, sy = 0, sw = img.width, sh = img.height;
+    const rect = svgContentRect(img);
+    if (rect && (rect.w < img.width * 0.95 || rect.h < img.height * 0.95)) {
+      sx = rect.x; sy = rect.y; sw = rect.w; sh = rect.h;
+    }
+    if (!sw || !sh) return false;
+    const ar = sw / sh;
+    let dw = size;
+    let dh = size;
+    if (ar > 1) dh = size / ar;
+    else if (ar < 1) dw = size * ar;
+    ctx.drawImage(img, sx, sy, sw, sh, x + (size - dw) / 2, y + (size - dh) / 2, dw, dh);
+    return true;
+  }
+
+  // Сетка спрайта кадров: клетки квадратные. Колонки — из конфига, размер
+  // клетки — из ширины картинки, ряды — из высоты. Старый спрайт из кэша
+  // мог быть уже (одна полоса клеток) — тогда колонок меньше, и клетка
+  // ищется по эталонному размеру.
+  function ballSpriteGrid(img) {
+    const ref = Jumper.config.BALL_FRAME_CELL || 272;
+    let cols = Math.max(1, Jumper.config.BALL_FRAME_COLS || 5);
+    let cell = img.width / cols;
+    if (cell < ref * 0.9) {
+      for (let c = cols - 1; c >= 1; c--) {
+        const s = img.width / c;
+        if (Math.abs(s - ref) <= ref * 0.1) {
+          cols = c;
+          cell = s;
+          break;
+        }
+      }
+    }
+    const rows = Math.max(1, Math.round(img.height / cell));
+    return { cols: cols, rows: rows, cell: cell };
+  }
+
+  // Сколько у шара кадров. Со спрайтом число кадров считается по его
+  // клеткам (плюс отдельный кадр 0), без спрайта — берётся из конфига.
+  function ballFrameCount() {
+    if (ballFrames.img) {
+      const grid = ballSpriteGrid(ballFrames.img);
+      const total = grid.cols * grid.rows;
+      if (total > 0) return total + 1;
+    }
+    return Math.max(2, Jumper.config.BALL_FRAME_COUNT || 11);
   }
 
   // Кадр шара по высоте над землёй. Высота та же, что у шкалы силы: от
   // места покоя (верх стены) до POWER_REF_HEIGHT — высоты всей цепочки
   // прыжков. Кадр 0 — шар у земли, последний — на вершине прыжка.
   function ballFrameIndex() {
-    const count = Jumper.config.BALL_FRAME_COUNT || 6;
+    const count = ballFrameCount();
     if (count < 2 || !world.groundTopY) return 0;
     const rise = Math.max(0, (world.groundTopY - ball.radius) - ball.y);
     const ref = Jumper.config.POWER_REF_HEIGHT || 1174;
@@ -1290,11 +1386,10 @@ window.Jumper = window.Jumper || {};
   // пустым и кадры не вышли за границу картинки.
   function ballSpriteCell(idx, cols, rows) {
     const total = cols * rows;
-    const count = Math.max(2, Jumper.config.BALL_FRAME_COUNT || 6);
-    const used = Math.min(total, count - 1);
-    if (used <= 1) return 0;
+    if (total <= 1) return 0;
+    const count = ballFrameCount();
     const step = (idx - 1) / Math.max(1, count - 2);
-    return Math.max(0, Math.min(used - 1, Math.round(step * (used - 1))));
+    return Math.max(0, Math.min(total - 1, Math.round(step * (total - 1))));
   }
 
   // Рисует основной шарик.
@@ -1307,22 +1402,16 @@ window.Jumper = window.Jumper || {};
     const idx = ballFrameIndex();
     // Кадр 0 лежит отдельным файлом, остальные — клетки спрайта.
     if (idx > 0 && ballFrames.img) {
-      const cell = Jumper.config.BALL_FRAME_CELL || 272;
-      // Раскладка спрайта — по его размеру (в конфигурации она тоже указана,
-      // но файл мог остаться старым из кэша).
-      const cols = Math.min(
-        Jumper.config.BALL_FRAME_COLS || 5,
-        Math.max(1, Math.floor(ballFrames.img.width / cell))
-      );
-      const rows = Math.max(1, Math.floor(ballFrames.img.height / cell));
-      const i = ballSpriteCell(idx, cols, rows);
+      const grid = ballSpriteGrid(ballFrames.img);
+      const cell = grid.cell;
+      const i = ballSpriteCell(idx, grid.cols, grid.rows);
       ctx.drawImage(ballFrames.img,
-        (i % cols) * cell, Math.floor(i / cols) * cell, cell, cell,
+        (i % grid.cols) * cell, Math.floor(i / grid.cols) * cell, cell, cell,
         x, y, r * 2, r * 2);
       return;
     }
     if (ballSvg.img) {
-      ctx.drawImage(ballSvg.img, x, y, r * 2, r * 2);
+      drawBallImage(ballSvg.img, x, y, r * 2);
       return;
     }
     ctx.beginPath();
