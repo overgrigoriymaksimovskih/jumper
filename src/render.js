@@ -120,23 +120,24 @@ window.Jumper = window.Jumper || {};
   const STRIPE_LIQUID_ALPHA_BOTTOM = 0.55;
 
   // Свечение от горизонта по земле: под линией горизонта идут горизонтальные
-  // линии — первая самая яркая (как нижняя полоска неба), каждая следующая
-  // прозрачнее, а расстояние между ними растёт (перспектива). Это свет,
-  // который горизонт отдаёт на землю.
+  // линии — первая самая яркая (как нижняя полоска неба) и касается самого
+  // горизонта, каждая следующая прозрачнее, а расстояние между ними растёт
+  // (перспектива). Это свет, который горизонт отдаёт на землю.
   const GROUND_GLOW_COLOR = '#ff958d';
   // Сколько линий свечения рисуется под горизонтом.
-  const GROUND_GLOW_LINES = 6;
+  const GROUND_GLOW_LINES = 14;
   // Прозрачность самой яркой линии (первой, у горизонта) и во сколько раз
-  // прозрачность падает на каждой следующей.
-  const GROUND_GLOW_ALPHA_TOP = 0.85;
-  const GROUND_GLOW_ALPHA_STEP = 0.6;
+  // прозрачность падает на каждой следующей. Затухание пологое — иначе
+  // дальние полосы пропадают и свет не читается.
+  const GROUND_GLOW_ALPHA_TOP = 0.9;
+  const GROUND_GLOW_ALPHA_STEP = 0.82;
   // Расстояние от горизонта до первой линии (в мировых пикселях) и во
   // сколько раз оно растёт к следующей линии.
-  const GROUND_GLOW_STEP_PX = 18;
-  const GROUND_GLOW_GROW = 1.45;
+  const GROUND_GLOW_STEP_PX = 12;
+  const GROUND_GLOW_GROW = 1.2;
   // Толщина линии свечения у горизонта (в мировых пикселях). Дальше от
   // горизонта линии чуть тоньше.
-  const GROUND_GLOW_WIDTH_PX = 6;
+  const GROUND_GLOW_WIDTH_PX = 7;
   // Насколько свечение тускнеет вместе с землёй: полностью гаснуть ему
   // не надо — это свет самого горизонта.
   const GROUND_GLOW_DARK_FLOOR = 0.6;
@@ -457,13 +458,15 @@ window.Jumper = window.Jumper || {};
 
     ctx.save();
     ctx.fillStyle = GROUND_GLOW_COLOR;
-    let y = horizon + 2;
+    // Первая полоса свечения начинается ровно на горизонте — свет от него
+    // ложится на землю без зазора.
+    let y = horizon;
     let step = GROUND_GLOW_STEP_PX;
     let alpha = GROUND_GLOW_ALPHA_TOP * dim;
     for (let i = 0; i < GROUND_GLOW_LINES; i++) {
       if (alpha <= 0.002) break;
       if (y > viewH) break;
-      const width = Math.max(1, GROUND_GLOW_WIDTH_PX - i * 0.8);
+      const width = Math.max(1, GROUND_GLOW_WIDTH_PX - i * 0.4);
       ctx.globalAlpha = Math.min(1, alpha);
       ctx.fillRect(camX, y, viewW, width);
       y += step;
@@ -530,7 +533,7 @@ window.Jumper = window.Jumper || {};
       ? Jumper.config.GRID_CELL_PX : 306;
     // Ширина зоны профиля — фиксированное число шагов сетки.
     const profileSteps = typeof Jumper.config.GRID_PROFILE_STEPS === 'number' && Jumper.config.GRID_PROFILE_STEPS > 0
-      ? Jumper.config.GRID_PROFILE_STEPS : 20;
+      ? Jumper.config.GRID_PROFILE_STEPS : 40;
     // Насколько верх линий подтягивается к центру кадра: 0 — все линии
     // сходятся в одну точку у горизонта, 1 — линии параллельны. Нужен
     // промежуточный вариант: линии идут к горизонту, но не в одну точку —
