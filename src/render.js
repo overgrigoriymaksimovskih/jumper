@@ -48,6 +48,22 @@ window.Jumper = window.Jumper || {};
   // Тонкое ядро хвоста: тот же след, но втрое уже. Рисуется поверх
   // широкого призрачного шлейфа — получается нить внутри ореола.
   const TRAIL_CORE_WIDTH_RATIO = Jumper.config.TRAIL_CORE_WIDTH_RATIO || 0.24;
+  // Широкая часть хвоста (шлейф) — короче следа: только от шарика.
+  const TRAIL_WIDE_PALETTE = (Jumper.config.TRAIL_WIDE_COLORS || []).length >= 4
+    ? Jumper.config.TRAIL_WIDE_COLORS
+    : [
+      'rgba(64, 52, 255, 0)',
+      'rgba(74, 54, 255, 0)',
+      'rgba(88, 58, 255, 0)',
+      'rgba(106, 62, 255, 0)',
+      'rgba(128, 68, 253, 0)',
+      'rgba(156, 76, 251, 0.06)',
+      'rgba(188, 86, 248, 0.09)',
+      'rgba(222, 104, 246, 0.05)',
+      'rgba(255, 196, 246, 0)',
+    ];
+  // С какой ступени палитры шлейфа начинается широкая часть.
+  const TRAIL_WIDE_CUT_INDEX = Jumper.config.TRAIL_WIDE_CUT_INDEX || 4;
   // Насколько круто лента сужается к хвосту.
   const TRAIL_TAPER_POWER = Jumper.config.TRAIL_TAPER_POWER || 1.2;
 
@@ -57,16 +73,22 @@ window.Jumper = window.Jumper || {};
   // от этого стоил в разы дороже остальных штрихов. Кэшированный градиент
   // вместе с трансформом отрезка даёт то же плавное затухание почти без
   // цены (замер: 8 заливок — 0.06 мс против 0.04 мс у плоской заливки).
-  const TRAIL_GRADIENTS = (() => {
+  const TRAIL_GRADIENTS = buildTrailGradients(TRAIL_PALETTE);
+  // Свои градиенты для широкого шлейфа: он короче следа и гаснет
+  // раньше, чем нить.
+  const TRAIL_WIDE_GRADIENTS = buildTrailGradients(TRAIL_WIDE_PALETTE);
+
+  // Собирает набор градиентов по ступеням палитры: ступень s и s+1.
+  function buildTrailGradients(palette) {
     const grads = [];
-    for (let s = 0; s + 1 < TRAIL_PALETTE.length; s++) {
+    for (let s = 0; s + 1 < palette.length; s++) {
       const g = ctx.createLinearGradient(0, 0, 1, 0);
-      g.addColorStop(0, TRAIL_PALETTE[s]);
-      g.addColorStop(1, TRAIL_PALETTE[s + 1]);
+      g.addColorStop(0, palette[s]);
+      g.addColorStop(1, palette[s + 1]);
       grads.push(g);
     }
     return grads;
-  })();
+  }
 
   // Буферы оси хвоста: память под них выделяется один раз, каждый кадр
   // только перезаписывается — в куче не копится мусор.
@@ -1710,27 +1732,41 @@ window.Jumper = window.Jumper || {};
   // Затухание плавное: отрезок заливается кэшированным градиентом, и на
   // стыке отрезков цвет совпадает — полос не видно.
   // Хвост — две ленты по одному следу: широкая призрачная (шлейф) и
-  // тонкое ядро втрое уже, нарисованное поверх.
+  // тонкая нить втрое уже. **Шлейф короче следа:** он тянется только от
+  // шарика (последние ступени своей палитры), а дальше идёт одна нить.
   function drawTrail(cam) {
     if (ui.trailCount < 2) return;
 
     const n = buildTrailSpine();
     if (n < 2) return;
 
-    // Шлейф: вся ширина.
-    drawTrailRibbon(cam, n, 1);
-    // Ядро: тот же след, но втрое уже.
+    // Шлейф: вся ширина, но только участок от шарика.
+    drawTrailRibbon(cam, n, 1, TRAIL_WIDE_GRADIENTS, TRAIL_WIDE_CUT_INDEX);
+    // Нить: тот же след, но втрое уже — на всю длину.
     const coreScale = TRAIL_CORE_WIDTH_RATIO / TRAIL_WIDTH_RATIO;
-    if (coreScale > 0.02 && coreScale < 0.98) drawTrailRibbon(cam, n, coreScale);
+    if (coreScale > 0.02 && coreScale < 0.98) {
+      drawTrailRibbon(cam, n, coreScale, TRAIL_GRADIENTS, 0);
+    }
   }
 
   // Рисует одну ленту хвоста по готовой оси. widthScale — доля от
-  // полной ширины (1 — шлейф, 1/3 — тонкое ядро).
-  function drawTrailRibbon(cam, n, widthScale) {
+  // полной ширины (1 — шлейф, 1/3 — тонкая нить). minGIndex — с какой
+  // ступени палитры лента рисуется: у шлейфа это конец следа (широкая
+  // часть короче), у нити — с самого начала.
+  function drawTrailRibbon(cam, n, widthScale, grads, minGIndex) {
     const segs = Math.min(TRAIL_SEGMENTS, n - 1);
-    const grads = TRAIL_GRADIENTS;
 
     for (let s = 0; s < segs; s++) {
+      // Градиент отрезка — по его номеру: на стыке отрезков цвета
+      // совпадают (конец одного — начало следующего), поэтому полос
+      // не видно. У шарика — самая яркая ступень, даже когда отрезков
+      // меньше восьми.
+      const gIndex = segs === 1
+        ? grads.length - 1
+        : Math.round((s * (grads.length - 1)) / (segs - 1));
+      // Отрезок вне широкой части — не рисуем.
+      if (gIndex < minGIndex) continue;
+
       const from = Math.floor((s * n) / segs);
       const to = Math.min(n - 1, Math.floor(((s + 1) * n) / segs));
       if (to <= from) continue;
@@ -1784,13 +1820,6 @@ window.Jumper = window.Jumper || {};
         );
       }
       ctx.closePath();
-      // Градиент отрезка — по его номеру: на стыке отрезков цвета
-      // совпадают (конец одного — начало следующего), поэтому полос
-      // не видно. У шарика — самая яркая ступень, даже когда отрезков
-      // меньше восьми.
-      const gIndex = segs === 1
-        ? grads.length - 1
-        : Math.round((s * (grads.length - 1)) / (segs - 1));
       ctx.fillStyle = grads[Math.min(gIndex, grads.length - 1)];
       ctx.fill();
       ctx.restore();
