@@ -142,10 +142,12 @@ window.Jumper = window.Jumper || {};
   // а вниз раздвигаются — но недалеко.
   const GROUND_GLOW_STEP_PX = 5;
   const GROUND_GLOW_GROW = 1.25;
-  // Толщина линии свечения у горизонта (в мировых пикселях). Полосы должны
-  // быть заметно выше в толщину, иначе свет от горизонта не читается на
-  // земле; дальше от горизонта — чуть тоньше.
-  const GROUND_GLOW_WIDTH_PX = 9;
+  // Толщина полосы свечения у горизонта (в мировых пикселях) и во сколько
+  // раз толще следующая. Перспектива: у горизонта земля дальше всего от
+  // камеры, поэтому полоса там самая тонкая, а к зрителю (вниз) полосы
+  // растут в толщину — как растёт и расстояние между ними.
+  const GROUND_GLOW_WIDTH_PX = 4;
+  const GROUND_GLOW_WIDTH_GROW = 1.15;
   // Насколько свечение тускнеет вместе с землёй: полностью гаснуть ему
   // не надо — это свет самого горизонта.
   const GROUND_GLOW_DARK_FLOOR = 0.6;
@@ -510,7 +512,7 @@ window.Jumper = window.Jumper || {};
     for (let i = 0; i < GROUND_GLOW_LINES; i++) {
       if (alpha <= 0.002) break;
       if (y > viewH) break;
-      const width = Math.max(1, GROUND_GLOW_WIDTH_PX - i * 0.2);
+      const width = Math.max(1, GROUND_GLOW_WIDTH_PX * Math.pow(GROUND_GLOW_WIDTH_GROW, i));
       ctx.globalAlpha = Math.min(1, i === 0 ? alpha : alpha * dim);
       ctx.fillRect(camX, y, viewW, width);
       y += step;
