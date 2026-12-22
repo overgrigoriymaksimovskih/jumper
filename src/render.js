@@ -1821,8 +1821,8 @@ window.Jumper = window.Jumper || {};
   // со скоростью падения и гаснет у земли, а потом ещё и сглаживается
   // по кадрам — иначе на пороге скорости и при ударе о землю она
   // щёлкала бы.
-  function backBurnStrength(fullSpeed) {
-    const minFall = Jumper.config.BACK_BURN_MIN_FALL_SPEED || 8;
+  function backBurnStrength(minSpeed, fullSpeed) {
+    const minFall = minSpeed || (Jumper.config.BACK_BURN_MIN_FALL_SPEED || 8);
     const fullFall = fullSpeed || (Jumper.config.BACK_BURN_FULL_FALL_SPEED || 16);
     if (ball.vy < minFall) return 0;
     let t = (ball.vy - minFall) / (fullFall - minFall);
@@ -1882,11 +1882,13 @@ window.Jumper = window.Jumper || {};
     // так же мягко гаснет.
     const target = backBurnStrength();
     backBurn.strength += (target - backBurn.strength) * 0.3;
-    // Маленькая фигура появляется быстрее: своя скорость полной силы
-    // и более резкое сглаживание.
+    // Маленькая фигура появляется заметно раньше большой: у неё свой
+    // порог появления (ниже), своя скорость полной силы и более
+    // резкое сглаживание — разница в начале падения видна сразу.
     const smallTarget = backBurnStrength(
-      Jumper.config.BACK_BURN_SMALL_FULL_FALL_SPEED || 12);
-    backBurnSmall.strength += (smallTarget - backBurnSmall.strength) * 0.45;
+      Jumper.config.BACK_BURN_SMALL_MIN_FALL_SPEED || 4,
+      Jumper.config.BACK_BURN_SMALL_FULL_FALL_SPEED || 10);
+    backBurnSmall.strength += (smallTarget - backBurnSmall.strength) * 0.6;
     if (backBurn.strength <= 0.01 && backBurnSmall.strength <= 0.01) {
       backBurn.strength = 0;
       backBurnSmall.strength = 0;
