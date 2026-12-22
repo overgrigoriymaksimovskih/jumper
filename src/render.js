@@ -1663,22 +1663,33 @@ window.Jumper = window.Jumper || {};
   // клетки — из ширины картинки, ряды — из высоты. Старый спрайт из кэша
   // мог быть уже (одна полоса клеток) — тогда колонок меньше, и клетка
   // ищется по эталонному размеру.
-  function ballSpriteGrid(img) {
-    const ref = Jumper.config.BALL_FRAME_CELL || 272;
-    let cols = Math.max(1, Jumper.config.BALL_FRAME_COLS || 5);
-    let cell = img.width / cols;
+  function spriteGrid(img, refCell, cols) {
+    const ref = refCell || 272;
+    let count = Math.max(1, cols || 1);
+    let cell = img.width / count;
     if (cell < ref * 0.9) {
-      for (let c = cols - 1; c >= 1; c--) {
+      for (let c = count - 1; c >= 1; c--) {
         const s = img.width / c;
         if (Math.abs(s - ref) <= ref * 0.1) {
-          cols = c;
+          count = c;
           cell = s;
           break;
         }
       }
     }
     const rows = Math.max(1, Math.round(img.height / cell));
-    return { cols: cols, rows: rows, cell: cell };
+    return { cols: count, rows: rows, cell: cell };
+  }
+
+  function ballSpriteGrid(img) {
+    return spriteGrid(img, Jumper.config.BALL_FRAME_CELL || 272,
+      Jumper.config.BALL_FRAME_COLS || 5);
+  }
+
+  // Сетка спрайта струи воздуха.
+  function backBurnGrid(img) {
+    return spriteGrid(img, Jumper.config.BACK_BURN_FRAME_CELL || 272,
+      Jumper.config.BACK_BURN_FRAME_COLS || 4);
   }
 
   // Сколько у шара кадров. Со спрайтом число кадров считается по его
@@ -1746,6 +1757,71 @@ window.Jumper = window.Jumper || {};
     ctx.strokeStyle = COLOR_BALL_STROKE;
     ctx.stroke();
   }
+
+  // Струя воздуха за шариком: спрайт src/models/back_burn.svg.
+  const backBurn = { img: null, loading: false, failed: false };
+
+  // Загружает спрайт струи. Файла может не быть (старый кэш) — тогда струи
+  // просто нет, игра работает как раньше.
+  function loadBackBurnSvg() {
+    const url = Jumper.config.BACK_BURN_SVG_URL;
+    if (!url) return;
+    loadSvgImage(backBurn, url);
+  }
+
+  // Угол красного хвоста: направление, в котором шар шёл последним.
+  // Хвост — ломаная из точек следа, и её последний отрезок у шара и есть
+  // направление движения.
+  function tailAngle() {
+    const len = ui.trail.length;
+    if (ui.trailCount >= 2) {
+      const head = ui.trailHead;
+      const newest = ui.trail[(head + ui.trailCount - 1) % len];
+      const prev = ui.trail[(head + ui.trailCount - 2) % len];
+      const dx = newest.x - prev.x;
+      const dy = newest.y - prev.y;
+      if (dx * dx + dy * dy > 0.5) return Math.atan2(dy, dx);
+    }
+    // След ещё не набрался — направление берём по скорости шара.
+    if (ball.vx * ball.vx + ball.vy * ball.vy < 1) return null;
+    return Math.atan2(ball.vy, ball.vx);
+  }
+
+  // Струя воздуха за шариком. Рисуется под шариком: полукруг шара в спрайте
+  // совпадает с шаром игры и полностью прячется под ним, а сама струя
+  // торчит сзади — в ту сторону, откуда шар пришёл (угол красного хвоста).
+  function drawBackBurn(cam) {
+    loadBackBurnSvg();
+    if (!backBurn.img) return;
+    // Шар стоит на месте — воздуха нет.
+    if (ball.vx * ball.vx + ball.vy * ball.vy < 4) return;
+    const angle = tailAngle();
+    if (angle === null) return;
+
+    const grid = backBurnGrid(backBurn.img);
+    const count = grid.cols * grid.rows;
+    const fps = Jumper.config.BACK_BURN_FRAME_FPS || 14;
+    const frame = Math.floor((ui.nowMs / 1000) * fps) % count;
+    const cell = grid.cell;
+    const sx = (frame % grid.cols) * cell;
+    const sy = Math.floor(frame / grid.cols) * cell;
+
+    // Масштаб клетки: шар в спрайте должен совпасть с шаром игры.
+    const k = ball.radius / (Jumper.config.BACK_BURN_BALL_R || 90);
+    ctx.save();
+    ctx.translate(ball.x, ball.y + cam);
+    // Струя в спрайте смотрит вверх, а хвост показывает направление
+    // движения: чтобы струя торчала сзади, поворачиваем на угол хвоста
+    // минус 90°.
+    ctx.rotate(angle - Math.PI / 2);
+    ctx.globalAlpha = Jumper.config.BACK_BURN_ALPHA || 0.9;
+    ctx.drawImage(backBurn.img, sx, sy, cell, cell,
+      -(Jumper.config.BACK_BURN_BALL_CX || 135) * k,
+      -(Jumper.config.BACK_BURN_BALL_CY || 182) * k,
+      cell * k, cell * k);
+    ctx.restore();
+  }
+
 
   // Рисует шарик молнии: маленький шар с молнией внутри.
   function drawLightningBall(x, y, r, fill, stroke) {
@@ -2540,6 +2616,8 @@ window.Jumper = window.Jumper || {};
     drawTrail(cam);
     drawAbilityMarks(cam);
     drawAbilityPending(cam);
+    // Струя воздуха — под шариком, но над хвостом: воздух выталкивает шар.
+    drawBackBurn(cam);
     // Радиус удара — под шариком: видна только часть круга, вышедшая за
     // радиус шарика.
     drawPowerIndicator(cam);
