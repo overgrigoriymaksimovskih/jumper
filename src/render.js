@@ -1802,14 +1802,17 @@ window.Jumper = window.Jumper || {};
 
   // Струя воздуха за шариком: спрайт src/models/back_burn.svg.
   const backBurn = { img: null, loading: false, failed: false, strength: 0 };
+  // Маленькая фигура струи — отдельный спрайт: она появляется быстрее
+  // большой, поэтому у неё свой кадр и своя сила.
+  const backBurnSmall = { img: null, loading: false, failed: false, strength: 0 };
 
   // Сила струи (0…1). Струя появляется не рывком: она нарастает вместе
   // со скоростью падения и гаснет у земли, а потом ещё и сглаживается
   // по кадрам — иначе на пороге скорости и при ударе о землю она
   // щёлкала бы.
-  function backBurnStrength() {
-    const minFall = Jumper.config.BACK_BURN_MIN_FALL_SPEED || 10;
-    const fullFall = Jumper.config.BACK_BURN_FULL_FALL_SPEED || 18;
+  function backBurnStrength(fullSpeed) {
+    const minFall = Jumper.config.BACK_BURN_MIN_FALL_SPEED || 8;
+    const fullFall = fullSpeed || (Jumper.config.BACK_BURN_FULL_FALL_SPEED || 16);
     if (ball.vy < minFall) return 0;
     let t = (ball.vy - minFall) / (fullFall - minFall);
     if (t > 1) t = 1;
@@ -1828,6 +1831,14 @@ window.Jumper = window.Jumper || {};
     const url = Jumper.config.BACK_BURN_SVG_URL;
     if (!url) return;
     loadSvgImage(backBurn, url);
+  }
+
+  // Загружает спрайт маленькой фигуры струи. Файла может не быть (старый
+  // кэш) — тогда рисуется только большая фигура.
+  function loadBackBurnSmallSvg() {
+    const url = Jumper.config.BACK_BURN_SMALL_SVG_URL;
+    if (!url) return;
+    loadSvgImage(backBurnSmall, url);
   }
 
   // Угол красного хвоста: направление, в котором шар шёл последним.
@@ -1853,44 +1864,69 @@ window.Jumper = window.Jumper || {};
   // торчит сзади — в ту сторону, откуда шар пришёл (угол красного хвоста).
   function drawBackBurn(cam) {
     loadBackBurnSvg();
-    if (!backBurn.img) return;
+    loadBackBurnSmallSvg();
+    if (!backBurn.img && !backBurnSmall.img) return;
     // Сила струи: цель — по скорости падения и близости земли, а сама
     // сила догоняет цель по кадрам, поэтому струя мягко разгорается и
     // так же мягко гаснет.
     const target = backBurnStrength();
     backBurn.strength += (target - backBurn.strength) * 0.3;
-    if (backBurn.strength <= 0.01) {
+    // Маленькая фигура появляется быстрее: своя скорость полной силы
+    // и более резкое сглаживание.
+    const smallTarget = backBurnStrength(
+      Jumper.config.BACK_BURN_SMALL_FULL_FALL_SPEED || 12);
+    backBurnSmall.strength += (smallTarget - backBurnSmall.strength) * 0.45;
+    if (backBurn.strength <= 0.01 && backBurnSmall.strength <= 0.01) {
       backBurn.strength = 0;
+      backBurnSmall.strength = 0;
       return;
     }
     const angle = tailAngle();
     if (angle === null) return;
 
-    const grid = backBurnGrid(backBurn.img);
-    const count = grid.cols * grid.rows;
-    const fps = Jumper.config.BACK_BURN_FRAME_FPS || 14;
-    const frame = Math.floor((ui.nowMs / 1000) * fps) % count;
-    const cell = grid.cell;
-    const sx = (frame % grid.cols) * cell;
-    const sy = Math.floor(frame / grid.cols) * cell;
-
     // Масштаб клетки: шар в спрайте должен совпасть с шаром игры.
     const k = ball.radius / (Jumper.config.BACK_BURN_BALL_R || 90);
+    // Положение спрайта: полусфера шара уходит под шар игры.
+    const dx = -(Jumper.config.BACK_BURN_BALL_CX || 135) * k;
+    const dy = -(Jumper.config.BACK_BURN_BALL_CY || 182) * k;
     ctx.save();
     ctx.translate(ball.x, ball.y + cam);
     // Струя в спрайте смотрит вверх, а хвост показывает направление
     // движения: чтобы струя торчала сзади, поворачиваем на угол хвоста
     // минус 90°.
     ctx.rotate(angle - Math.PI / 2);
-    // Прозрачность спрайта своя у каждой фигуры, здесь — общий множитель
-    // и сила струи (она нарастает и гаснет плавно).
-    const alpha = Jumper.config.BACK_BURN_ALPHA != null
-      ? Jumper.config.BACK_BURN_ALPHA : 1;
-    ctx.globalAlpha = alpha * backBurn.strength;
-    ctx.drawImage(backBurn.img, sx, sy, cell, cell,
-      -(Jumper.config.BACK_BURN_BALL_CX || 135) * k,
-      -(Jumper.config.BACK_BURN_BALL_CY || 182) * k,
-      cell * k, cell * k);
+
+    // Большая фигура: прозрачность своя у каждой фигуры спрайта, здесь —
+    // общий множитель и сила струи (она нарастает и гаснет плавно).
+    if (backBurn.img && backBurn.strength > 0.01) {
+      const grid = backBurnGrid(backBurn.img);
+      const count = grid.cols * grid.rows;
+      const fps = Jumper.config.BACK_BURN_FRAME_FPS || 14;
+      const frame = Math.floor((ui.nowMs / 1000) * fps) % count;
+      const cell = grid.cell;
+      const alpha = Jumper.config.BACK_BURN_ALPHA != null
+        ? Jumper.config.BACK_BURN_ALPHA : 1;
+      ctx.globalAlpha = alpha * backBurn.strength;
+      ctx.drawImage(backBurn.img,
+        (frame % grid.cols) * cell, Math.floor(frame / grid.cols) * cell, cell, cell,
+        dx, dy, cell * k, cell * k);
+    }
+
+    // Маленькая фигура: свой спрайт и свой кадр — она появляется быстрее
+    // большой и обновляется вдвое чаще.
+    if (backBurnSmall.img && backBurnSmall.strength > 0.01) {
+      const grid = backBurnGrid(backBurnSmall.img);
+      const count = grid.cols * grid.rows;
+      const fps = Jumper.config.BACK_BURN_SMALL_FRAME_FPS || 28;
+      const frame = Math.floor((ui.nowMs / 1000) * fps) % count;
+      const cell = grid.cell;
+      const alpha = Jumper.config.BACK_BURN_SMALL_ALPHA != null
+        ? Jumper.config.BACK_BURN_SMALL_ALPHA : 1;
+      ctx.globalAlpha = alpha * backBurnSmall.strength;
+      ctx.drawImage(backBurnSmall.img,
+        (frame % grid.cols) * cell, Math.floor(frame / grid.cols) * cell, cell, cell,
+        dx, dy, cell * k, cell * k);
+    }
     ctx.restore();
   }
 
