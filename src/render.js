@@ -119,6 +119,36 @@ window.Jumper = window.Jumper || {};
   const STRIPE_LIQUID_ALPHA_TOP = 0.9;
   const STRIPE_LIQUID_ALPHA_BOTTOM = 0.55;
 
+  // Свечение от горизонта по земле: под линией горизонта идут горизонтальные
+  // линии — первая самая яркая (как нижняя полоска неба), каждая следующая
+  // прозрачнее, а расстояние между ними растёт (перспектива). Это свет,
+  // который горизонт отдаёт на землю.
+  const GROUND_GLOW_COLOR = '#ff958d';
+  // Сколько линий свечения рисуется под горизонтом.
+  const GROUND_GLOW_LINES = 6;
+  // Прозрачность самой яркой линии (первой, у горизонта) и во сколько раз
+  // прозрачность падает на каждой следующей.
+  const GROUND_GLOW_ALPHA_TOP = 0.85;
+  const GROUND_GLOW_ALPHA_STEP = 0.6;
+  // Расстояние от горизонта до первой линии (в мировых пикселях) и во
+  // сколько раз оно растёт к следующей линии.
+  const GROUND_GLOW_STEP_PX = 18;
+  const GROUND_GLOW_GROW = 1.45;
+  // Толщина линии свечения у горизонта (в мировых пикселях). Дальше от
+  // горизонта линии чуть тоньше.
+  const GROUND_GLOW_WIDTH_PX = 6;
+  // Насколько свечение тускнеет вместе с землёй: полностью гаснуть ему
+  // не надо — это свет самого горизонта.
+  const GROUND_GLOW_DARK_FLOOR = 0.6;
+
+  // Фиолетовая линия у каждой синей полосы шкалы высоты: пока шарик внизу,
+  // её не видно, а с подъёмом шарика она проявляется — так земля отвечает
+  // на подъём.
+  const COLOR_STRIPE_VIOLET = '#b26bff';
+  // Прозрачность фиолетовой линии на пике прыжка и её толщина.
+  const STRIPE_VIOLET_ALPHA_MAX = 0.8;
+  const STRIPE_VIOLET_WIDTH_PX = 2;
+
   // Цвет с прозрачностью: #rrggbb (или #rgb) → rgba().
   function hexToRgba(hex, alpha) {
     const raw = String(hex).trim().slice(1);
@@ -377,12 +407,18 @@ window.Jumper = window.Jumper || {};
     // вместе с ней, поэтому верх остаётся на вершине пятого прыжка.
     const layout = Jumper.config.STRIPE_LAYOUT || [];
 
-    ctx.fillStyle = isLiquid ? COLOR_STRIPE_LIQUID : COLOR_STRIPE;
+    const stripeColor = isLiquid ? COLOR_STRIPE_LIQUID : COLOR_STRIPE;
+    ctx.fillStyle = stripeColor;
     // Горизонт идёт вверх за шариком: шкала растягивается — нижняя полоса
     // стоит на месте, а верхняя (та, что у горизонта) уходит на весь
     // сдвиг. Поэтому верх шкалы всегда стоит ровно на линии горизонта.
     // Только в Liquid Glass: там есть горизонт, к которому привязана шкала.
     const riseShift = isLiquid ? horizonRiseShift() : 0;
+    // Фиолетовая линия у верхнего края синей полосы: пока шарик внизу, её
+    // не видно (прозрачность нулевая), а с подъёмом шарика проявляется.
+    const violetAlpha = isLiquid ? STRIPE_VIOLET_ALPHA_MAX * skyRiseFactor() : 0;
+    // Горизонт — фиолетовая линия не должна на него залезать.
+    const horizonY = isLiquid ? horizonWorldY(cam) : 0;
     for (let i = 0; i < layout.length; i++) {
       const band = layout[i];
       // У полосы своя доля параллакса: снизу полная, у верхней нулевая.
@@ -406,10 +442,59 @@ window.Jumper = window.Jumper || {};
           + (STRIPE_LIQUID_ALPHA_TOP - STRIPE_LIQUID_ALPHA_BOTTOM) * t)
           * groundDarkenFactor(GROUND_STRIPE_DARKEN_RATIO);
       }
+      ctx.fillStyle = stripeColor;
       ctx.globalAlpha = alpha;
       ctx.fillRect(camX, top, viewW, band.height);
+      // Фиолетовая линия над полосой — в разрыве над ней, чтобы синяя полоса
+      // оставалась синей. У самой верхней полосы разрыва нет (там горизонт),
+      // поэтому линия ложится на её верхний край.
+      if (violetAlpha > 0.002) {
+        let violetY = top - STRIPE_VIOLET_WIDTH_PX;
+        if (violetY < horizonY) violetY = top;
+        ctx.fillStyle = COLOR_STRIPE_VIOLET;
+        ctx.globalAlpha = violetAlpha;
+        ctx.fillRect(camX, violetY, viewW, STRIPE_VIOLET_WIDTH_PX);
+      }
     }
     ctx.globalAlpha = 1;
+  }
+
+  // Свечение от горизонта по земле (режим Liquid Glass): под линией горизонта
+  // идут горизонтальные линии — первая самая яркая (как нижняя полоска неба),
+  // каждая следующая прозрачнее, а расстояние между ними растёт (перспектива).
+  // Линии привязаны к горизонту и едут вместе с ним, а с высотой шарика
+  // гаснут вместе с землёй. Слой — поверх заливки, полос шкалы и тени, но
+  // под сеткой.
+  function drawGroundGlow(cam, camX) {
+    if (ui.visualMode !== 'liquid') return;
+    const horizon = horizonWorldY(cam);
+    const viewW = world.canvasW;
+    const viewH = world.canvasH;
+    if (horizon >= viewH) return;
+
+    // Свечение тускнеет вместе с землёй, но не гаснет совсем: это свет
+    // самого горизонта, и на пике прыжка он виден даже на чёрной земле.
+    const dark = groundDarkenFactor();
+    const dim = GROUND_GLOW_DARK_FLOOR + (1 - GROUND_GLOW_DARK_FLOOR) * dark;
+    if (dim <= 0.002) return;
+
+    ctx.save();
+    ctx.fillStyle = GROUND_GLOW_COLOR;
+    let y = horizon + 2;
+    let step = GROUND_GLOW_STEP_PX;
+    let alpha = GROUND_GLOW_ALPHA_TOP * dim;
+    for (let i = 0; i < GROUND_GLOW_LINES; i++) {
+      if (alpha <= 0.002) break;
+      if (y > viewH) break;
+      const width = Math.max(1, GROUND_GLOW_WIDTH_PX - i * 0.8);
+      ctx.globalAlpha = Math.min(1, alpha);
+      ctx.fillRect(camX, y, viewW, width);
+      y += step;
+      step *= GROUND_GLOW_GROW;
+      alpha *= GROUND_GLOW_ALPHA_STEP;
+    }
+    ctx.globalAlpha = 1;
+    ctx.restore();
   }
 
   // Прозрачности линий сетки: считаются один раз на карту (по её ширине) и
@@ -442,14 +527,17 @@ window.Jumper = window.Jumper || {};
   }
 
   // Сетка на земле (режим Liquid Glass): только вертикальные линии, но с
-  // перспективой — они сходятся к точке схода у горизонта и сужаются к ней:
-  // у нижнего края экрана линия шире, у горизонта сходит на ноль. Поэтому
-  // рисуется не штрих, а треугольник-«клин» (основание — на нижнем краю
-  // экрана, вершина — в точке схода); так же рисуется тень острова (см.
-  // drawIslandShadows). Шаг берётся из мировой текстуры, поэтому узор едет
-  // вместе с миром. Прозрачность у каждой линии своя и задаётся один раз
-  // (см. gridLineAlpha): у середины карты — 100 %, у краёв зоны профиля —
-  // ноль, между ними линейно, и во время игры она не меняется. Зона
+  // перспективой — они идут к горизонту и сужаются к нему: у нижнего края
+  // экрана линия шире, у горизонта тоньше. Сходятся они не в одну точку, а
+  // в полосу вдоль горизонта (GRID_FAR_RATIO): верх линии подтягивается к
+  // центру кадра не полностью, поэтому линии расходятся вдоль горизонта и
+  // земля читается как перспективная сетка, а не как лучи из точки.
+  // Поэтому рисуется не штрих, а треугольник-«клин» (основание — на нижнем
+  // краю экрана, верхнее основание — у горизонта); так же рисуется тень
+  // острова (см. drawIslandShadows). Шаг берётся из мировой текстуры, поэтому
+  // узор едет вместе с миром. Прозрачность у каждой линии своя и задаётся
+  // один раз (см. gridLineAlpha): у середины карты — 100 %, у краёв зоны
+  // профиля — ноль, между ними линейно, и во время игры она не меняется. Зона
   // профиля — фиксированное число шагов сетки (GRID_PROFILE_STEPS), а не
   // доля от ширины карты: карта растёт с уровнем, и при старом правиле
   // линий у горизонта на поздних уровнях было в разы больше. Слой —
@@ -466,8 +554,12 @@ window.Jumper = window.Jumper || {};
     // Ширина зоны профиля — фиксированное число шагов сетки.
     const profileSteps = typeof Jumper.config.GRID_PROFILE_STEPS === 'number' && Jumper.config.GRID_PROFILE_STEPS > 0
       ? Jumper.config.GRID_PROFILE_STEPS : 20;
+    // Насколько верх линий подтягивается к центру кадра: 0 — все линии
+    // сходятся в одну точку у горизонта, 1 — линии параллельны. Нужен
+    // промежуточный вариант: линии идут к горизонту, но не в одну точку —
+    // их верх расходится вдоль горизонта.
     const farRatio = typeof Jumper.config.GRID_FAR_RATIO === 'number'
-      ? Jumper.config.GRID_FAR_RATIO : 0;
+      ? Jumper.config.GRID_FAR_RATIO : 0.7;
     const lineWidth = typeof Jumper.config.GRID_LINE_WIDTH === 'number' && Jumper.config.GRID_LINE_WIDTH > 0
       ? Jumper.config.GRID_LINE_WIDTH : 1.5;
     const glowWidth = typeof Jumper.config.GRID_GLOW_WIDTH === 'number' && Jumper.config.GRID_GLOW_WIDTH > 0
@@ -691,9 +783,14 @@ window.Jumper = window.Jumper || {};
     if (horizon < 0) return;
 
     const viewW = world.canvasW;
-    // Точка схода — у центра кадра, как у сетки: камера не поворачивается,
-    // поэтому точка не уезжает вместе с миром.
+    // Центр кадра — то, к чему линии сетки тянутся у горизонта: камера не
+    // поворачивается, поэтому точка не уезжает вместе с миром.
     const vpX = camX + viewW / 2;
+    // Верх линий сетки не сходится в одну точку, а расходится вдоль
+    // горизонта (GRID_FAR_RATIO). Вершина тени считается по тому же
+    // правилу — иначе тень указывает туда, где линий нет.
+    const farRatio = typeof Jumper.config.GRID_FAR_RATIO === 'number'
+      ? Jumper.config.GRID_FAR_RATIO : 0.7;
 
     ctx.save();
     ctx.globalAlpha = alpha;
@@ -704,14 +801,15 @@ window.Jumper = window.Jumper || {};
       if (islandLeft + isl.width < 0) continue;
       if (islandLeft > viewW) continue;
 
-      // Тень: треугольник от основания острова к точке схода. Кадр уже
+      // Тень: треугольник от основания острова к горизонту. Кадр уже
       // сдвинут камерой мира, поэтому рисуем в мире: экранная точка схода
       // плюс сдвиг камеры.
       const baseY = isl.y + isl.height + cam;
+      const apexX = vpX + ((isl.x + isl.width / 2) - vpX) * farRatio;
       ctx.beginPath();
       ctx.moveTo(isl.x, baseY);
       ctx.lineTo(isl.x + isl.width, baseY);
-      ctx.lineTo(vpX, horizon);
+      ctx.lineTo(apexX, horizon);
       ctx.closePath();
       ctx.fill();
     }
@@ -2227,6 +2325,8 @@ window.Jumper = window.Jumper || {};
     drawIslandShadows(camX, cam);
     // Полосы шкалы высоты и края карты — тоже дальний план.
     drawHeightStripes(cam, camX);
+    // Свечение от горизонта по земле — поверх полос шкалы, но под сеткой.
+    drawGroundGlow(cam, camX);
     // Перспективная сетка на земле: поверх заливки, полос и тени, но под
     // островами и стеной.
     drawGroundGrid(cam, camX);
