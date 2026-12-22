@@ -141,14 +141,6 @@ window.Jumper = window.Jumper || {};
   // не надо — это свет самого горизонта.
   const GROUND_GLOW_DARK_FLOOR = 0.6;
 
-  // Фиолетовая линия у каждой синей полосы шкалы высоты: пока шарик внизу,
-  // её не видно, а с подъёмом шарика она проявляется — так земля отвечает
-  // на подъём.
-  const COLOR_STRIPE_VIOLET = '#b26bff';
-  // Прозрачность фиолетовой линии на пике прыжка и её толщина.
-  const STRIPE_VIOLET_ALPHA_MAX = 0.8;
-  const STRIPE_VIOLET_WIDTH_PX = 2;
-
   // Цвет с прозрачностью: #rrggbb (или #rgb) → rgba().
   function hexToRgba(hex, alpha) {
     const raw = String(hex).trim().slice(1);
@@ -414,11 +406,6 @@ window.Jumper = window.Jumper || {};
     // сдвиг. Поэтому верх шкалы всегда стоит ровно на линии горизонта.
     // Только в Liquid Glass: там есть горизонт, к которому привязана шкала.
     const riseShift = isLiquid ? horizonRiseShift() : 0;
-    // Фиолетовая линия у верхнего края синей полосы: пока шарик внизу, её
-    // не видно (прозрачность нулевая), а с подъёмом шарика проявляется.
-    const violetAlpha = isLiquid ? STRIPE_VIOLET_ALPHA_MAX * skyRiseFactor() : 0;
-    // Горизонт — фиолетовая линия не должна на него залезать.
-    const horizonY = isLiquid ? horizonWorldY(cam) : 0;
     for (let i = 0; i < layout.length; i++) {
       const band = layout[i];
       // У полосы своя доля параллакса: снизу полная, у верхней нулевая.
@@ -445,16 +432,6 @@ window.Jumper = window.Jumper || {};
       ctx.fillStyle = stripeColor;
       ctx.globalAlpha = alpha;
       ctx.fillRect(camX, top, viewW, band.height);
-      // Фиолетовая линия над полосой — в разрыве над ней, чтобы синяя полоса
-      // оставалась синей. У самой верхней полосы разрыва нет (там горизонт),
-      // поэтому линия ложится на её верхний край.
-      if (violetAlpha > 0.002) {
-        let violetY = top - STRIPE_VIOLET_WIDTH_PX;
-        if (violetY < horizonY) violetY = top;
-        ctx.fillStyle = COLOR_STRIPE_VIOLET;
-        ctx.globalAlpha = violetAlpha;
-        ctx.fillRect(camX, violetY, viewW, STRIPE_VIOLET_WIDTH_PX);
-      }
     }
     ctx.globalAlpha = 1;
   }
@@ -559,7 +536,7 @@ window.Jumper = window.Jumper || {};
     // промежуточный вариант: линии идут к горизонту, но не в одну точку —
     // их верх расходится вдоль горизонта.
     const farRatio = typeof Jumper.config.GRID_FAR_RATIO === 'number'
-      ? Jumper.config.GRID_FAR_RATIO : 0.7;
+      ? Jumper.config.GRID_FAR_RATIO : 0.35;
     const lineWidth = typeof Jumper.config.GRID_LINE_WIDTH === 'number' && Jumper.config.GRID_LINE_WIDTH > 0
       ? Jumper.config.GRID_LINE_WIDTH : 1.5;
     const glowWidth = typeof Jumper.config.GRID_GLOW_WIDTH === 'number' && Jumper.config.GRID_GLOW_WIDTH > 0
@@ -790,7 +767,7 @@ window.Jumper = window.Jumper || {};
     // горизонта (GRID_FAR_RATIO). Вершина тени считается по тому же
     // правилу — иначе тень указывает туда, где линий нет.
     const farRatio = typeof Jumper.config.GRID_FAR_RATIO === 'number'
-      ? Jumper.config.GRID_FAR_RATIO : 0.7;
+      ? Jumper.config.GRID_FAR_RATIO : 0.35;
 
     ctx.save();
     ctx.globalAlpha = alpha;
