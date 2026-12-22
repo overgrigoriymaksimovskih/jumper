@@ -675,6 +675,7 @@
     playing: false,
     playTimer: null,
     playFrameIndex: 0,
+    activeFrame: 0, // глобальный активный кадр (общий для всех элементов)
     history: [],
     historyIndex: -1,
     historyLock: false,
@@ -692,6 +693,7 @@
       elements: state.elements,
       selectedIds: state.selectedIds,
       activeElementId: state.activeElementId,
+      activeFrame: state.activeFrame || 0,
       mode: state.mode
     });
   }
@@ -717,10 +719,12 @@
     state.elements = data.elements;
     state.selectedIds = data.selectedIds || [];
     state.activeElementId = data.activeElementId || null;
+    state.activeFrame = typeof data.activeFrame === 'number' ? data.activeFrame : 0;
     state.mode = data.mode || 'object';
     state.selectedPoint = null;
     state.historyIndex = index;
     state.historyLock = false;
+    normalizeAllFrames();
     syncUI();
     render();
   }
@@ -740,11 +744,45 @@
     return getElementById(state.activeElementId);
   }
 
+  function getFrameCount() {
+    var max = 1;
+    for (var i = 0; i < state.elements.length; i++) {
+      var el = state.elements[i];
+      if (el.frames && el.frames.length > max) max = el.frames.length;
+    }
+    return max;
+  }
+
+  function normalizeElementFrames(el, count) {
+    if (!el.frames || !el.frames.length) el.frames = [makeFrame([], 200)];
+    while (el.frames.length < count) {
+      // Новый кадр по умолчанию — копия последнего (удобно для анимации).
+      var last = el.frames[el.frames.length - 1];
+      el.frames.push(last ? cloneFrame(last) : makeFrame([], 200));
+    }
+    if (el.frames.length > count) {
+      el.frames = el.frames.slice(0, Math.max(1, count));
+    }
+    if (el.activeFrame == null) el.activeFrame = 0;
+  }
+
+  function normalizeAllFrames() {
+    var count = getFrameCount();
+    for (var i = 0; i < state.elements.length; i++) {
+      normalizeElementFrames(state.elements[i], count);
+    }
+    state.activeFrame = clamp(state.activeFrame || 0, 0, Math.max(0, count - 1));
+    for (var j = 0; j < state.elements.length; j++) {
+      state.elements[j].activeFrame = state.activeFrame;
+    }
+  }
+
   function getActiveFrame(el) {
-    if (!el) return null;
-    if (el.activeFrame < 0) el.activeFrame = 0;
-    if (el.activeFrame >= el.frames.length) el.activeFrame = el.frames.length - 1;
-    return el.frames[el.activeFrame] || null;
+    if (!el || !el.frames || !el.frames.length) return null;
+    var idx = clamp(state.activeFrame || 0, 0, el.frames.length - 1);
+    // Держим per-element индекс синхронным для совместимости со старыми данными.
+    el.activeFrame = idx;
+    return el.frames[idx] || null;
   }
 
   function getSelectedElements() {
@@ -885,7 +923,7 @@
       if (!frame) continue;
       var g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
       g.setAttribute('data-el-id', el.id);
-      g.setAttribute('opacity', state.playing && el.id !== state.activeElementId ? '0.85' : '1');
+      g.setAttribute('opacity', '1');
 
       for (var s = 0; s < frame.shapes.length; s++) {
         var shape = frame.shapes[s];
@@ -910,8 +948,9 @@
   }
 
   function getRenderFrame(el) {
-    if (state.playing && el.id === state.activeElementId) {
-      return el.frames[state.playFrameIndex] || getActiveFrame(el);
+    if (state.playing) {
+      var idx = clamp(state.playFrameIndex || 0, 0, Math.max(0, (el.frames ? el.frames.length : 1) - 1));
+      return (el.frames && el.frames[idx]) || getActiveFrame(el);
     }
     return getActiveFrame(el);
   }
@@ -1621,8 +1660,10 @@
     var style = defaultStyle();
     var shape = makeShape([rectPath(pt.x, pt.y, 1, 1)], style);
     var el = makeElement(tool === 'circle' ? 'Круг' : 'Прямоугольник', [shape], 200);
-    el.frames[0].shapes = [shape];
     state.elements.push(el);
+    normalizeAllFrames();
+    var frame = getActiveFrame(el);
+    if (frame) frame.shapes = [shape];
     selectOnly(el.id, true);
     state.mode = 'object';
     state.drag = {
@@ -1826,6 +1867,7 @@
 
     state.elements = state.elements.filter(function (el) { return el.id !== sel.aEl.id && el.id !== sel.bEl.id; });
     state.elements.push(newEl);
+    normalizeAllFrames();
     selectOnly(newEl.id, true);
     state.mode = 'points';
     pushHistory();
@@ -1835,89 +1877,140 @@
   }
 
   // === Кадры ===
-  function addFrameCopy() {
-    var el = ensureActiveElement();
-    if (!el) { setStatus('Сначала выбери элемент.'); return; }
-    var frame = getActiveFrame(el);
-    var duration = parseInt(document.getElementById('frameDuration').value, 10) || 200;
-    var newFrame = frame ? cloneFrame(frame) : makeFrame([], duration);
-    newFrame.duration = duration;
-    el.frames.splice(el.activeFrame + 1, 0, newFrame);
-    el.activeFrame++;
+  function copyPrevFrameForElement() {
+    var selected = getSelectedElements();
+    if (!selected.length) { setStatus('Выбери элемент.'); return; }
+    normalizeAllFrames();
+    var idx = clamp(state.activeFrame || 0, 0, getFrameCount() - 1);
+    if (idx <= 0) { setStatus('Нет предыдущего кадра.'); return; }
+    var prevIdx = idx - 1;
+    var changed = 0;
+    for (var i = 0; i < selected.length; i++) {
+      var el = selected[i];
+      var prevFrame = el.frames[prevIdx];
+      var curFrame = el.frames[idx];
+      if (!prevFrame || !curFrame) continue;
+      curFrame.shapes = prevFrame.shapes.map(cloneShape);
+      // Длительность кадра оставляем как есть (настройка таймлайна общая).
+      changed++;
+    }
+    if (!changed) { setStatus('Не удалось скопировать кадр.'); return; }
     pushHistory();
     syncUI();
     render();
-    setStatus('Кадр добавлен (копия).');
+    setStatus('Скопирован предыдущий кадр для элемента (' + changed + ').');
+  }
+
+  function addFrameCopy() {
+    if (!state.elements.length) { setStatus('Нет элементов для кадров.'); return; }
+    normalizeAllFrames();
+    var count = getFrameCount();
+    var insertAt = clamp((state.activeFrame || 0) + 1, 0, count);
+    var duration = parseInt(document.getElementById('frameDuration').value, 10) || 200;
+    for (var i = 0; i < state.elements.length; i++) {
+      var el = state.elements[i];
+      var src = el.frames[clamp(state.activeFrame || 0, 0, el.frames.length - 1)];
+      var nf = src ? cloneFrame(src) : makeFrame([], duration);
+      nf.duration = duration;
+      el.frames.splice(insertAt, 0, nf);
+    }
+    state.activeFrame = insertAt;
+    normalizeAllFrames();
+    pushHistory();
+    syncUI();
+    render();
+    setStatus('Кадр добавлен (копия) для всех элементов.');
   }
 
   function addFrameEmpty() {
-    var el = ensureActiveElement();
-    if (!el) { setStatus('Сначала выбери элемент.'); return; }
+    if (!state.elements.length) { setStatus('Нет элементов для кадров.'); return; }
+    normalizeAllFrames();
+    var count = getFrameCount();
+    var insertAt = clamp((state.activeFrame || 0) + 1, 0, count);
     var duration = parseInt(document.getElementById('frameDuration').value, 10) || 200;
-    var newFrame = makeFrame([], duration);
-    el.frames.splice(el.activeFrame + 1, 0, newFrame);
-    el.activeFrame++;
+    for (var i = 0; i < state.elements.length; i++) {
+      var el = state.elements[i];
+      var nf = makeFrame([], duration);
+      el.frames.splice(insertAt, 0, nf);
+    }
+    state.activeFrame = insertAt;
+    normalizeAllFrames();
     pushHistory();
     syncUI();
     render();
-    setStatus('Добавлен пустой кадр.');
+    setStatus('Пустой кадр добавлен для всех элементов.');
   }
 
   function deleteFrame() {
-    var el = ensureActiveElement();
-    if (!el) { setStatus('Нет элемента.'); return; }
-    if (el.frames.length <= 1) { setStatus('Нельзя удалить последний кадр.'); return; }
-    el.frames.splice(el.activeFrame, 1);
-    if (el.activeFrame >= el.frames.length) el.activeFrame = el.frames.length - 1;
+    normalizeAllFrames();
+    var count = getFrameCount();
+    if (count <= 1) { setStatus('Нельзя удалить последний кадр.'); return; }
+    var idx = clamp(state.activeFrame || 0, 0, count - 1);
+    for (var i = 0; i < state.elements.length; i++) {
+      var el = state.elements[i];
+      if (el.frames.length > 1) el.frames.splice(idx, 1);
+    }
+    state.activeFrame = clamp(idx, 0, getFrameCount() - 1);
+    normalizeAllFrames();
     pushHistory();
     syncUI();
     render();
-    setStatus('Кадр удалён.');
+    setStatus('Кадр удалён у всех элементов.');
   }
 
   function setFrameDuration(value) {
-    var el = ensureActiveElement();
-    if (!el) return;
-    var frame = getActiveFrame(el);
-    if (!frame) return;
-    frame.duration = clamp(parseInt(value, 10) || 200, 20, 10000);
+    normalizeAllFrames();
+    var count = getFrameCount();
+    var idx = clamp(state.activeFrame || 0, 0, count - 1);
+    var dur = clamp(parseInt(value, 10) || 200, 20, 10000);
+    for (var i = 0; i < state.elements.length; i++) {
+      var el = state.elements[i];
+      var frame = el.frames[idx];
+      if (frame) frame.duration = dur;
+    }
     pushHistory();
     syncUI();
   }
 
   function selectFrame(index) {
-    var el = ensureActiveElement();
-    if (!el) return;
-    el.activeFrame = clamp(index, 0, el.frames.length - 1);
+    normalizeAllFrames();
+    var count = getFrameCount();
+    state.activeFrame = clamp(index, 0, Math.max(0, count - 1));
+    for (var i = 0; i < state.elements.length; i++) {
+      state.elements[i].activeFrame = state.activeFrame;
+    }
     syncUI();
     render();
   }
 
-  // === Проигрывание ===
+  // === Проигрывание кадров ===
   function playFrames() {
-    var el = ensureActiveElement();
-    if (!el || !el.frames.length) { setStatus('Нет кадров для проигрывания.'); return; }
+    normalizeAllFrames();
+    var count = getFrameCount();
+    if (count <= 0) { setStatus('Нет кадров для проигрывания.'); return; }
     if (state.playing) return;
     state.playing = true;
-    state.activeElementId = el.id;
-    state.playFrameIndex = el.activeFrame || 0;
+    state.playFrameIndex = clamp(state.activeFrame || 0, 0, count - 1);
     schedulePlayTick();
-    document.getElementById('playState').textContent = 'играет';
+    document.getElementById('playState').textContent = 'Играет';
     setStatus('Проигрывание кадров...');
     render();
   }
 
   function schedulePlayTick() {
     clearTimeout(state.playTimer);
-    var el = getActiveElement();
-    if (!el || !state.playing) return;
-    var frame = el.frames[state.playFrameIndex];
+    if (!state.playing) return;
+    var count = getFrameCount();
+    if (count <= 0) { stopFrames(); return; }
+    var idx = clamp(state.playFrameIndex || 0, 0, count - 1);
+    var refEl = getActiveElement() || state.elements[0];
+    var frame = refEl && refEl.frames ? refEl.frames[idx] : null;
     var dur = frame ? clamp(frame.duration, 20, 10000) : 200;
     state.playTimer = setTimeout(function () {
       if (!state.playing) return;
-      var el2 = getActiveElement();
-      if (!el2 || !el2.frames.length) { stopFrames(); return; }
-      state.playFrameIndex = (state.playFrameIndex + 1) % el2.frames.length;
+      var c = getFrameCount();
+      if (c <= 0) { stopFrames(); return; }
+      state.playFrameIndex = (clamp(state.playFrameIndex || 0, 0, c - 1) + 1) % c;
       render();
       updatePlayStateLabel();
       schedulePlayTick();
@@ -1928,28 +2021,27 @@
     state.playing = false;
     clearTimeout(state.playTimer);
     state.playTimer = null;
-    var el = getActiveElement();
-    if (el) el.activeFrame = clamp(state.playFrameIndex, 0, Math.max(0, el.frames.length - 1));
-    document.getElementById('playState').textContent = 'остановлено';
+    var count = getFrameCount();
+    state.activeFrame = clamp(state.playFrameIndex || 0, 0, Math.max(0, count - 1));
+    normalizeAllFrames();
+    document.getElementById('playState').textContent = 'Остановлено';
     syncUI();
     render();
     setStatus('Проигрывание остановлено.');
   }
 
   function updatePlayStateLabel() {
-    var el = getActiveElement();
-    if (!el) return;
-    document.getElementById('playState').textContent = 'кадр ' + (state.playFrameIndex + 1) + '/' + el.frames.length;
+    var count = getFrameCount();
+    document.getElementById('playState').textContent = 'Кадр ' + ((state.playFrameIndex || 0) + 1) + '/' + count;
   }
 
   function stopFramesQuiet() {
     state.playing = false;
     clearTimeout(state.playTimer);
     state.playTimer = null;
-    document.getElementById('playState').textContent = 'остановлено';
+    document.getElementById('playState').textContent = 'Остановлено';
   }
 
-  // === UI ===
   function syncUI() {
     syncElementsList();
     syncFramesList();
@@ -1976,6 +2068,18 @@
         name.className = 'layer-name';
         name.textContent = el.name;
 
+        var copyPrev = document.createElement('button');
+        copyPrev.className = 'layer-vis';
+        copyPrev.type = 'button';
+        copyPrev.textContent = '⟲';
+        copyPrev.title = 'Скопировать форму и положение из предыдущего кадра';
+        copyPrev.addEventListener('click', function (evt) {
+          evt.stopPropagation();
+          state.activeElementId = el.id;
+          if (state.selectedIds.indexOf(el.id) === -1) state.selectedIds = [el.id];
+          copyPrevFrameForElement();
+        });
+
         var vis = document.createElement('button');
         vis.className = 'layer-vis';
         vis.type = 'button';
@@ -1995,6 +2099,7 @@
 
         item.appendChild(dot);
         item.appendChild(name);
+        item.appendChild(copyPrev);
         item.appendChild(vis);
         item.addEventListener('click', function (evt) {
           if (el.visible === false) {
@@ -2016,31 +2121,33 @@
   function syncFramesList() {
     var list = document.getElementById('framesList');
     list.innerHTML = '';
-    var el = getActiveElement();
-    if (!el) {
-      list.innerHTML = '<div class="muted" style="padding:6px 2px;">Нет выбранного элемента</div>';
+    normalizeAllFrames();
+    var count = getFrameCount();
+    if (!state.elements.length) {
+      list.innerHTML = '<div class="muted" style="padding:6px 2px;">Нет элементов</div>';
       return;
     }
-    for (var i = 0; i < el.frames.length; i++) {
+    var refEl = getActiveElement() || state.elements[0];
+    for (var i = 0; i < count; i++) {
       (function (index) {
-        var frame = el.frames[index];
+        var frame = refEl.frames[index] || { duration: 200 };
         var item = document.createElement('div');
-        item.className = 'frame-item' + (index === el.activeFrame ? ' active' : '');
+        item.className = 'frame-item' + (index === state.activeFrame ? ' active' : '');
         var name = document.createElement('span');
         name.className = 'frame-name';
         name.textContent = 'Кадр ' + (index + 1);
         var time = document.createElement('span');
         time.className = 'frame-time';
-        time.textContent = frame.duration + ' мс';
+        time.textContent = (frame.duration || 200) + ' мс';
         item.appendChild(name);
         item.appendChild(time);
         item.addEventListener('click', function () { selectFrame(index); });
         list.appendChild(item);
       })(i);
     }
-    var activeFrame = getActiveFrame(el);
+    var activeFrame = refEl.frames[state.activeFrame] || refEl.frames[0];
     if (activeFrame) {
-      document.getElementById('frameDuration').value = activeFrame.duration;
+      document.getElementById('frameDuration').value = activeFrame.duration || 200;
     }
   }
 
@@ -2164,6 +2271,7 @@
       state.elements.push(copy);
       newIds.push(copy.id);
     }
+    normalizeAllFrames();
     state.selectedIds = newIds;
     state.activeElementId = newIds[newIds.length - 1];
     pushHistory();
@@ -2180,6 +2288,7 @@
       elements: state.elements,
       selectedIds: state.selectedIds,
       activeElementId: state.activeElementId,
+      activeFrame: state.activeFrame || 0,
       view: state.view
     };
   }
@@ -2189,6 +2298,7 @@
     state.elements = data.elements;
     state.selectedIds = Array.isArray(data.selectedIds) ? data.selectedIds : [];
     state.activeElementId = data.activeElementId || (state.elements[0] && state.elements[0].id) || null;
+    state.activeFrame = typeof data.activeFrame === 'number' ? data.activeFrame : 0;
     state.mode = 'object';
     state.selectedPoint = null;
     if (data.view && typeof data.view.zoom === 'number') {
@@ -2207,6 +2317,7 @@
       if (state.elements[i].visible === undefined) state.elements[i].visible = true;
       if (!Array.isArray(state.elements[i].frames)) state.elements[i].frames = [makeFrame([], 200)];
     }
+    normalizeAllFrames();
     applyViewBox();
   }
 
@@ -2256,6 +2367,7 @@
     state.elements = [];
     state.selectedIds = [];
     state.activeElementId = null;
+    state.activeFrame = 0;
     state.mode = 'object';
     state.selectedPoint = null;
     pushHistory();
@@ -2532,6 +2644,7 @@
     if (!shapes.length) throw new Error('Не найдено поддерживаемых фигур');
     var el = makeElement('Импорт', shapes, 200);
     state.elements.push(el);
+    normalizeAllFrames();
     selectOnly(el.id, true);
     pushHistory();
     syncUI();
@@ -2560,6 +2673,7 @@
           var name = (file.name || 'PNG').replace(/\.[^.]+$/, '') || 'Вектор';
           var el = makeElement(name, [shape], 200);
           state.elements.push(el);
+          normalizeAllFrames();
           selectOnly(el.id, true);
           state.mode = 'object';
           pushHistory();
@@ -2742,6 +2856,7 @@
     document.getElementById('btnAddFrameCopy').addEventListener('click', addFrameCopy);
     document.getElementById('btnAddFrameEmpty').addEventListener('click', addFrameEmpty);
     document.getElementById('btnDeleteFrame').addEventListener('click', deleteFrame);
+    document.getElementById('btnCopyPrevFrame').addEventListener('click', copyPrevFrameForElement);
     document.getElementById('frameDuration').addEventListener('change', function (e) { setFrameDuration(e.target.value); });
 
     document.getElementById('btnPlay').addEventListener('click', playFrames);
@@ -2963,6 +3078,7 @@
         makeShape([rectPath(140, 160, 180, 140)], { fill: '#5aa9ff', fillEnabled: true, stroke: '#d7e6f7', strokeEnabled: true, strokeWidth: 2 })
       ], 250);
       state.elements.push(demo);
+      normalizeAllFrames();
       state.activeElementId = demo.id;
       state.selectedIds = [demo.id];
       pushHistory();
