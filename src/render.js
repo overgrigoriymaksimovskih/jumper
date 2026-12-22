@@ -1801,7 +1801,26 @@ window.Jumper = window.Jumper || {};
   }
 
   // Струя воздуха за шариком: спрайт src/models/back_burn.svg.
-  const backBurn = { img: null, loading: false, failed: false };
+  const backBurn = { img: null, loading: false, failed: false, strength: 0 };
+
+  // Сила струи (0…1). Струя появляется не рывком: она нарастает вместе
+  // со скоростью падения и гаснет у земли, а потом ещё и сглаживается
+  // по кадрам — иначе на пороге скорости и при ударе о землю она
+  // щёлкала бы.
+  function backBurnStrength() {
+    const minFall = Jumper.config.BACK_BURN_MIN_FALL_SPEED || 10;
+    const fullFall = Jumper.config.BACK_BURN_FULL_FALL_SPEED || 18;
+    if (ball.vy < minFall) return 0;
+    let t = (ball.vy - minFall) / (fullFall - minFall);
+    if (t > 1) t = 1;
+    // Плавный разгон (smoothstep): линейный набор щёлкал бы на пороге.
+    t = t * t * (3 - 2 * t);
+    // У земли струя гаснет заранее — иначе исчезала бы рывком.
+    const fade = Jumper.config.BACK_BURN_GROUND_FADE_PX || 140;
+    const dist = world.groundTopY - (ball.y + ball.radius);
+    if (fade > 0 && dist >= 0 && dist < fade) t *= dist / fade;
+    return t;
+  }
 
   // Загружает спрайт струи. Файла может не быть (старый кэш) — тогда струи
   // просто нет, игра работает как раньше.
@@ -1835,10 +1854,15 @@ window.Jumper = window.Jumper || {};
   function drawBackBurn(cam) {
     loadBackBurnSvg();
     if (!backBurn.img) return;
-    // Струя только на быстром падении: шар летит вниз (vy > 0) и уже
-    // набрал скорость. В покое и в начале падения воздуха нет.
-    const minFallSpeed = Jumper.config.BACK_BURN_MIN_FALL_SPEED || 10;
-    if (ball.vy < minFallSpeed) return;
+    // Сила струи: цель — по скорости падения и близости земли, а сама
+    // сила догоняет цель по кадрам, поэтому струя мягко разгорается и
+    // так же мягко гаснет.
+    const target = backBurnStrength();
+    backBurn.strength += (target - backBurn.strength) * 0.3;
+    if (backBurn.strength <= 0.01) {
+      backBurn.strength = 0;
+      return;
+    }
     const angle = tailAngle();
     if (angle === null) return;
 
@@ -1858,10 +1882,11 @@ window.Jumper = window.Jumper || {};
     // движения: чтобы струя торчала сзади, поворачиваем на угол хвоста
     // минус 90°.
     ctx.rotate(angle - Math.PI / 2);
-    // Прозрачность спрайта своя у каждой фигуры, здесь — общий множитель.
+    // Прозрачность спрайта своя у каждой фигуры, здесь — общий множитель
+    // и сила струи (она нарастает и гаснет плавно).
     const alpha = Jumper.config.BACK_BURN_ALPHA != null
       ? Jumper.config.BACK_BURN_ALPHA : 1;
-    ctx.globalAlpha = alpha;
+    ctx.globalAlpha = alpha * backBurn.strength;
     ctx.drawImage(backBurn.img, sx, sy, cell, cell,
       -(Jumper.config.BACK_BURN_BALL_CX || 135) * k,
       -(Jumper.config.BACK_BURN_BALL_CY || 182) * k,
