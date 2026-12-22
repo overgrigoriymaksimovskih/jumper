@@ -9,6 +9,13 @@ window.Jumper = window.Jumper || {};
   const DASH_PATTERN = [8, 6];
   const NO_DASH = [];
 
+  // Настройки кольцевой шкалы прыжков. Читаются с запасом: из старого
+  // кэша config.js их может не быть (смешанный кэш — см. AGENTS.md).
+  const JUMP_GAUGE_RADIUS_RATIO = Jumper.config.JUMP_GAUGE_RADIUS_RATIO || 0.8;
+  const JUMP_GAUGE_WIDTH_RATIO = Jumper.config.JUMP_GAUGE_WIDTH_RATIO || 0.3;
+  const JUMP_GAUGE_GAP_RATIO = Jumper.config.JUMP_GAUGE_GAP_RATIO || 0.28;
+  const JUMP_GAUGE_SECTOR_GAP_DEG = Jumper.config.JUMP_GAUGE_SECTOR_GAP_DEG || 8;
+
   // Настройки кругов взрыва читаются с запасом: из старого кэша config.js
   // их может не быть (смешанный кэш — см. AGENTS.md).
   const BLAST_CIRCLE_COUNT = Jumper.config.BLAST_CIRCLE_COUNT || 3;
@@ -2292,8 +2299,8 @@ window.Jumper = window.Jumper || {};
     const r = ball.radius * ABILITY_MARK_RADIUS_RATIO;
     const gap = r * 2.6;
     const bob = Math.sin(ui.nowMs / 240) * r * 0.25;
-    // Шарики висят над красным шариком, но ниже точек прыжков: иначе
-    // они сливаются с индикатором прыжков.
+    // Шарики висят над красным шариком. Кольцевая шкала прыжков теперь
+    // стоит справа, поэтому областей для наложения больше нет.
     const y = ball.y + cam - ball.radius - r * 1.4 + bob;
     const n = a.pending;
     for (let i = 0; i < n; i++) {
@@ -2435,16 +2442,33 @@ window.Jumper = window.Jumper || {};
     }
   }
 
-  // Рисует индикатор оставшихся прыжков.
-  function drawJumpDots(cam) {
+  // Рисует кольцевой индикатор оставшихся прыжков справа от шарика.
+  // Кольцо разделено на четыре сектора примерно по 90° — как шкала на
+  // приборной панели. Секторы заполняются по часовой стрелке от нижнего
+  // левого; размеры взяты от радиуса шарика, поэтому индикатор не зависит
+  // от размера экрана.
+  function drawJumpGauge(cam) {
     if (!ball.airborne || fx.purpleActive) return;
-    const spacing = 22;
-    const startX = ball.x - ((MAX_JUMPS - 1) / 2) * spacing;
-    const dotsY = ball.y + cam - ball.radius - 24;
+
+    const r = ball.radius;
+    const outerRadius = r * JUMP_GAUGE_RADIUS_RATIO;
+    const innerRadius = Math.max(0, outerRadius - r * JUMP_GAUGE_WIDTH_RATIO);
+    const gap = r * JUMP_GAUGE_GAP_RATIO;
+    const cx = ball.x + r + gap + outerRadius;
+    const cy = ball.y + cam;
+    const sectorAngle = Math.PI * 2 / MAX_JUMPS;
+    const sectorGap = JUMP_GAUGE_SECTOR_GAP_DEG * Math.PI / 180;
+    const startAngle = Math.PI * 0.75;
+    const active = Math.max(0, Math.min(MAX_JUMPS, ball.jumpsLeft));
+
     for (let i = 0; i < MAX_JUMPS; i++) {
+      const a0 = startAngle + i * sectorAngle + sectorGap * 0.5;
+      const a1 = startAngle + (i + 1) * sectorAngle - sectorGap * 0.5;
       ctx.beginPath();
-      ctx.arc(startX + i * spacing, dotsY, 6, 0, Math.PI * 2);
-      ctx.fillStyle = i < ball.jumpsLeft ? COLOR_JUMP_DOT_ON : COLOR_JUMP_DOT_OFF;
+      ctx.arc(cx, cy, outerRadius, a0, a1);
+      ctx.arc(cx, cy, innerRadius, a1, a0, true);
+      ctx.closePath();
+      ctx.fillStyle = i < active ? COLOR_JUMP_DOT_ON : COLOR_JUMP_DOT_OFF;
       ctx.fill();
     }
   }
@@ -3042,7 +3066,7 @@ window.Jumper = window.Jumper || {};
     Jumper.boxes.bomb.drawShards(cam);
     Jumper.boxes.last.drawBombs(cam);
     drawBonuses(cam);
-    drawJumpDots(cam);
+    drawJumpGauge(cam);
     drawPurpleIndicator(cam);
     Jumper.boxes.bomb.drawStun(cam);
     Jumper.boxes.white.drawWhiteDot(cam);
