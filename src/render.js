@@ -51,6 +51,32 @@ window.Jumper = window.Jumper || {};
   // Насколько круто лента сужается к хвосту.
   const TRAIL_TAPER_POWER = Jumper.config.TRAIL_TAPER_POWER || 1.2;
 
+  // RGB-цвет ступени палитры ленты: 'rgba(64, 52, 255, 0)' → 'rgb(64, 52, 255)'.
+  // Через неё цвета взрывов и струи берутся из палитры хвоста: так они
+  // всегда с ним совпадают и не расходятся при правке хвоста.
+  function trailRgb(index) {
+    const m = String(TRAIL_PALETTE[index] || '').match(
+      /rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)/);
+    return m ? `rgb(${m[1]}, ${m[2]}, ${m[3]})` : '#ffffff';
+  }
+
+  // Палитра кругов взрыва — **как у хвоста**: от большого круга к
+  // маленькому — фиолетовая (середина ленты), пурпурная и розовая
+  // (цвет у шарика). Раньше круги были белыми.
+  const BLAST_COLORS = (() => {
+    const cfg = Jumper.config.BLAST_COLORS;
+    if (Array.isArray(cfg) && cfg.length >= 1) return cfg;
+    return [trailRgb(3), trailRgb(6), trailRgb(8)];
+  })();
+
+  // Тонировка струи воздуха за шариком — **как у хвоста**: конец струи
+  // (дальше от шара) — сине-фиолетовый, у шара — розовый.
+  const BACK_BURN_TINT = (() => {
+    const cfg = Jumper.config.BACK_BURN_TINT_COLORS;
+    if (Array.isArray(cfg) && cfg.length >= 2) return cfg;
+    return [trailRgb(0), trailRgb(8)];
+  })();
+
   // Градиенты затухания ленты — по одному на стык ступеней. Создаются
   // один раз при загрузке: на каждом кадре новый градиент создавать
   // нельзя, Chrome на каждый новый градиент строит новый шейдер, и хвост
@@ -1517,7 +1543,6 @@ window.Jumper = window.Jumper || {};
       // Общее время взрыва: 0 — только появился, 1 — всё исчезло.
       const total = (ui.nowMs - b.born) / b.life;
       if (total >= 1) continue;
-      ctx.fillStyle = COLOR_BLAST;
 
       const count = Math.max(1, Math.trunc(BLAST_CIRCLE_COUNT) || 1);
       for (let i = 0; i < count; i++) {
@@ -1543,6 +1568,11 @@ window.Jumper = window.Jumper || {};
         const density = BLAST_CIRCLE_ALPHA[i];
         const wave = fadeIn * (1 - local) * (density === undefined ? 1 : density);
         if (wave <= 0.002) continue;
+
+        // Цвет волны — **из палитры хвоста**: большой круг фиолетовый
+        // (середина ленты), средний пурпурный, маленький розовый (цвет
+        // у шарика). Раньше все круги были белыми.
+        ctx.fillStyle = BLAST_COLORS[i] || COLOR_BLAST;
 
         const x = b.x;
         const y = b.y + cam;
@@ -1811,7 +1841,7 @@ window.Jumper = window.Jumper || {};
   const ballFrames = { img: null, loading: false, failed: false };
 
   // Запасной путь: fetch → текст → Blob(image/svg+xml) → Image.
-  function loadSvgViaFetch(state, url) {
+  function loadSvgViaFetch(state, url, tint) {
     if (typeof fetch !== 'function' || typeof Blob !== 'function'
       || typeof URL === 'undefined') {
       state.failed = true;
@@ -1830,13 +1860,15 @@ window.Jumper = window.Jumper || {};
         };
         img.src = blobUrl;
       }))
-      .then((img) => { state.img = img; })
+      .then((img) => { state.img = tint ? (tint(img) || img) : img; })
       .catch(() => { state.failed = true; })
       .then(() => { state.loading = false; });
   }
 
   // Загрузка одного SVG-изображения: спрайта кадров или одиночного шара.
-  function loadSvgImage(state, url) {
+  // tint — необязательная тонировка (см. tintSprite): картинка меняет цвет
+  // один раз при загрузке, а не каждый кадр.
+  function loadSvgImage(state, url, tint) {
     if (state.img || state.loading || state.failed) return;
     if (typeof Image === 'undefined') {
       state.failed = true;
@@ -1845,10 +1877,10 @@ window.Jumper = window.Jumper || {};
     state.loading = true;
     const img = new Image();
     img.onload = () => {
-      state.img = img;
+      state.img = tint ? (tint(img) || img) : img;
       state.loading = false;
     };
-    img.onerror = () => { loadSvgViaFetch(state, url); };
+    img.onerror = () => { loadSvgViaFetch(state, url, tint); };
     img.src = url;
   }
 
@@ -2047,12 +2079,62 @@ window.Jumper = window.Jumper || {};
     return t;
   }
 
+  // Тонирует спрайт струи под палитру хвоста: конец струи (дальше от
+  // шара) — сине-фиолетовый, у шара — розовый. Цвет ложится поверх
+  // белого спрайта через source-atop, поэтому собственная прозрачность
+  // каждого кадра (30–46 %) сохраняется. Тонировка делается один раз
+  // при загрузке файла — на кадре ничего лишнего не создаётся.
+  function tintSprite(img, colors) {
+    if (!img || !colors || colors.length < 2) return null;
+    const w = img.width;
+    const h = img.height;
+    if (!w || !h) return null;
+    try {
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      const g = c.getContext('2d');
+      g.drawImage(img, 0, 0, w, h);
+      g.globalCompositeOperation = 'source-atop';
+      // Градиент по клетке: в каждой строке спрайта своя полоса, поэтому
+      // цвет идёт от конца струи к шару одинаково в любой клетке.
+      const cols = Jumper.config.BACK_BURN_FRAME_COLS || 4;
+      const cell = w / cols;
+      const rows = Math.max(1, Math.round(h / cell));
+      // Градиент идёт от конца струи к шару, как у хвоста: фиолетовый —
+      // на конце, розовый — у шара (там струя прячется под шаром).
+      const ballTop = Math.max(0.02, Math.min(1,
+        ((Jumper.config.BACK_BURN_BALL_CY || 182)
+          - (Jumper.config.BACK_BURN_BALL_R || 90)) / cell));
+      for (let r = 0; r < rows; r++) {
+        const y0 = r * cell;
+        const y1 = Math.min(h, y0 + cell);
+        const grad = g.createLinearGradient(0, y0, 0, y1);
+        grad.addColorStop(0, colors[0]);
+        grad.addColorStop(ballTop, colors[1]);
+        grad.addColorStop(1, colors[1]);
+        g.fillStyle = grad;
+        g.fillRect(0, y0, w, y1 - y0);
+      }
+      g.globalCompositeOperation = 'source-over';
+      return c;
+    } catch (e) {
+      // Не удалось — остаётся исходный спрайт (белый), игра работает.
+      return null;
+    }
+  }
+
+  // Тонировка спрайта струи: палитра хвоста (конфиг или палитра ленты).
+  function backBurnTint(img) {
+    return tintSprite(img, BACK_BURN_TINT);
+  }
+
   // Загружает спрайт струи. Файла может не быть (старый кэш) — тогда струи
   // просто нет, игра работает как раньше.
   function loadBackBurnSvg() {
     const url = Jumper.config.BACK_BURN_SVG_URL;
     if (!url) return;
-    loadSvgImage(backBurn, url);
+    loadSvgImage(backBurn, url, backBurnTint);
   }
 
   // Загружает спрайт маленькой фигуры струи. Файла может не быть (старый
@@ -2060,7 +2142,7 @@ window.Jumper = window.Jumper || {};
   function loadBackBurnSmallSvg() {
     const url = Jumper.config.BACK_BURN_SMALL_SVG_URL;
     if (!url) return;
-    loadSvgImage(backBurnSmall, url);
+    loadSvgImage(backBurnSmall, url, backBurnTint);
   }
 
   // Угол красного хвоста: направление, в котором шар шёл последним.

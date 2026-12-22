@@ -55,6 +55,27 @@ window.Jumper = window.Jumper || {};
   // создавать новое множество на каждом шаге осколков.
   const destroyedBlocks = new Set();
 
+  // Палитра кругов взрыва — **как у хвоста** (берётся из конфига, там она
+  // посчитана из палитры ленты): большой круг — фиолетовый, средний —
+  // пурпурный, маленький — розовый. Раньше круги были белыми.
+  const BLAST_PALETTE = (Jumper.config.BLAST_COLORS || []).length >= 3
+    ? Jumper.config.BLAST_COLORS
+    : ['rgb(106, 62, 255)', 'rgb(188, 86, 248)', 'rgb(255, 196, 246)'];
+
+  // Цвет круга по его размеру: чем круг больше, тем он фиолетовый,
+  // чем меньше — тем розовее (как хвост: фиолетовый конец → розовый шар).
+  function circleColor(sizeFactor) {
+    const min = BOMB_CIRCLE_SIZE_MIN;
+    const max = BOMB_CIRCLE_SIZE_MAX;
+    if (typeof sizeFactor !== 'number' || !isFinite(sizeFactor)) {
+      return BLAST_PALETTE[0];
+    }
+    const t = max > min
+      ? Math.min(1, Math.max(0, (sizeFactor - min) / (max - min)))
+      : 1;
+    return BLAST_PALETTE[t > 0.66 ? 0 : (t > 0.33 ? 1 : 2)];
+  }
+
   // Круги взрыва, которые сейчас расширяются: переиспользуется, чтобы за
   // кадр не создавать новый массив.
   const activeCircles = [];
@@ -165,6 +186,8 @@ window.Jumper = window.Jumper || {};
         y: cy + fyOffset,
         radius: 0,
         maxRadius: radius * BOMB_CIRCLE_RADIUS_RATIO * sizeFactor,
+        // Размер нужен для цвета круга (см. circleColor).
+        sizeFactor,
         delay: i * BOMB_CIRCLE_INTERVAL_MS + Math.random() * BOMB_CIRCLE_JITTER_MS,
         circleIndex: i,
         circleCount,
@@ -645,7 +668,7 @@ window.Jumper = window.Jumper || {};
     ctx.globalAlpha = 1;
   }
 
-  // Рисует круги взрыва: залитые белые диски, которые быстро разлетаются.
+  // Рисует круги взрыва: залитые диски, которые быстро разлетаются.
   function drawCircles(cam) {
     for (const circle of fx.bombCircles) {
       if (circle.age < circle.delay) continue;
@@ -653,11 +676,12 @@ window.Jumper = window.Jumper || {};
       if (t >= 1) continue;
 
       // Круг — это «дочерний взрыв»: сначала он виден во весь размах,
-      // потом быстро гаснет, чтобы белым не заливался весь экран.
-      // Перекрывающиеся круги складываются в белое облако.
+      // потом быстро гаснет, чтобы не заливался весь экран.
+      // Перекрывающиеся круги складываются в облако.
       const fade = t < 0.35 ? 1 : (1 - t) / 0.65;
       ctx.globalAlpha = 0.85 * fade;
-      ctx.fillStyle = COLOR_BOMB_CIRCLE;
+      // Цвет — из палитры хвоста: по размеру круга.
+      ctx.fillStyle = circleColor(circle.sizeFactor);
       ctx.beginPath();
       ctx.arc(circle.x, circle.y + cam, circle.radius, 0, Math.PI * 2);
       ctx.fill();
