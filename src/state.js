@@ -1,7 +1,7 @@
 window.Jumper = window.Jumper || {};
 
 (() => {
-  const { MAX_JUMPS, POWER_MIN, BONUS_SPAWN_MIN_MS, TRAIL_DURATION, TRAIL_LENGTH, PURPLE_DURATION_MS, PURPLE_RADIUS_CELLS, BASE_CELL, BALL_RADIUS_CELLS, WHITE_RADIUS_MULTIPLIER, ARCADE_MAX_BALLS, ARCADE_TOTAL_BALLS, ARCADE_BALL_RADIUS_CELLS_MIN, ARCADE_BALL_SPEED_MIN, ARCADE_BLAST_CELLS_MIN, BLACK_PLATFORM_BLOCKS_MIN, BOX_GLOW_HITS, UPGRADE_LEVEL_MIN } = Jumper.config;
+  const { MAX_JUMPS, POWER_MIN, BONUS_SPAWN_MIN_MS, TRAIL_DURATION, TRAIL_LENGTH, PURPLE_DURATION_MS, PURPLE_RADIUS_CELLS, BASE_CELL, BALL_RADIUS_CELLS, WHITE_RADIUS_MULTIPLIER, ARCADE_MAX_BALLS, ARCADE_TOTAL_BALLS, ARCADE_BALL_RADIUS_CELLS_MIN, ARCADE_BALL_SPEED_MIN, ARCADE_BLAST_CELLS_MIN, BLACK_PLATFORM_BLOCKS_MIN, BOX_GLOW_HITS, UPGRADE_LEVEL_MIN, RENDER_DPR_MAX } = Jumper.config;
 
   // ============================================================
   // СОСТОЯНИЕ
@@ -14,6 +14,13 @@ window.Jumper = window.Jumper || {};
     // Размер экрана в CSS-пикселях: столько пикселей на самом экране.
     screenW: 0,
     screenH: 0,
+    // Плотность пикселей canvas: сколько device-пикселей приходится на
+    // один CSS-пиксель. Canvas рисуется в device-пикселях, иначе браузер
+    // растянет картинку (на телефоне — в 2–3 раза) и всё станет мыльным.
+    dpr: 1,
+    // Потолок плотности: при просадке кадров он снижается до 1, и игра
+    // снова рисует в CSS-пикселях (см. RENDER_DPR_MAX).
+    dprCap: RENDER_DPR_MAX || 2,
     // Видимая область мира в эталонных пикселях (клетка 17 px).
     canvasW: 0,
     canvasH: 0,

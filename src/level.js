@@ -12,6 +12,10 @@ window.Jumper = window.Jumper || {};
   const fieldRowsForLevel = Jumper.config.fieldRowsForLevel
     || (() => Jumper.config.FIELD_ROWS);
   const WALL_CAP_DECOR_SHARE = Jumper.config.WALL_CAP_DECOR_SHARE || 0.3;
+  // Плотность пикселей canvas: без неё из старого кэша canvas рисуется
+  // в CSS-пикселях и картинка мылится (см. pixelRatio).
+  const RENDER_DPR_MAX = Jumper.config.RENDER_DPR_MAX || 2;
+  const RENDER_DPR_MIN = Jumper.config.RENDER_DPR_MIN || 1;
 
   const LEVEL_PARAMS = new URLSearchParams(window.location.search);
   const SEED_PARAM = LEVEL_PARAMS.get('seed');
@@ -94,6 +98,27 @@ window.Jumper = window.Jumper || {};
     updateStripeLayout();
   }
 
+  // Плотность пикселей canvas: сколько device-пикселей приходится на
+  // один CSS-пиксель. Canvas рисуется в device-пикселях — иначе браузер
+  // растянет готовую картинку в DPR раз (на телефоне — в 2–3 раза) и весь
+  // кадр станет мыльным. Потолок — RENDER_DPR_MAX, при просадке кадров он
+  // снижается до 1 (см. world.dprCap).
+  function pixelRatio() {
+    const raw = window.devicePixelRatio || 1;
+    const cap = world.dprCap || RENDER_DPR_MAX;
+    return Math.max(RENDER_DPR_MIN, Math.min(cap, raw));
+  }
+
+  // Размер буфера canvas в device-пикселях. Меняется при смене размера
+  // окна или плотности экрана (перенос окна на другой монитор).
+  function applyCanvasSize(width, height, dpr) {
+    const w = Math.max(1, Math.round(width * dpr));
+    const h = Math.max(1, Math.round(height * dpr));
+    if (canvas.width !== w) canvas.width = w;
+    if (canvas.height !== h) canvas.height = h;
+    world.dpr = dpr;
+  }
+
   // Подгоняет canvas под окно. Мир при этом не меняется: меняется только
   // кадр — насколько мелко он показывает тот же мир. Земля — это низ экрана,
   // поэтому стена блоков стоит на ней и сдвигается вместе с ней, но её
@@ -101,8 +126,13 @@ window.Jumper = window.Jumper || {};
   function resize() {
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
+    const dpr = pixelRatio();
     // Реагировать имеет смысл только при реальном изменении размера.
-    if (width === world.screenW && height === world.screenH) return;
+    if (width === world.screenW && height === world.screenH) {
+      // Размер окна тот же, но плотность могла смениться (другой монитор).
+      applyCanvasSize(width, height, dpr);
+      return;
+    }
 
     const oldTopY = world.groundTopY;
 
@@ -115,8 +145,9 @@ window.Jumper = window.Jumper || {};
     // Видимая область мира в эталонных пикселях.
     world.canvasW = width / world.viewScale;
     world.canvasH = height / world.viewScale;
-    canvas.width = width;
-    canvas.height = height;
+    // Буфер canvas — в device-пикселях, а координаты игры остаются
+    // CSS-пикселями: множитель плотности ставит сама отрисовка.
+    applyCanvasSize(width, height, dpr);
 
     // Размеры мира запоминаются один раз и больше не меняются.
     const firstRun = world.fieldRows === 0;

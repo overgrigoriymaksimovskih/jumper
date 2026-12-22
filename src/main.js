@@ -4,6 +4,11 @@ window.Jumper = window.Jumper || {};
   const { level, ui, world, fx, bonuses } = Jumper.state;
   const { canvas } = Jumper;
   const { FIXED_STEP_MS, MAX_STEPS_PER_FRAME } = Jumper.config;
+  // Пороги авто-спада плотности пикселей (см. config.js). Значения читаются
+  // с запасом: из старого кэша config.js их может не быть.
+  const RENDER_DPR_MIN = Jumper.config.RENDER_DPR_MIN || 1;
+  const RENDER_DPR_SLOW_FRAME_MS = Jumper.config.RENDER_DPR_SLOW_FRAME_MS || 22;
+  const RENDER_DPR_SLOW_FRAMES = Jumper.config.RENDER_DPR_SLOW_FRAMES || 90;
 
   const PERF_ENABLED = new URLSearchParams(window.location.search).has('perf');
   // Режим пустого фона (?blank): игра рисует только заливку. Нужен, чтобы
@@ -67,6 +72,10 @@ window.Jumper = window.Jumper || {};
         width: world.screenW,
         height: world.screenH,
         dpr: Math.round((window.devicePixelRatio || 1) * 100) / 100,
+        // Буфер canvas в device-пикселях и плотность, по которой он считается.
+        bufferWidth: canvas.width,
+        bufferHeight: canvas.height,
+        renderDpr: Math.round((world.dpr || 1) * 100) / 100,
       },
       world: {
         width: Math.round(world.canvasW),
@@ -129,7 +138,8 @@ window.Jumper = window.Jumper || {};
         + ' · зараж. ' + o.infected
         + ' · бонусов ' + o.bonuses),
       perfRow('экран', snap.canvas.width + '×' + snap.canvas.height
-        + '  (DPR ' + snap.canvas.dpr + ')'
+        + '  (буфер ' + snap.canvas.bufferWidth + '×' + snap.canvas.bufferHeight
+        + ', DPR ' + snap.canvas.dpr + ' → ' + snap.canvas.renderDpr + ')'
         + (snap.blank ? '  · пустой фон' : '')),
       perfRow('мир', snap.world.width + '×' + snap.world.height
         + '  (клетка ' + snap.scale.cell + ' px)'),
@@ -187,6 +197,42 @@ window.Jumper = window.Jumper || {};
     perfSamples.length = 0;
   }
 
+  // Счётчик кадров подряд «тяжёлых»: сколько именно — см.
+  // RENDER_DPR_SLOW_FRAMES.
+  let slowFrameRun = 0;
+  // Самый быстрый кадр, который удалось поймать: это потолок экрана.
+  // Если даже он длиннее порога, то дело не в игре (экран 30 Гц, телефон
+  // в фоне) и снижать плотность бессмысленно.
+  let fastestFrameMs = 0;
+
+  // Следит за скоростью кадров и при устойчивой просадке снижает плотность
+  // пикселей до 1 (CSS-пиксели): на слабом телефоне плавность важнее
+  // резкости картинки. Обратно плотность не поднимается — иначе игра
+  // дёргалась бы между 1 и 2.
+  function trackFramePace(rawDelta) {
+    // Большая пауза — это не просадка, а переключение вкладки или сверка
+    // экрана: такие кадры в счёт не идут.
+    if (rawDelta > 250) {
+      slowFrameRun = 0;
+      return;
+    }
+    if (fastestFrameMs === 0 || rawDelta < fastestFrameMs) {
+      fastestFrameMs = rawDelta;
+    }
+    // Экран сам по себе медленный — игра тут ни при чём.
+    if (fastestFrameMs > RENDER_DPR_SLOW_FRAME_MS) return;
+    if (rawDelta > RENDER_DPR_SLOW_FRAME_MS) {
+      slowFrameRun += 1;
+    } else {
+      slowFrameRun = 0;
+    }
+    if (slowFrameRun < RENDER_DPR_SLOW_FRAMES) return;
+    slowFrameRun = 0;
+    if (world.dprCap <= RENDER_DPR_MIN) return;
+    world.dprCap = RENDER_DPR_MIN;
+    if (Jumper.level && Jumper.level.resize) Jumper.level.resize();
+  }
+
   // Выполняет игровой цикл и планирует следующий кадр.
   function loop() {
     ui.nowMs = performance.now();
@@ -234,6 +280,10 @@ window.Jumper = window.Jumper || {};
     updatePerfOverlay();
 
     if (perfEnabled) recordPerfSample(rawDelta, updateMs, drawMs);
+
+    // Следим за темпом кадров: при устойчивой просадке плотность пикселей
+    // снижается до CSS-пикселей (см. trackFramePace).
+    trackFramePace(rawDelta);
 
     requestAnimationFrame(loop);
   }

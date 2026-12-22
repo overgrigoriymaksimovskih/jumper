@@ -750,11 +750,18 @@ window.Jumper = window.Jumper || {};
     g.fill();
   }
 
+  // Размер HUD в CSS-пикселях: столько панель занимает на экране.
+  const HUD_W = 260;
+  const HUD_H = 80;
+
   // Перерисовывает HUD в закадровый канвас (текст с эмодзи дорого рисовать каждый кадр).
   function renderHudCache() {
-    const cache = ui.hudCanvas;
     const hctx = ui.hudCtx;
-    hctx.clearRect(0, 0, cache.width, cache.height);
+    const dpr = world.dpr || 1;
+    // Битмап HUD — в device-пикселях, а рисование — в CSS-пикселях:
+    // так текст остаётся чётким на телефоне с плотностью 2.
+    hctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    hctx.clearRect(0, 0, HUD_W, HUD_H);
 
     hctx.textAlign = 'left';
     hctx.textBaseline = 'top';
@@ -785,11 +792,18 @@ window.Jumper = window.Jumper || {};
 
   // HUD: счётчик уничтоженных блоков (за уровень) и общий за всю игру
   function drawHud() {
+    const dpr = world.dpr || 1;
+    const w = Math.max(1, Math.round(HUD_W * dpr));
+    const h = Math.max(1, Math.round(HUD_H * dpr));
     if (!ui.hudCanvas) {
       ui.hudCanvas = document.createElement('canvas');
-      ui.hudCanvas.width = 260;
-      ui.hudCanvas.height = 80;
       ui.hudCtx = ui.hudCanvas.getContext('2d');
+      ui.hudKey = '';
+    }
+    // Битмап HUD — в device-пикселях: иначе текст мылился бы на телефоне.
+    if (ui.hudCanvas.width !== w || ui.hudCanvas.height !== h) {
+      ui.hudCanvas.width = w;
+      ui.hudCanvas.height = h;
       ui.hudKey = '';
     }
 
@@ -799,7 +813,9 @@ window.Jumper = window.Jumper || {};
       renderHudCache();
     }
 
-    ctx.drawImage(ui.hudCanvas, 0, 0);
+    // Размер задаём в CSS-пикселях: базовый трансформ сам переведёт его
+    // в device-пиксели, и битмап ляжет в экран один к одному.
+    ctx.drawImage(ui.hudCanvas, 0, 0, HUD_W, HUD_H);
   }
 
   // Тень от острова: треугольник от основания острова к точке схода у
@@ -2062,6 +2078,9 @@ window.Jumper = window.Jumper || {};
     panel: null,
     offsetX: 0,
     offsetY: 0,
+    // Размеры панели в CSS-пикселях: битмап больше в dpr раз.
+    cssWidth: 0,
+    cssHeight: 0,
   };
 
   // Ключ панели: размеры окна, номер уровня, процент и уровни ящиков.
@@ -2069,6 +2088,7 @@ window.Jumper = window.Jumper || {};
     return [
       world.screenW,
       world.screenH,
+      world.dpr || 1,
       level.number,
       Math.round(ui.levelPercent),
       Jumper.boxes.getBoxStateVersion(),
@@ -2090,10 +2110,15 @@ window.Jumper = window.Jumper || {};
       levelPanelCache.canvas = document.createElement('canvas');
       levelPanelCache.ctx = levelPanelCache.canvas.getContext('2d');
     }
-    if (levelPanelCache.canvas.width !== width) levelPanelCache.canvas.width = width;
-    if (levelPanelCache.canvas.height !== height) levelPanelCache.canvas.height = height;
+    // Битмап панели — в device-пикселях, рисование — в CSS-пикселях.
+    const dpr = world.dpr || 1;
+    const bw = Math.max(1, Math.round(width * dpr));
+    const bh = Math.max(1, Math.round(height * dpr));
+    if (levelPanelCache.canvas.width !== bw) levelPanelCache.canvas.width = bw;
+    if (levelPanelCache.canvas.height !== bh) levelPanelCache.canvas.height = bh;
 
     const g = levelPanelCache.ctx;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, width, height);
     g.save();
     g.translate(-layout.x, -layout.y);
@@ -2105,6 +2130,8 @@ window.Jumper = window.Jumper || {};
     levelPanelCache.panel = result.panel;
     levelPanelCache.offsetX = layout.x;
     levelPanelCache.offsetY = layout.y;
+    levelPanelCache.cssWidth = width;
+    levelPanelCache.cssHeight = height;
     return levelPanelCache;
   }
 
@@ -2114,7 +2141,8 @@ window.Jumper = window.Jumper || {};
     ctx.fillRect(0, 0, world.screenW, world.screenH);
 
     const cache = ensureLevelPanel();
-    ctx.drawImage(cache.canvas, cache.offsetX, cache.offsetY);
+    // Размер в CSS-пикселях: базовый трансформ переведёт его в device-пиксели.
+    ctx.drawImage(cache.canvas, cache.offsetX, cache.offsetY, cache.cssWidth, cache.cssHeight);
     ui.boxLevelButtons = cache.buttons;
     ui.boxLevelPanel = cache.panel;
   }
@@ -2341,6 +2369,14 @@ window.Jumper = window.Jumper || {};
   function draw() {
     const cam = Math.round(world.cameraY);
     const camX = Math.round(world.cameraX);
+
+    // Базовый множитель плотности: буфер canvas — в device-пикселях, а
+    // координаты игры остаются в CSS-пикселях. Поэтому весь рисунок
+    // умножается на dpr, и картинка ложится в экран один к одному.
+    // Без этого браузер растянул бы готовый кадр (на телефоне — вдвое)
+    // и всё стало бы мыльным.
+    const dpr = world.dpr || 1;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     drawBackground();
 
