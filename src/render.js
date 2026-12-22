@@ -13,7 +13,12 @@ window.Jumper = window.Jumper || {};
   // их может не быть (смешанный кэш — см. AGENTS.md).
   const BLAST_CIRCLE_COUNT = Jumper.config.BLAST_CIRCLE_COUNT || 3;
   const BLAST_CIRCLE_INNER_RATIO = Jumper.config.BLAST_CIRCLE_INNER_RATIO || 0.33;
-  const BLAST_FILL_ALPHA = Jumper.config.BLAST_FILL_ALPHA || 0.12;
+  const BLAST_CIRCLE_START = Jumper.config.BLAST_CIRCLE_START || [0, 0.28, 0.55];
+  const BLAST_CIRCLE_LIFE = Jumper.config.BLAST_CIRCLE_LIFE || [0.3, 0.4, 0.45];
+  const BLAST_CIRCLE_KEEP = Jumper.config.BLAST_CIRCLE_KEEP || [0.8, 0.55, 0.3];
+  const BLAST_CIRCLE_ALPHA = Jumper.config.BLAST_CIRCLE_ALPHA || [1, 1.15, 1.45];
+  const BLAST_FILL_ALPHA = Jumper.config.BLAST_FILL_ALPHA || 0.22;
+  const BLAST_FADE_IN_SHARE = Jumper.config.BLAST_FADE_IN_SHARE || 0.12;
   const COLOR_BLAST = Jumper.config.COLOR_BLAST || '#ffffff';
 
   // Рисует фон. Фон заливает весь экран, поэтому в экранных координатах.
@@ -1441,30 +1446,48 @@ window.Jumper = window.Jumper || {};
   }
 
   // Рисует области взрыва: по ним видно, какой радиус был у взрыва.
-  // Область собрана из нескольких наложенных прозрачных кругов с общим
-  // центром: контура нет, только заливка. Круги наложены друг на друга,
-  // поэтому середина области светлее края.
+  // Взрыв идёт волнами: сначала появляется самый большой круг и он быстро
+  // пропадает, затем — средний (живёт дольше), в конце — маленький (живёт
+  // дольше всех). Каждый круг сжимается, причём чем круг меньше, тем
+  // сильнее он сжимается. Контура нет: только заливка.
   function drawBlasts(cam) {
     const list = fx.blasts;
     if (!list || list.length === 0) return;
 
     for (const b of list) {
-      const t = Math.max(0, Math.min(1, (ui.nowMs - b.born) / b.life));
-      if (t >= 1) continue;
-      // Область держит свой размер и только гаснет: иначе по ней нельзя
-      // понять, каким был радиус взрыва.
-      const fade = 1 - t;
+      // Общее время взрыва: 0 — только появился, 1 — всё исчезло.
+      const total = (ui.nowMs - b.born) / b.life;
+      if (total >= 1) continue;
       ctx.fillStyle = COLOR_BLAST;
 
-      // Круги от внешнего к внутреннему: радиусы равномерно сходят к центру.
       const count = Math.max(1, Math.trunc(BLAST_CIRCLE_COUNT) || 1);
       for (let i = 0; i < count; i++) {
-        const scale = count === 1
+        // Своё время у каждой волны: когда появляется и сколько живёт.
+        const start = BLAST_CIRCLE_START[i] || 0;
+        const life = BLAST_CIRCLE_LIFE[i] || 0.3;
+        const local = (total - start) / life;
+        // Волна ещё не началась или уже закончилась — её не рисуем.
+        if (local < 0 || local >= 1) continue;
+
+        // Радиус круга: от своего размера к меньшему. Чем круг меньше,
+        // тем сильнее он сжимается.
+        const share = count === 1
           ? 1
           : 1 - (1 - BLAST_CIRCLE_INNER_RATIO) * (i / (count - 1));
-        ctx.globalAlpha = BLAST_FILL_ALPHA * fade;
+        const keep = BLAST_CIRCLE_KEEP[i];
+        const end = keep === undefined ? 0.5 : keep;
+        const radius = b.rx * share * (1 - (1 - end) * local);
+
+        // Круг появляется быстро, держит плотность и гаснет к концу жизни.
+        const fadeIn = Math.min(1, local / BLAST_FADE_IN_SHARE);
+        const density = BLAST_CIRCLE_ALPHA[i];
+        const alpha = BLAST_FILL_ALPHA * fadeIn * (1 - local)
+          * (density === undefined ? 1 : density);
+        if (alpha <= 0.002) continue;
+
+        ctx.globalAlpha = alpha;
         ctx.beginPath();
-        ctx.arc(b.x, b.y + cam, b.rx * scale, 0, Math.PI * 2);
+        ctx.arc(b.x, b.y + cam, radius, 0, Math.PI * 2);
         ctx.fill();
       }
     }
