@@ -8,7 +8,12 @@ window.Jumper = window.Jumper || {};
   // с запасом: из старого кэша config.js их может не быть.
   const RENDER_DPR_MIN = Jumper.config.RENDER_DPR_MIN || 1;
   const RENDER_DPR_SLOW_FRAME_MS = Jumper.config.RENDER_DPR_SLOW_FRAME_MS || 22;
-  const RENDER_DPR_SLOW_FRAMES = Jumper.config.RENDER_DPR_SLOW_FRAMES || 90;
+  // Окно замера темпа: по времени и по числу кадров (берётся большее).
+  const RENDER_DPR_WINDOW_MS = Jumper.config.RENDER_DPR_WINDOW_MS || 1200;
+  const RENDER_DPR_WINDOW_FRAMES = Jumper.config.RENDER_DPR_WINDOW_FRAMES || 12;
+  // Насколько должен упасть средний кадр, чтобы снижение плотности считать
+  // удачным (доля). Если не помогло — плотность возвращается.
+  const RENDER_DPR_PROBE_IMPROVE = Jumper.config.RENDER_DPR_PROBE_IMPROVE || 0.12;
 
   const PERF_ENABLED = new URLSearchParams(window.location.search).has('perf');
   // Режим пустого фона (?blank): игра рисует только заливку. Нужен, чтобы
@@ -75,7 +80,14 @@ window.Jumper = window.Jumper || {};
         // Буфер canvas в device-пикселях и плотность, по которой он считается.
         bufferWidth: canvas.width,
         bufferHeight: canvas.height,
+        bufferPixels: canvas.width * canvas.height,
         renderDpr: Math.round((world.dpr || 1) * 100) / 100,
+        dprCap: Math.round((world.dprCap || 1) * 100) / 100,
+      },
+      // Авто-тюнинг плотности: locked — снижение не помогло, проба идёт.
+      tuning: {
+        locked: paceLocked,
+        probing: !!paceProbe,
       },
       world: {
         width: Math.round(world.canvasW),
@@ -139,7 +151,11 @@ window.Jumper = window.Jumper || {};
         + ' · бонусов ' + o.bonuses),
       perfRow('экран', snap.canvas.width + '×' + snap.canvas.height
         + '  (буфер ' + snap.canvas.bufferWidth + '×' + snap.canvas.bufferHeight
-        + ', DPR ' + snap.canvas.dpr + ' → ' + snap.canvas.renderDpr + ')'
+        + ' = ' + (snap.canvas.bufferPixels / 1e6).toFixed(2) + ' Мп'
+        + ', DPR ' + snap.canvas.dpr + ' → ' + snap.canvas.renderDpr
+        + (snap.tuning.locked ? ' · тюнинг выкл' : '')
+        + (snap.tuning.probing ? ' · проба' : '')
+        + ')'
         + (snap.blank ? '  · пустой фон' : '')),
       perfRow('мир', snap.world.width + '×' + snap.world.height
         + '  (клетка ' + snap.scale.cell + ' px)'),
@@ -197,40 +213,103 @@ window.Jumper = window.Jumper || {};
     perfSamples.length = 0;
   }
 
-  // Счётчик кадров подряд «тяжёлых»: сколько именно — см.
-  // RENDER_DPR_SLOW_FRAMES.
-  let slowFrameRun = 0;
-  // Самый быстрый кадр, который удалось поймать: это потолок экрана.
-  // Если даже он длиннее порога, то дело не в игре (экран 30 Гц, телефон
-  // в фоне) и снижать плотность бессмысленно.
-  let fastestFrameMs = 0;
+  // Окно измерения темпа: последние кадры, по ним считается среднее.
+  const paceWindow = [];
+  // Начало текущего окна (мс performance.now).
+  let paceWindowStart = 0;
+  // Разогрев: первые ~1.5 с после старта (шрифты, картинки, компиляция)
+  // не показательны — их не смотрим.
+  let paceWarmupUntil = 0;
+  // Проба снижения плотности: сколько было до пробы, какой средний кадр.
+  let paceProbe = null;
+  // Кадры, которые не в счёт: первые после смены буфера (пересоздание
+  // буфера canvas само по себе даёт медленный кадр).
+  let paceSkip = 0;
+  // Авто-тюнинг выключен: снижение не помогло, плотность вернули.
+  let paceLocked = false;
+
+  // Окно замера: не меньше PACE_WINDOW_MS и не меньше PACE_WINDOW_FRAMES
+  // кадров. Окно по времени, а не по числу кадров: на слабой машине кадр
+  // идёт по 200 мс, и окно по кадрам набиралось бы десятки секунд.
+  const PACE_WINDOW_MS = RENDER_DPR_WINDOW_MS;
+  const PACE_WINDOW_FRAMES = RENDER_DPR_WINDOW_FRAMES;
+
+  // Следующая ступень плотности ниже текущей: ступени из конфига
+  // (RENDER_DPR_STEPS), а если они кончились — минимальная.
+  function nextDprStep(current) {
+    const steps = (Jumper.config.RENDER_DPR_STEPS || []).slice()
+      .filter((value) => typeof value === 'number' && value > RENDER_DPR_MIN)
+      .sort((a, b) => b - a);
+    for (const step of steps) {
+      if (step < current - 0.02) return step;
+    }
+    return RENDER_DPR_MIN;
+  }
+
+  // Применяет новую плотность пикселей: буфер canvas пересоздаётся.
+  function applyDprCap(cap) {
+    world.dprCap = cap;
+    paceSkip = 3;
+    if (Jumper.level && Jumper.level.resize) Jumper.level.resize();
+  }
 
   // Следит за скоростью кадров и при устойчивой просадке снижает плотность
-  // пикселей до 1 (CSS-пиксели): на слабом телефоне плавность важнее
-  // резкости картинки. Обратно плотность не поднимается — иначе игра
-  // дёргалась бы между 1 и 2.
+  // пикселей: на слабом телефоне и на десктопе с масштабированием плавность
+  // важнее резкости картинки.
+  //
+  // Снижение идёт ступенями и всегда проверяется: если кадр не стал
+  // заметно быстрее, плотность возвращается, а авто-тюнинг выключается —
+  // иначе игра дёргала бы картинку туда-обратно. Повторно плотность не
+  // поднимается: картинка может остаться чуть мягче, зато кадр ровный.
   function trackFramePace(rawDelta) {
     // Большая пауза — это не просадка, а переключение вкладки или сверка
     // экрана: такие кадры в счёт не идут.
-    if (rawDelta > 250) {
-      slowFrameRun = 0;
+    if (rawDelta > 400) return;
+    const now = performance.now();
+    if (paceWarmupUntil === 0) {
+      paceWarmupUntil = now + 1500;
       return;
     }
-    if (fastestFrameMs === 0 || rawDelta < fastestFrameMs) {
-      fastestFrameMs = rawDelta;
+    if (now < paceWarmupUntil) return;
+    // Первые кадры после смены буфера не в счёт.
+    if (paceSkip > 0) {
+      paceSkip -= 1;
+      return;
     }
-    // Экран сам по себе медленный — игра тут ни при чём.
-    if (fastestFrameMs > RENDER_DPR_SLOW_FRAME_MS) return;
-    if (rawDelta > RENDER_DPR_SLOW_FRAME_MS) {
-      slowFrameRun += 1;
-    } else {
-      slowFrameRun = 0;
+    if (paceWindow.length === 0) paceWindowStart = now;
+    paceWindow.push(rawDelta);
+    if (now - paceWindowStart < PACE_WINDOW_MS) return;
+    if (paceWindow.length < PACE_WINDOW_FRAMES) return;
+
+    const total = paceWindow.reduce((sum, value) => sum + value, 0);
+    const avgFrameMs = total / paceWindow.length;
+    paceWindow.length = 0;
+    if (paceLocked) return;
+
+    const current = world.dpr || 1;
+    const slow = avgFrameMs > RENDER_DPR_SLOW_FRAME_MS;
+
+    // Проба была — проверяем, помогло ли снижение.
+    if (paceProbe) {
+      const improved = avgFrameMs <= paceProbe.baseline * (1 - RENDER_DPR_PROBE_IMPROVE);
+      const from = paceProbe.fromCap;
+      paceProbe = null;
+      if (!improved) {
+        // Плотность ни при чём — возвращаем как было и больше не пробуем.
+        applyDprCap(from);
+        paceLocked = true;
+        return;
+      }
+      if (!slow) return;
     }
-    if (slowFrameRun < RENDER_DPR_SLOW_FRAMES) return;
-    slowFrameRun = 0;
-    if (world.dprCap <= RENDER_DPR_MIN) return;
-    world.dprCap = RENDER_DPR_MIN;
-    if (Jumper.level && Jumper.level.resize) Jumper.level.resize();
+
+    if (!slow) return;
+    // Ниже минимальной плотности идти некуда.
+    if (current <= RENDER_DPR_MIN + 0.01) return;
+    const next = nextDprStep(current);
+    if (next >= current - 0.01) return;
+    paceProbe = { fromCap: world.dprCap, baseline: avgFrameMs };
+    applyDprCap(next);
   }
 
   // Выполняет игровой цикл и планирует следующий кадр.
