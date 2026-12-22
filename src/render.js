@@ -11,9 +11,8 @@ window.Jumper = window.Jumper || {};
 
   // Настройки кольцевой шкалы прыжков. Читаются с запасом: из старого
   // кэша config.js их может не быть (смешанный кэш — см. AGENTS.md).
-  const JUMP_GAUGE_RADIUS_RATIO = Jumper.config.JUMP_GAUGE_RADIUS_RATIO || 0.8;
-  const JUMP_GAUGE_WIDTH_RATIO = Jumper.config.JUMP_GAUGE_WIDTH_RATIO || 0.3;
-  const JUMP_GAUGE_GAP_RATIO = Jumper.config.JUMP_GAUGE_GAP_RATIO || 0.04;
+  const JUMP_GAUGE_RADIUS_RATIO = Jumper.config.JUMP_GAUGE_RADIUS_RATIO || 1.05;
+  const JUMP_GAUGE_WIDTH_RATIO = Jumper.config.JUMP_GAUGE_WIDTH_RATIO || 0.28;
   const JUMP_GAUGE_SECTOR_GAP_DEG = Jumper.config.JUMP_GAUGE_SECTOR_GAP_DEG || 8;
 
   // Настройки кругов взрыва читаются с запасом: из старого кэша config.js
@@ -2442,20 +2441,19 @@ window.Jumper = window.Jumper || {};
     }
   }
 
-  // Рисует кольцевой индикатор оставшихся прыжков справа от шарика.
-  // Кольцо разделено на четыре сектора примерно по 90° — как шкала на
-  // приборной панели. Секторы заполняются по часовой стрелке от нижнего
-  // левого; размеры взяты от радиуса шарика, поэтому индикатор не зависит
-  // от размера экрана. Отступ почти нулевой: кольцо стоит вплотную к
-  // шарику.
+  // Рисует кольцевой индикатор оставшихся прыжков прямо на шарике.
+  // Кольцо концентрично с шаром: полоса пересекает его край, поэтому шкала
+  // лежит на самом шарике. Кольцо разделено на четыре сектора примерно по
+  // 90° — как шкала на приборной панели. Секторы заполняются по часовой
+  // стрелке от нижнего левого; размеры взяты от радиуса шарика, поэтому
+  // индикатор не зависит от размера экрана.
   function drawJumpGauge(cam) {
     if (!ball.airborne || fx.purpleActive) return;
 
     const r = ball.radius;
     const outerRadius = r * JUMP_GAUGE_RADIUS_RATIO;
     const innerRadius = Math.max(0, outerRadius - r * JUMP_GAUGE_WIDTH_RATIO);
-    const gap = r * JUMP_GAUGE_GAP_RATIO;
-    const cx = ball.x + r + gap + outerRadius;
+    const cx = ball.x;
     const cy = ball.y + cam;
     const sectorAngle = Math.PI * 2 / MAX_JUMPS;
     const sectorGap = JUMP_GAUGE_SECTOR_GAP_DEG * Math.PI / 180;
