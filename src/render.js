@@ -120,31 +120,19 @@ window.Jumper = window.Jumper || {};
   const STRIPE_LIQUID_ALPHA_BOTTOM = 0.55;
 
   // Свечение от горизонта по земле: под линией горизонта идут горизонтальные
-  // полосы — свет, который горизонт отдаёт на землю. Первая полоса самая
-  // яркая и самая толстая, каждая следующая прозрачнее и тоньше, а стоят они
-  // линейно от горизонта до нижней. Нижняя уходит вниз по мере подъёма
-  // шарика: земля в прыжке темнеет, и свет от горизонта расходится по ней
-  // шире. Свечение мягкое и держится у самого горизонта: его задача —
+  // полосы — свет, который горизонт отдаёт на землю. Первая полоса лежит на
+  // самом горизонте и перекрывает стык неба и земли, остальные стоят в
+  // промежутках шкалы высоты: свет и шкала — одна структура, поэтому полосы
+  // не скользят друг по другу (иначе при прыжке рябят в глазах). Яркость у
+  // всех полос одна — различаются они толщиной: у горизонта толще, вниз
+  // тоньше. Свечение мягкое и держится у самого горизонта: его задача —
   // смягчить переход от тёмной земли к свету на горизонте, а не заливать
   // землю полосами.
   const GROUND_GLOW_COLOR = '#ff958d';
-  // Сколько линий свечения рисуется под горизонтом. Их немного: свет нужен
-  // только у горизонта, ниже он уже не нужен.
+  // Сколько линий свечения рисуется под горизонтом: первая — на горизонте,
+  // остальные — в промежутках шкалы высоты. Их немного: свет нужен только
+  // у горизонта, ниже он уже не нужен.
   const GROUND_GLOW_LINES = 6;
-  // Прозрачность самой яркой линии (первой, у горизонта) и во сколько раз
-  // прозрачность падает на каждой следующей. Первая полоса — самая яркая и
-  // **непрозрачная**: она лежит на самой линии горизонта, где земля ещё
-  // темнее неба, и без неё под горизонтом читалась тёмная полоса. Дальше
-  // затухание быстрое — иначе свечение расползается по земле и становится
-  // навязчивым.
-  const GROUND_GLOW_ALPHA_TOP = 1;
-  const GROUND_GLOW_ALPHA_STEP = 0.72;
-  // Высота светового столба от горизонта до нижней полосы (в мировых
-  // пикселях), когда шарик на земле, и насколько столб растёт с высотой
-  // шарика: чем выше шарик, тем ниже уходит нижняя полоса света (она
-  // перекрывает подъём горизонта, поэтому на экране полоса идёт вниз).
-  const GROUND_GLOW_SPAN_PX = 42;
-  const GROUND_GLOW_SPAN_GROW_PX = 95;
   // Толщина полосы света у горизонта (в мировых пикселях) и во сколько раз
   // следующая тоньше: полосы истончаются вниз, нижняя — самая тонкая.
   const GROUND_GLOW_WIDTH_PX = 5;
@@ -159,11 +147,12 @@ window.Jumper = window.Jumper || {};
   // Высота подсветки в мировых пикселях и её прозрачность у горизонта.
   const GROUND_GLOW_FADE_PX = 64;
   const GROUND_GLOW_FADE_ALPHA = 0.45;
-  // Насколько верхняя (самая верхняя) полоса шкалы высоты отодвинута от
-  // горизонта в Liquid Glass (в мировых пикселях). В обычном режиме полоса
-  // стоит ровно на горизонте, а в Liquid Glass тёмно-синяя полоса на самом
-  // горизонте давала тёмную полосу там, где должен быть свет.
-  const GROUND_TOP_STRIPE_GAP_PX = 12;
+  // Насколько шкала высоты растягивается с высотой шарика (в Liquid Glass):
+  // земля под горизонтом раскрывается, полосы шкалы расходятся, и вместе с
+  // ними расходятся полосы света (нижняя уходит вниз по экрану). Один
+  // коэффициент и на шкалу, и на свет — поэтому они остаются одной
+  // структурой и не пересекаются.
+  const GROUND_RULER_STRETCH = 2;
 
   // Цвет с прозрачностью: #rrggbb (или #rgb) → rgba().
   function hexToRgba(hex, alpha) {
@@ -176,14 +165,21 @@ window.Jumper = window.Jumper || {};
     return 'rgba(' + ((num >> 16) & 255) + ',' + ((num >> 8) & 255) + ',' + (num & 255) + ',' + a + ')';
   }
 
+  // Высота шкалы высоты в мировых пикселях: в обычном режиме она растёт
+  // вместе со стеной, в Liquid Glass — задана долей экрана.
+  function stripeScaleHeight() {
+    if (typeof Jumper.config.stripeScaleHeightFor === 'function') {
+      return Jumper.config.stripeScaleHeightFor(world.fieldRows);
+    }
+    return Jumper.config.STRIPE_SCALE_HEIGHT_PX || 0;
+  }
+
   // Верхний край самой верхней полосы земли (в мировых координатах).
   function horizonWorldY(cam) {
     const layout = Jumper.config.STRIPE_LAYOUT || [];
     const stripeCam = cam * STRIPE_PARALLAX;
     const base = world.canvasH;
-    let groundTopWorldY = base - (typeof Jumper.config.stripeScaleHeightFor === 'function'
-      ? Jumper.config.stripeScaleHeightFor(world.fieldRows)
-      : (Jumper.config.STRIPE_SCALE_HEIGHT_PX || 0));
+    let groundTopWorldY = base - stripeScaleHeight();
     if (layout.length > 0) {
       const band = layout[layout.length - 1];
       const parallax = typeof band.parallax === 'number' ? band.parallax : 1;
@@ -397,54 +393,99 @@ window.Jumper = window.Jumper || {};
     ctx.fillRect(camX, groundTop, viewW, viewH - groundTop);
   }
 
+  // Положение полос шкалы высоты на экране (в мировых координатах): верх и
+  // низ каждой полосы. Считается один раз на кадр: и шкала, и свечение
+  // берут одни и те же полосы, поэтому свет стоит в промежутках шкалы и
+  // никогда не пересекается с ней — иначе при прыжке полосы скользят друг
+  // по другу и рябят в глазах.
+  function heightStripeBands(cam) {
+    // Раскладка шкалы пересобирается, когда растёт стена: шкала тянется
+    // вместе с ней, поэтому верх остаётся на вершине пятого прыжка.
+    const layout = Jumper.config.STRIPE_LAYOUT || [];
+    const viewH = world.canvasH;
+    const isLiquid = ui.visualMode === 'liquid';
+    const count = layout.length;
+    const bands = [];
+    if (!count) return bands;
+
+    if (!isLiquid) {
+      // Обычный режим: полосы — дальний план, у каждой своя доля
+      // параллакса (снизу полная, у верхней нулевая).
+      const stripeCam = cam * STRIPE_PARALLAX;
+      for (let i = 0; i < count; i++) {
+        const band = layout[i];
+        const parallax = typeof band.parallax === 'number' ? band.parallax : 1;
+        const bottom = viewH - band.offset + stripeCam * parallax;
+        bands.push({
+          top: bottom - band.height,
+          bottom,
+          height: band.height,
+          alpha: band.alpha,
+          index: i,
+        });
+      }
+      return bands;
+    }
+
+    // Liquid Glass: шкала — часть земли. Она привязана к горизонту и
+    // растягивается с высотой шарика: растут промежутки между полосами,
+    // толщина полос остаётся прежней. Параллакс и веер полос тут не нужны —
+    // полосы едут друг за другом и не скользят.
+    const horizon = horizonWorldY(cam);
+    const stretch = 1 + GROUND_RULER_STRETCH * skyRiseFactor();
+    // Высота шкалы по раскладке: верхняя полоса стоит ровно на горизонте.
+    const scaleTop = layout[count - 1].offset + layout[count - 1].height;
+    // Глубины полос под горизонтом: сначала считаем промежутки, потом
+    // растягиваем их — толщина полос при этом не меняется.
+    const depthTop = new Array(count);
+    const depthBottom = new Array(count);
+    depthTop[count - 1] = 0;
+    depthBottom[count - 1] = layout[count - 1].height;
+    for (let i = count - 2; i >= 0; i--) {
+      // Промежуток между этой полосой и той, что выше.
+      const gap = (scaleTop - layout[i].offset - layout[i].height)
+        - (scaleTop - layout[i + 1].offset);
+      depthTop[i] = depthBottom[i + 1] + gap * stretch;
+      depthBottom[i] = depthTop[i] + layout[i].height;
+    }
+    for (let i = 0; i < count; i++) {
+      bands.push({
+        top: horizon + depthTop[i],
+        bottom: horizon + depthBottom[i],
+        height: layout[i].height,
+        alpha: layout[i].alpha,
+        index: i,
+      });
+    }
+    return bands;
+  }
+
   // Фоновые полосы высоты: шкала от низа экрана вверх до высоты пятого
   // прыжка. Самая нижняя полоса — самая толстая, выше полосы тоньше, а
   // выше самой тонкой шкала заканчивается — там пусто.
-  // Полосы — дальний план, поэтому у них своя камера: она едет за
-  // настоящей, но медленнее (STRIPE_PARALLAX). Коэффициент параллакса у
-  // каждой полосы свой, падает он по кривой (STRIPE_PARALLAX_CURVE):
-  // нижняя едет полностью, верхняя стоит на месте, а разрыв между
-  // полосами растёт сильнее внизу и почти не меняется наверху. Поэтому
-  // шкала растягивается, когда камера идёт вверх: мир уходит вниз быстрее
-  // полос, и по этому расхождению видно, как меняется высота, когда на
-  // экране нет ничего, кроме шарика.
+  // В обычном режиме полосы — дальний план, поэтому у них своя камера: она
+  // едет за настоящей, но медленнее (STRIPE_PARALLAX). Коэффициент
+  // параллакса у каждой полосы свой, падает он по кривой
+  // (STRIPE_PARALLAX_CURVE): нижняя едет полностью, верхняя стоит на
+  // месте, а разрыв между полосами растёт сильнее внизу и почти не
+  // меняется наверху. Поэтому шкала растягивается, когда камера идёт вверх:
+  // мир уходит вниз быстрее полос, и по этому расхождению видно, как
+  // меняется высота, когда на экране нет ничего, кроме шарика.
+  // В Liquid Glass шкала — часть земли: она привязана к горизонту и
+  // растягивается с высотой шарика (см. heightStripeBands).
   function drawHeightStripes(cam, camX) {
-    // Камера дальнего плана: доля настоящего сдвига.
-    const stripeCam = cam * STRIPE_PARALLAX;
     // Видимая часть мира: она совпадает с кадром.
     const viewW = world.canvasW;
     const viewH = world.canvasH;
 
     const isLiquid = ui.visualMode === 'liquid';
-    // Низ шкалы — низ экрана, верх — высота пятого прыжка (в мире полос
-    // шкала короче на отставание камеры).
-    const base = viewH;
-    // Раскладка шкалы пересобирается, когда растёт стена: шкала тянется
-    // вместе с ней, поэтому верх остаётся на вершине пятого прыжка.
-    const layout = Jumper.config.STRIPE_LAYOUT || [];
+    const bands = heightStripeBands(cam);
 
     const stripeColor = isLiquid ? COLOR_STRIPE_LIQUID : COLOR_STRIPE;
-    ctx.fillStyle = stripeColor;
-    // Горизонт идёт вверх за шариком: шкала растягивается — нижняя полоса
-    // стоит на месте, а верхняя (та, что у горизонта) уходит на весь
-    // сдвиг. Поэтому верх шкалы всегда стоит ровно на линии горизонта.
-    // Только в Liquid Glass: там есть горизонт, к которому привязана шкала.
-    const riseShift = isLiquid ? horizonRiseShift() : 0;
-    for (let i = 0; i < layout.length; i++) {
-      const band = layout[i];
-      // У полосы своя доля параллакса: снизу полная, у верхней нулевая.
-      // В старой раскладке доли нет — тогда полосы едут целиком.
-      const parallax = typeof band.parallax === 'number' ? band.parallax : 1;
-      const shift = layout.length > 1 ? riseShift * (i / (layout.length - 1)) : 0;
-      let bottom = base - band.offset + stripeCam * parallax - shift;
-      let top = bottom - band.height;
-      // В Liquid Glass верхняя полоса шкалы отодвинута от горизонта: самая
-      // верхняя, тёмно-синяя полоса стояла ровно на линии горизонта и
-      // давала там тёмную полосу — а у горизонта должен быть свет.
-      if (isLiquid && i === layout.length - 1 && GROUND_TOP_STRIPE_GAP_PX > 0) {
-        bottom += GROUND_TOP_STRIPE_GAP_PX;
-        top += GROUND_TOP_STRIPE_GAP_PX;
-      }
+    for (let i = 0; i < bands.length; i++) {
+      const band = bands[i];
+      const bottom = band.bottom;
+      const top = band.top;
       // Полоса целиком выше кадра: дальше полосы тоже нет.
       if (bottom <= 0) break;
       // Полоса целиком ниже кадра: пропускаем её.
@@ -455,7 +496,7 @@ window.Jumper = window.Jumper || {};
       // перестаёт читаться.
       let alpha = band.alpha;
       if (isLiquid) {
-        const t = layout.length > 1 ? i / (layout.length - 1) : 0;
+        const t = bands.length > 1 ? i / (bands.length - 1) : 0;
         alpha = (STRIPE_LIQUID_ALPHA_BOTTOM
           + (STRIPE_LIQUID_ALPHA_TOP - STRIPE_LIQUID_ALPHA_BOTTOM) * t)
           * groundDarkenFactor(GROUND_STRIPE_DARKEN_RATIO);
@@ -468,11 +509,13 @@ window.Jumper = window.Jumper || {};
   }
 
   // Свечение от горизонта по земле (режим Liquid Glass): под линией горизонта
-  // идут горизонтальные линии — первая самая яркая (как нижняя полоска неба),
-  // каждая следующая прозрачнее, а расстояние между ними растёт (перспектива).
-  // Линии привязаны к горизонту и едут вместе с ним, а с высотой шарика
-  // гаснут вместе с землёй. Слой — поверх заливки, полос шкалы и тени, но
-  // под сеткой.
+  // идут горизонтальные полосы — свет, который горизонт отдаёт на землю.
+  // Полосы стоят в промежутках шкалы высоты: свет и шкала — одна структура,
+  // поэтому полосы не скользят друг по другу (иначе при прыжке рябят в
+  // глазах). Яркость у всех полос одна — различаются они толщиной: у
+  // горизонта толще, вниз тоньше. Первая полоса лежит на самом горизонте и
+  // непрозрачна: она закрывает стык неба и земли, где без неё читалась
+  // тёмная полоса. Слой — поверх заливки, полос шкалы и тени, но под сеткой.
   function drawGroundGlow(cam, camX) {
     if (ui.visualMode !== 'liquid') return;
     const horizon = horizonWorldY(cam);
@@ -486,18 +529,57 @@ window.Jumper = window.Jumper || {};
     const dim = GROUND_GLOW_DARK_FLOOR + (1 - GROUND_GLOW_DARK_FLOOR) * dark;
     if (dim <= 0.002) return;
 
-    // Высота светового столба: от горизонта до нижней полосы. С высотой
-    // шарика столб растёт — нижняя полоса уходит вниз по экрану, а остальные
-    // стоят линейно между ней и горизонтом.
-    const span = GROUND_GLOW_SPAN_PX + GROUND_GLOW_SPAN_GROW_PX * skyRiseFactor();
+    // Полосы шкалы высоты: свет стоит в промежутках между ними.
+    const bands = heightStripeBands(cam);
+    if (!bands.length) return;
+    // Промежутки между полосами шкалы — сверху вниз (bands: снизу вверх).
+    const gaps = [];
+    for (let i = bands.length - 1; i > 0; i--) {
+      const top = bands[i].bottom;
+      const bottom = bands[i - 1].top;
+      if (bottom - top > 0.5) gaps.push({ top, bottom });
+    }
+
+    // Места полос света: первая — на горизонте, остальные — по одной в
+    // промежутке шкалы, сверху вниз. Толщина убывает вниз: у горизонта
+    // полоса самая толстая, нижняя — самая тонкая.
+    const slots = [];
+    const total = Math.min(GROUND_GLOW_LINES, gaps.length + 1);
+    let prevBottom = -Infinity;
+    for (let i = 0; i < total; i++) {
+      const width = Math.max(1, GROUND_GLOW_WIDTH_PX * Math.pow(GROUND_GLOW_WIDTH_SHRINK, i));
+      let y;
+      let h = width;
+      if (i === 0) {
+        // Первая полоса — на горизонте: стык неба и земли рисуется с
+        // полупрозрачностью, и без перекрытия на границе оставалась бы
+        // тёмная полоска в один пиксель.
+        y = horizon - 1;
+      } else {
+        const gap = gaps[i - 1];
+        if (!gap) break;
+        const size = gap.bottom - gap.top;
+        // Толщина не должна вылезать из промежутка: полоса света лежит
+        // между полосами шкалы, а не поверх них.
+        h = Math.min(width, size * 0.6);
+        // По центру промежутка, но не ближе к предыдущей полосе, чем на
+        // пиксель: иначе полосы сливаются в одну.
+        y = (gap.top + gap.bottom) / 2 - h / 2;
+        if (y < prevBottom + 1) y = prevBottom + 1;
+      }
+      if (y > viewH) break;
+      slots.push({ y, h });
+      prevBottom = y + h;
+    }
+    if (!slots.length) return;
 
     ctx.save();
-    ctx.fillStyle = GROUND_GLOW_COLOR;
     // Непрерывная подсветка: земля сразу под горизонтом светлеет, поэтому
     // между горизонтом и светом не остаётся тёмной полосы. Градиент
     // затухает вниз, до него полосы не достают. Высота подсветки не меньше
     // столба полос — иначе в прыжке нижние полосы оказались бы за подсветкой.
-    const fadeH = Math.max(GROUND_GLOW_FADE_PX, span);
+    const lastSlot = slots[slots.length - 1];
+    const fadeH = Math.max(GROUND_GLOW_FADE_PX, lastSlot.y + lastSlot.h - horizon);
     if (GROUND_GLOW_FADE_PX > 0 && GROUND_GLOW_FADE_ALPHA > 0) {
       const fadeAlpha = Math.min(1, GROUND_GLOW_FADE_ALPHA * dim);
       const fade = ctx.createLinearGradient(0, horizon, 0, horizon + fadeH);
@@ -506,28 +588,13 @@ window.Jumper = window.Jumper || {};
       ctx.fillStyle = fade;
       ctx.fillRect(camX, horizon, viewW, fadeH);
     }
-    // Полосы стоят линейно от горизонта до нижней: самая верхняя — на
-    // горизонте, самая нижняя — внизу столба. Первая полоса ложится на
-    // пиксель выше горизонта: стык неба и земли рисуется с
-    // полупрозрачностью, и без перекрытия на границе оставалась бы тёмная
-    // полоска в один пиксель.
+    // Сами полосы света: первая непрозрачная (свет у самой линии горизонта
+    // не гаснет вместе с землёй), остальные одинаковой яркости.
     ctx.fillStyle = GROUND_GLOW_COLOR;
-    const last = GROUND_GLOW_LINES - 1;
-    let alpha = GROUND_GLOW_ALPHA_TOP;
-    for (let i = 0; i < GROUND_GLOW_LINES; i++) {
-      if (alpha <= 0.002) break;
-      const t = last > 0 ? i / last : 0;
-      const y = (horizon - 1) + t * span;
-      if (y > viewH) break;
-      // Толщина убывает вниз: у горизонта полоса самая толстая, нижняя —
-      // самая тонкая.
-      const width = Math.max(1, GROUND_GLOW_WIDTH_PX * Math.pow(GROUND_GLOW_WIDTH_SHRINK, i));
-      // Первая полоса непрозрачная: свет у самой линии горизонта не гаснет
-      // вместе с землёй, иначе под горизонтом снова появлялась бы тёмная
-      // полоса.
-      ctx.globalAlpha = Math.min(1, i === 0 ? alpha : alpha * dim);
-      ctx.fillRect(camX, y, viewW, width);
-      alpha *= GROUND_GLOW_ALPHA_STEP;
+    for (let i = 0; i < slots.length; i++) {
+      const slot = slots[i];
+      ctx.globalAlpha = i === 0 ? 1 : Math.min(1, dim);
+      ctx.fillRect(camX, slot.y, viewW, slot.h);
     }
     ctx.globalAlpha = 1;
     ctx.restore();
