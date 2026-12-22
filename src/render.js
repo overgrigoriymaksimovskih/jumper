@@ -29,22 +29,25 @@ window.Jumper = window.Jumper || {};
   // Цветов на один больше, чем отрезков: это ступени затухания.
   // Оба конца прозрачные: лента гаснет и у шарика, и на конце следа.
   // У шарика гаснет долго: переход занимает пять отрезков из восьми.
-  // Вся лента прозрачная: пик 0.45, конец следа растворяется в нить.
+  // Вся лента втрое прозрачнее: пик 0.15, конец следа — в нить.
   const TRAIL_PALETTE = (Jumper.config.TRAIL_SEGMENT_COLORS || []).length >= 4
     ? Jumper.config.TRAIL_SEGMENT_COLORS
     : [
       'rgba(64, 52, 255, 0)',
-      'rgba(74, 54, 255, 0.03)',
-      'rgba(88, 58, 255, 0.12)',
-      'rgba(106, 62, 255, 0.45)',
-      'rgba(128, 68, 253, 0.40)',
-      'rgba(156, 76, 251, 0.29)',
-      'rgba(188, 86, 248, 0.16)',
-      'rgba(222, 104, 246, 0.05)',
+      'rgba(74, 54, 255, 0.01)',
+      'rgba(88, 58, 255, 0.04)',
+      'rgba(106, 62, 255, 0.15)',
+      'rgba(128, 68, 253, 0.13)',
+      'rgba(156, 76, 251, 0.10)',
+      'rgba(188, 86, 248, 0.05)',
+      'rgba(222, 104, 246, 0.02)',
       'rgba(255, 196, 246, 0)',
     ];
   // Половина ширины ленты у шарика — доля радиуса шарика.
   const TRAIL_WIDTH_RATIO = Jumper.config.TRAIL_WIDTH_RATIO || 0.72;
+  // Тонкое ядро хвоста: тот же след, но втрое уже. Рисуется поверх
+  // широкого призрачного шлейфа — получается нить внутри ореола.
+  const TRAIL_CORE_WIDTH_RATIO = Jumper.config.TRAIL_CORE_WIDTH_RATIO || 0.24;
   // Насколько круто лента сужается к хвосту.
   const TRAIL_TAPER_POWER = Jumper.config.TRAIL_TAPER_POWER || 1.2;
 
@@ -1706,12 +1709,24 @@ window.Jumper = window.Jumper || {};
   // получается ровным, без «ступенек» на стыках.
   // Затухание плавное: отрезок заливается кэшированным градиентом, и на
   // стыке отрезков цвет совпадает — полос не видно.
+  // Хвост — две ленты по одному следу: широкая призрачная (шлейф) и
+  // тонкое ядро втрое уже, нарисованное поверх.
   function drawTrail(cam) {
     if (ui.trailCount < 2) return;
 
     const n = buildTrailSpine();
     if (n < 2) return;
 
+    // Шлейф: вся ширина.
+    drawTrailRibbon(cam, n, 1);
+    // Ядро: тот же след, но втрое уже.
+    const coreScale = TRAIL_CORE_WIDTH_RATIO / TRAIL_WIDTH_RATIO;
+    if (coreScale > 0.02 && coreScale < 0.98) drawTrailRibbon(cam, n, coreScale);
+  }
+
+  // Рисует одну ленту хвоста по готовой оси. widthScale — доля от
+  // полной ширины (1 — шлейф, 1/3 — тонкое ядро).
+  function drawTrailRibbon(cam, n, widthScale) {
     const segs = Math.min(TRAIL_SEGMENTS, n - 1);
     const grads = TRAIL_GRADIENTS;
 
@@ -1748,7 +1763,7 @@ window.Jumper = window.Jumper || {};
       for (let i = from; i <= to; i++) {
         const px = trailX[i] - ax;
         const py = trailY[i] - ay;
-        const w = trailW[i];
+        const w = trailW[i] * widthScale;
         const nx = trailNX[i];
         const ny = trailNY[i];
         ctx.lineTo(
@@ -1760,7 +1775,7 @@ window.Jumper = window.Jumper || {};
       for (let i = to; i >= from; i--) {
         const px = trailX[i] - ax;
         const py = trailY[i] - ay;
-        const w = trailW[i];
+        const w = trailW[i] * widthScale;
         const nx = trailNX[i];
         const ny = trailNY[i];
         ctx.lineTo(
