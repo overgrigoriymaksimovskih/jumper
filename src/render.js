@@ -130,11 +130,12 @@ window.Jumper = window.Jumper || {};
   // только у горизонта, ниже он уже не нужен.
   const GROUND_GLOW_LINES = 6;
   // Прозрачность самой яркой линии (первой, у горизонта) и во сколько раз
-  // прозрачность падает на каждой следующей. Первая полоса — самая яркая:
-  // она лежит на самой линии горизонта, где земля ещё темнее неба, и
-  // без неё под горизонтом читалась тёмная полоса. Дальше затухание
-  // быстрое — иначе свечение расползается по земле и становится навязчивым.
-  const GROUND_GLOW_ALPHA_TOP = 0.85;
+  // прозрачность падает на каждой следующей. Первая полоса — самая яркая и
+  // **непрозрачная**: она лежит на самой линии горизонта, где земля ещё
+  // темнее неба, и без неё под горизонтом читалась тёмная полоса. Дальше
+  // затухание быстрое — иначе свечение расползается по земле и становится
+  // навязчивым.
+  const GROUND_GLOW_ALPHA_TOP = 1;
   const GROUND_GLOW_ALPHA_STEP = 0.72;
   // Расстояние от горизонта до первой линии (в мировых пикселях) и во
   // сколько раз оно растёт к следующей линии: полосы собраны у горизонта,
@@ -496,16 +497,21 @@ window.Jumper = window.Jumper || {};
       ctx.fillRect(camX, horizon, viewW, GROUND_GLOW_FADE_PX);
     }
     // Первая полоса свечения начинается ровно на горизонте — свет от него
-    // ложится на землю без зазора.
+    // ложится на землю без зазора. Она непрозрачная: свет у самой линии
+    // горизонта не гаснет вместе с землёй, иначе под горизонтом снова
+    // появлялась бы тёмная полоса.
     ctx.fillStyle = GROUND_GLOW_COLOR;
-    let y = horizon;
+    // Первая полоса ложится на пиксель выше горизонта: стык неба и земли
+    // рисуется с полупрозрачностью, и без перекрытия на границе оставалась
+    // бы тёмная полоска в один пиксель.
+    let y = horizon - 1;
     let step = GROUND_GLOW_STEP_PX;
-    let alpha = GROUND_GLOW_ALPHA_TOP * dim;
+    let alpha = GROUND_GLOW_ALPHA_TOP;
     for (let i = 0; i < GROUND_GLOW_LINES; i++) {
       if (alpha <= 0.002) break;
       if (y > viewH) break;
       const width = Math.max(1, GROUND_GLOW_WIDTH_PX - i * 0.2);
-      ctx.globalAlpha = Math.min(1, alpha);
+      ctx.globalAlpha = Math.min(1, i === 0 ? alpha : alpha * dim);
       ctx.fillRect(camX, y, viewW, width);
       y += step;
       step *= GROUND_GLOW_GROW;
@@ -1813,7 +1819,9 @@ window.Jumper = window.Jumper || {};
     }
   }
 
-  // Рисует радиус разрушения вокруг шарика.
+  // Рисует радиус разрушения вокруг шарика. Круг рисуется **под шариком**,
+  // поэтому видна только та его часть, что выходит за радиус шарика: пока
+  // радиус удара меньше шарика, круг не виден вовсе.
   function drawPowerIndicator(cam) {
     if (fx.purpleActive) return;
     ctx.beginPath();
@@ -2369,6 +2377,9 @@ window.Jumper = window.Jumper || {};
     drawTrail(cam);
     drawAbilityMarks(cam);
     drawAbilityPending(cam);
+    // Радиус удара — под шариком: видна только часть круга, вышедшая за
+    // радиус шарика.
+    drawPowerIndicator(cam);
     drawBall(cam);
     drawAbilityLightning(cam);
     drawMiniBalls(cam);
@@ -2379,7 +2390,6 @@ window.Jumper = window.Jumper || {};
     drawBonuses(cam);
     drawJumpDots(cam);
     drawPurpleIndicator(cam);
-    drawPowerIndicator(cam);
     Jumper.boxes.bomb.drawStun(cam);
     Jumper.boxes.white.drawWhiteDot(cam);
     Jumper.boxes.white.drawDrill(cam);
