@@ -146,6 +146,13 @@ window.Jumper = window.Jumper || {};
   // Насколько свечение тускнеет вместе с землёй: полностью гаснуть ему
   // не надо — это свет самого горизонта.
   const GROUND_GLOW_DARK_FLOOR = 0.6;
+  // Непрерывная мягкая подсветка земли у горизонта: градиент от линии
+  // горизонта вниз, без разрывов. Он нужен, чтобы переход от тёмной земли
+  // к свету на горизонте был плавным — отдельные полосы оставляли бы
+  // между собой тёмные просветы, и под горизонтом читалась бы тёмная полоса.
+  // Высота подсветки в мировых пикселях и её прозрачность у горизонта.
+  const GROUND_GLOW_FADE_PX = 64;
+  const GROUND_GLOW_FADE_ALPHA = 0.45;
 
   // Цвет с прозрачностью: #rrggbb (или #rgb) → rgba().
   function hexToRgba(hex, alpha) {
@@ -463,8 +470,20 @@ window.Jumper = window.Jumper || {};
 
     ctx.save();
     ctx.fillStyle = GROUND_GLOW_COLOR;
+    // Непрерывная подсветка: земля сразу под горизонтом светлеет, поэтому
+    // между горизонтом и светом не остаётся тёмной полосы. Градиент
+    // затухает вниз, до него полосы не достают.
+    if (GROUND_GLOW_FADE_PX > 0 && GROUND_GLOW_FADE_ALPHA > 0) {
+      const fadeAlpha = Math.min(1, GROUND_GLOW_FADE_ALPHA * dim);
+      const fade = ctx.createLinearGradient(0, horizon, 0, horizon + GROUND_GLOW_FADE_PX);
+      fade.addColorStop(0, hexToRgba(GROUND_GLOW_COLOR, fadeAlpha));
+      fade.addColorStop(1, hexToRgba(GROUND_GLOW_COLOR, 0));
+      ctx.fillStyle = fade;
+      ctx.fillRect(camX, horizon, viewW, GROUND_GLOW_FADE_PX);
+    }
     // Первая полоса свечения начинается ровно на горизонте — свет от него
     // ложится на землю без зазора.
+    ctx.fillStyle = GROUND_GLOW_COLOR;
     let y = horizon;
     let step = GROUND_GLOW_STEP_PX;
     let alpha = GROUND_GLOW_ALPHA_TOP * dim;
