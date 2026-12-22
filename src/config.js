@@ -1024,9 +1024,9 @@ Jumper.ctx = Jumper.canvas ? Jumper.canvas.getContext('2d', { alpha: false }) : 
   // Кольцо концентрично с шаром и целиком помещается на нём: внешний радиус
   // меньше радиуса шарика, поэтому шкала лежит на самом шаре. Размеры заданы
   // долями радиуса шарика: индикатор масштабируется вместе с ним.
-  const JUMP_GAUGE_RADIUS_RATIO = 0.7;
+  const JUMP_GAUGE_RADIUS_RATIO = 0.8;
   const JUMP_GAUGE_WIDTH_RATIO = 0.28;
-  const JUMP_GAUGE_SECTOR_GAP_DEG = 8;
+  const JUMP_GAUGE_SECTOR_GAP_DEG = 12;
   const COLOR_INDICATOR = '#ffd34e';
   const COLOR_BONUS_BG = 'rgba(16, 20, 25, 0.85)';
   // Абилка «молния»: метки с молнией.

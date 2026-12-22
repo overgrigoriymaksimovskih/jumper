@@ -11,9 +11,9 @@ window.Jumper = window.Jumper || {};
 
   // Настройки кольцевой шкалы прыжков. Читаются с запасом: из старого
   // кэша config.js их может не быть (смешанный кэш — см. AGENTS.md).
-  const JUMP_GAUGE_RADIUS_RATIO = Jumper.config.JUMP_GAUGE_RADIUS_RATIO || 0.7;
+  const JUMP_GAUGE_RADIUS_RATIO = Jumper.config.JUMP_GAUGE_RADIUS_RATIO || 0.8;
   const JUMP_GAUGE_WIDTH_RATIO = Jumper.config.JUMP_GAUGE_WIDTH_RATIO || 0.28;
-  const JUMP_GAUGE_SECTOR_GAP_DEG = Jumper.config.JUMP_GAUGE_SECTOR_GAP_DEG || 8;
+  const JUMP_GAUGE_SECTOR_GAP_DEG = Jumper.config.JUMP_GAUGE_SECTOR_GAP_DEG || 12;
 
   // Настройки кругов взрыва читаются с запасом: из старого кэша config.js
   // их может не быть (смешанный кэш — см. AGENTS.md).
