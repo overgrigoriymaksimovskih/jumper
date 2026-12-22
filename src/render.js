@@ -19,6 +19,7 @@ window.Jumper = window.Jumper || {};
   const BLAST_CIRCLE_ALPHA = Jumper.config.BLAST_CIRCLE_ALPHA || [1.45, 1.15, 0.9];
   const BLAST_FILL_ALPHA = Jumper.config.BLAST_FILL_ALPHA || 0.1;
   const BLAST_RING_ALPHA = Jumper.config.BLAST_RING_ALPHA || 0.5;
+  const BLAST_RING_WIDTH_PX = Jumper.config.BLAST_RING_WIDTH_PX || null;
   const BLAST_RING_SHARE = Jumper.config.BLAST_RING_SHARE || [0.07, 0.19, 0.3];
   const BLAST_FADE_IN_SHARE = Jumper.config.BLAST_FADE_IN_SHARE || 0.12;
   const COLOR_BLAST = Jumper.config.COLOR_BLAST || '#ffffff';
@@ -1496,12 +1497,22 @@ window.Jumper = window.Jumper || {};
         ctx.fill();
 
         // Яркий край: кольцо по краю круга (заливкой, без обводки).
-        // Толщина у каждого круга своя: большое кольцо тоньше, иначе
-        // оно выглядит толстым пятном, а не волной.
-        const ringShare = Array.isArray(BLAST_RING_SHARE)
-          ? BLAST_RING_SHARE[i]
-          : BLAST_RING_SHARE;
-        const inner = Math.max(0, radius * (1 - (ringShare || 0.16)));
+        // Толщина — в пикселях, а не доля радиуса: за время жизни кольца
+        // она постоянна, меняется только радиус. У каждого круга своя
+        // толщина: большое кольцо тоньше, среднее и маленькое — толще.
+        let inner;
+        if (BLAST_RING_WIDTH_PX) {
+          const width = Array.isArray(BLAST_RING_WIDTH_PX)
+            ? BLAST_RING_WIDTH_PX[i]
+            : BLAST_RING_WIDTH_PX;
+          inner = Math.max(0, radius - (width || 0));
+        } else {
+          // Старый кэш config.js: толщина была долей радиуса.
+          const ringShare = Array.isArray(BLAST_RING_SHARE)
+            ? BLAST_RING_SHARE[i]
+            : BLAST_RING_SHARE;
+          inner = Math.max(0, radius * (1 - (ringShare || 0.16)));
+        }
         ctx.globalAlpha = BLAST_RING_ALPHA * wave;
         ctx.beginPath();
         ctx.arc(x, y, radius, 0, Math.PI * 2);
