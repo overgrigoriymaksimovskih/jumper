@@ -96,6 +96,11 @@ window.Jumper = window.Jumper || {};
     // круглая: радиус берём по большей полуоси, чтобы круг накрыл всю
     // разрушенную область.
     spawnBlast(cx, cy, Math.max(rx, ry));
+    // Удар основного шарика по блокам — сигнал для мини-шаров: в этот же
+    // момент взрываются все они разом (летящие и уже севшие).
+    if (Jumper.boxes && Jumper.boxes.miniballs && Jumper.boxes.miniballs.explodeMiniBalls) {
+      Jumper.boxes.miniballs.explodeMiniBalls();
+    }
   }
 
   // Убирает блоки в круге вокруг клетки (col, row) и показывает область

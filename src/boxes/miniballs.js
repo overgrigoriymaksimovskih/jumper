@@ -37,28 +37,59 @@ window.Jumper = window.Jumper || {};
         vx: fx.miniBallDirX * s,
         vy: fx.miniBallDirY * s,
         airborne: true,
+        // Шар ещё летит. Севший шар ждёт удара основного шарика.
+        landed: false,
+        // Клетка, в центре которой будет взрыв.
+        blastCol: 0,
+        blastRow: 0,
         blastCells: miniBallBlastCells(),
       });
       fx.miniBallTimer += MINI_BALL_SPAWN_STEP_MS;
     }
   }
 
-  // Ищет блок, которого касается падающий мини-шар.
+  // Ищет самый верхний блок, которого касается падающий мини-шар.
+  // Из всех пересечённых берётся верхний: по нему шар и сядет.
   function findBlock(mb) {
+    let hit = null;
     for (const b of level.blocks) {
       const horiz = mb.x + mb.radius > b.x && mb.x - mb.radius < b.x + b.width;
       const vert = mb.y + mb.radius >= b.y && mb.y - mb.radius <= b.y + b.height;
-      if (horiz && vert) return b;
+      if (!horiz || !vert) continue;
+      if (!hit || b.y < hit.y) hit = b;
     }
-    return null;
+    return hit;
+  }
+
+  // Мини-шар сел: он больше не летит и ждёт удара основного шарика.
+  // Отскока нет: шар остаётся ровно там, где коснулся (блока или земли).
+  function landMiniBall(mb, block) {
+    const cell = Jumper.utils.cellSize();
+    mb.landed = true;
+    mb.vx = 0;
+    mb.vy = 0;
+    if (block) {
+      // Сел на блок: стоит на его верхней грани, взрыв будет в этом блоке.
+      mb.y = block.y - mb.radius;
+      mb.blastCol = Math.round(block.x / cell);
+      mb.blastRow = Math.round((block.y - world.groundTopY) / cell);
+      return;
+    }
+    // Блока под ним нет: шар лёг на землю, у подножия стены.
+    mb.y = world.groundY - mb.radius;
+    mb.blastCol = Math.round(mb.x / cell);
+    mb.blastRow = Math.round((mb.y - world.groundTopY) / cell);
   }
 
   // Обновляет полёт мини-шаров и их столкновения.
-  // Мини-шар взрывается сразу, как только коснулся блока: ждать приземления
-  // основного шарика не нужно, никакого таймера взрыва тоже.
+  // Мини-шар сам не взрывается: он садится на блок и ждёт, пока основной
+  // шарик ударит по блокам — тогда взрываются все мини-шары разом.
   function updateMiniBalls() {
     for (let i = fx.miniBalls.length - 1; i >= 0; i--) {
       const mb = fx.miniBalls[i];
+      // Севший шар ждёт взрыва и больше не летит.
+      if (mb.landed) continue;
+
       mb.vy += GRAVITY;
       if (mb.vy > MAX_FALL_SPEED) mb.vy = MAX_FALL_SPEED;
       mb.x += mb.vx;
@@ -70,19 +101,40 @@ window.Jumper = window.Jumper || {};
       if (mb.vy >= 0) {
         const hit = findBlock(mb);
         if (hit) {
-          // Взрыв на месте касания: круглый кратер и белая область взрыва.
-          Jumper.combat.destroyWithNeighbors(hit, mb.blastCells);
-          fx.miniBalls.splice(i, 1);
+          // Мини-шар не отскакивает и не взрывается: он остаётся там,
+          // где коснулся блока, и ждёт удара основного шарика.
+          landMiniBall(mb, hit);
           continue;
         }
       }
 
       if (mb.y - mb.radius > world.canvasH) {
-        // Упал ниже дна: исчезает, ничего не разрушая.
-        fx.miniBalls.splice(i, 1);
+        // Упал ниже дна: остаётся лежать на земле.
+        landMiniBall(mb, null);
       }
     }
   }
 
-  Jumper.boxes.miniballs = { spawnMiniBalls, updateMiniBallQueue, updateMiniBalls };
+  // Взрывает все мини-шары разом. Вызывается в тот момент, когда основной
+  // шарик бьёт по блокам: удар и взрывы мини-шаров происходят вместе.
+  function explodeMiniBalls() {
+    if (fx.miniBalls.length === 0) return;
+    for (const mb of fx.miniBalls) {
+      if (mb.landed) {
+        // Сел на блок: взрыв в клетке этого блока.
+        Jumper.combat.blastAroundCell(mb.blastCol, mb.blastRow, mb.blastCells);
+      } else {
+        // Ещё летит: взрыв там, где шар находится сейчас.
+        Jumper.combat.blastAtPoint(mb.x, mb.y, mb.blastCells);
+      }
+    }
+    fx.miniBalls.length = 0;
+  }
+
+  Jumper.boxes.miniballs = {
+    spawnMiniBalls,
+    updateMiniBallQueue,
+    updateMiniBalls,
+    explodeMiniBalls,
+  };
 })();

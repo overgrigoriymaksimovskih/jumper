@@ -19,7 +19,7 @@ window.Jumper = window.Jumper || {};
   const BLAST_CIRCLE_ALPHA = Jumper.config.BLAST_CIRCLE_ALPHA || [1.45, 1.15, 0.9];
   const BLAST_FILL_ALPHA = Jumper.config.BLAST_FILL_ALPHA || 0.1;
   const BLAST_RING_ALPHA = Jumper.config.BLAST_RING_ALPHA || 0.5;
-  const BLAST_RING_SHARE = Jumper.config.BLAST_RING_SHARE || [0.07, 0.11, 0.17];
+  const BLAST_RING_SHARE = Jumper.config.BLAST_RING_SHARE || [0.07, 0.16, 0.26];
   const BLAST_FADE_IN_SHARE = Jumper.config.BLAST_FADE_IN_SHARE || 0.12;
   const COLOR_BLAST = Jumper.config.COLOR_BLAST || '#ffffff';
 
