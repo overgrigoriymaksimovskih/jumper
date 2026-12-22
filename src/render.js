@@ -481,17 +481,18 @@ window.Jumper = window.Jumper || {};
   // Прозрачности линий сетки: считаются один раз на карту (по её ширине) и
   // дальше не меняются — линия остаётся такой же, когда камера едет вбок.
   // У середины карты — GRID_ALPHA (100 %, непрозрачная), у краёв зоны
-  // профиля — ноль (полностью прозрачная), между ними линейно. Зона
-  // профиля — фиксированное число шагов сетки (GRID_PROFILE_STEPS), а не
-  // доля от ширины карты: карта растёт с уровнем (50 → 300 клеток), и при
-  // старом правиле линий у горизонта на поздних уровнях было в разы
-  // больше, чем на первом. Ключ кэша — ширина карты, шаг, максимальная
-  // прозрачность и ширина зоны, поэтому при смене уровня или настройки
-  // всё пересчитывается.
+  // профиля — ноль (полностью прозрачная), между ними по степени спада
+  // GRID_ALPHA_FALLOFF: 1 — линейно, 2 — прозрачность растёт к краям вдвое
+  // медленнее (в середине зоны 25 % вместо 50 %). Зона профиля — фиксированное
+  // число шагов сетки (GRID_PROFILE_STEPS), а не доля от ширины карты: карта
+  // растёт с уровнем (50 → 300 клеток), и при старом правиле линий у
+  // горизонта на поздних уровнях было в разы больше, чем на первом. Ключ
+  // кэша — ширина карты, шаг, максимальная прозрачность, ширина зоны и
+  // степень спада, поэтому при смене уровня или настройки всё пересчитывается.
   const gridAlphaCache = { key: '', alphas: {} };
 
-  function gridLineAlpha(index, mapW, cell, maxAlpha, profileHalf) {
-    const key = mapW + '|' + cell + '|' + maxAlpha + '|' + profileHalf;
+  function gridLineAlpha(index, mapW, cell, maxAlpha, profileHalf, falloff) {
+    const key = mapW + '|' + cell + '|' + maxAlpha + '|' + profileHalf + '|' + falloff;
     if (gridAlphaCache.key !== key) {
       gridAlphaCache.key = key;
       gridAlphaCache.alphas = {};
@@ -501,7 +502,9 @@ window.Jumper = window.Jumper || {};
     if (a === undefined) {
       // Половина зоны профиля: фиксированное число шагов сетки.
       const off = Math.min(1, Math.abs(index * cell - mapW / 2) / profileHalf);
-      a = maxAlpha * (1 - off);
+      // Прозрачность растёт к краям зоны как off^falloff: чем больше
+      // степень, тем позже линия догасает.
+      a = maxAlpha * (1 - Math.pow(off, falloff));
       alphas[index] = a;
     }
     return a;
@@ -549,6 +552,10 @@ window.Jumper = window.Jumper || {};
       ? Jumper.config.GRID_GLOW_ALPHA : 0.22;
     const alphaCenter = typeof Jumper.config.GRID_ALPHA === 'number'
       ? Jumper.config.GRID_ALPHA : 1;
+    // Степень спада прозрачности к краям зоны: 1 — линейно, 2 —
+    // прозрачность растёт вдвое медленнее.
+    const alphaFalloff = typeof Jumper.config.GRID_ALPHA_FALLOFF === 'number'
+      && Jumper.config.GRID_ALPHA_FALLOFF > 0 ? Jumper.config.GRID_ALPHA_FALLOFF : 2;
 
     const viewW = world.canvasW;
     const viewH = world.canvasH;
@@ -616,9 +623,10 @@ window.Jumper = window.Jumper || {};
 
       // Прозрачность линии: своя у каждой и задаётся один раз — по
       // положению линии в мире. У середины карты — GRID_ALPHA (100 %),
-      // у краёв зоны профиля — ноль, между ними линейно. Камера на это
-      // не влияет: линия остаётся такой же, когда мы едем вбок.
-      const a = gridLineAlpha(i, mapW, cell, alphaCenter, profileHalf);
+      // у краёв зоны профиля — ноль, между ними по степени спада
+      // GRID_ALPHA_FALLOFF. Камера на это не влияет: линия остаётся такой
+      // же, когда мы едем вбок.
+      const a = gridLineAlpha(i, mapW, cell, alphaCenter, profileHalf, alphaFalloff);
       if (a <= 0.001) continue;
 
       // Свечение: широкий бледный клин по той же траектории, потом узкий
