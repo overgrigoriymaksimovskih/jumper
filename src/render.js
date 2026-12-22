@@ -536,7 +536,7 @@ window.Jumper = window.Jumper || {};
     // промежуточный вариант: линии идут к горизонту, но не в одну точку —
     // их верх расходится вдоль горизонта.
     const farRatio = typeof Jumper.config.GRID_FAR_RATIO === 'number'
-      ? Jumper.config.GRID_FAR_RATIO : 0.35;
+      ? Jumper.config.GRID_FAR_RATIO : 0.12;
     const lineWidth = typeof Jumper.config.GRID_LINE_WIDTH === 'number' && Jumper.config.GRID_LINE_WIDTH > 0
       ? Jumper.config.GRID_LINE_WIDTH : 1.5;
     const glowWidth = typeof Jumper.config.GRID_GLOW_WIDTH === 'number' && Jumper.config.GRID_GLOW_WIDTH > 0
@@ -767,7 +767,7 @@ window.Jumper = window.Jumper || {};
     // горизонта (GRID_FAR_RATIO). Вершина тени считается по тому же
     // правилу — иначе тень указывает туда, где линий нет.
     const farRatio = typeof Jumper.config.GRID_FAR_RATIO === 'number'
-      ? Jumper.config.GRID_FAR_RATIO : 0.35;
+      ? Jumper.config.GRID_FAR_RATIO : 0.12;
 
     ctx.save();
     ctx.globalAlpha = alpha;
