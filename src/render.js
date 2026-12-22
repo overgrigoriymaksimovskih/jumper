@@ -130,9 +130,11 @@ window.Jumper = window.Jumper || {};
   // только у горизонта, ниже он уже не нужен.
   const GROUND_GLOW_LINES = 6;
   // Прозрачность самой яркой линии (первой, у горизонта) и во сколько раз
-  // прозрачность падает на каждой следующей. Затухание быстрое — иначе
-  // свечение расползается по земле и становится навязчивым.
-  const GROUND_GLOW_ALPHA_TOP = 0.55;
+  // прозрачность падает на каждой следующей. Первая полоса — самая яркая:
+  // она лежит на самой линии горизонта, где земля ещё темнее неба, и
+  // без неё под горизонтом читалась тёмная полоса. Дальше затухание
+  // быстрое — иначе свечение расползается по земле и становится навязчивым.
+  const GROUND_GLOW_ALPHA_TOP = 0.85;
   const GROUND_GLOW_ALPHA_STEP = 0.72;
   // Расстояние от горизонта до первой линии (в мировых пикселях) и во
   // сколько раз оно растёт к следующей линии: полосы собраны у горизонта,
@@ -153,6 +155,11 @@ window.Jumper = window.Jumper || {};
   // Высота подсветки в мировых пикселях и её прозрачность у горизонта.
   const GROUND_GLOW_FADE_PX = 64;
   const GROUND_GLOW_FADE_ALPHA = 0.45;
+  // Насколько верхняя (самая верхняя) полоса шкалы высоты отодвинута от
+  // горизонта в Liquid Glass (в мировых пикселях). В обычном режиме полоса
+  // стоит ровно на горизонте, а в Liquid Glass тёмно-синяя полоса на самом
+  // горизонте давала тёмную полосу там, где должен быть свет.
+  const GROUND_TOP_STRIPE_GAP_PX = 12;
 
   // Цвет с прозрачностью: #rrggbb (или #rgb) → rgba().
   function hexToRgba(hex, alpha) {
@@ -425,8 +432,15 @@ window.Jumper = window.Jumper || {};
       // В старой раскладке доли нет — тогда полосы едут целиком.
       const parallax = typeof band.parallax === 'number' ? band.parallax : 1;
       const shift = layout.length > 1 ? riseShift * (i / (layout.length - 1)) : 0;
-      const bottom = base - band.offset + stripeCam * parallax - shift;
-      const top = bottom - band.height;
+      let bottom = base - band.offset + stripeCam * parallax - shift;
+      let top = bottom - band.height;
+      // В Liquid Glass верхняя полоса шкалы отодвинута от горизонта: самая
+      // верхняя, тёмно-синяя полоса стояла ровно на линии горизонта и
+      // давала там тёмную полосу — а у горизонта должен быть свет.
+      if (isLiquid && i === layout.length - 1 && GROUND_TOP_STRIPE_GAP_PX > 0) {
+        bottom += GROUND_TOP_STRIPE_GAP_PX;
+        top += GROUND_TOP_STRIPE_GAP_PX;
+      }
       // Полоса целиком выше кадра: дальше полосы тоже нет.
       if (bottom <= 0) break;
       // Полоса целиком ниже кадра: пропускаем её.
