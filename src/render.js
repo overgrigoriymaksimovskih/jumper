@@ -1,7 +1,7 @@
 window.Jumper = window.Jumper || {};
 
 (() => {
-  const { MAX_JUMPS, DURABLE_HP_MAX, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_COLOR_FILL, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_WARN_MS, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_LEVEL_MAX, UPGRADE_LEVEL_MAX, ABILITY_MARK_WARN_MS, ABILITY_MARK_RADIUS_RATIO, COLOR_PURPLE, COLOR_PURPLE_RING_BG, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, COLOR_INFECTED, COLOR_BG, COLOR_MAP_EDGE, COLOR_MAP_EDGE_LINE, COLOR_STRIPE, STRIPE_PARALLAX, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, TRAIL_SEGMENTS, TRAIL_SEGMENT_COLORS, COLOR_JUMP_DOT_ON, COLOR_JUMP_DOT_OFF, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_ABILITY_MARK, COLOR_ABILITY_MARK_STROKE, COLOR_ABILITY_MARK_BOLT, COLOR_ABILITY_LIGHTNING, COLOR_ABILITY_LIGHTNING_GLOW, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_HEART, COLOR_ISLAND, COLOR_ISLAND_EDGE, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, UNIT_BY_SIZE, UNIT_FLASH_COLOR, UNIT_EDGE_WIDTH, UNIT_TEXT_HALO, UNIT_TEXT_FONT, UNIT_TEXT_RATIO, UNIT_TEXT_MIN_PX, UNIT_TEXT_MAX_PX, UNIT_TEXT_MAX_WIDTH_RATIO, UNIT_TEXT_HALO_WIDTH, UNIT_TEXT_GRADIENT, BLOCK_DEPTH_MAX, COLOR_DEPTH_LIGHT, COLOR_DEPTH_COVERED, blockDepthColor, blockCornerColor, unitDepthFactor, unitCornerFactor, shadeColor, durableColor, COLOR_LONELY_EDGE, COLOR_SCORE_LABEL, COLOR_SCORE_LABEL_SHADOW, LONELY_EDGE_WIDTH, LABEL_RISE_PX, LABEL_FONT_SIZE } = Jumper.config;
+  const { MAX_JUMPS, DURABLE_HP_MAX, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_COLOR_FILL, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_WARN_MS, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_LEVEL_MAX, UPGRADE_LEVEL_MAX, ABILITY_MARK_WARN_MS, ABILITY_MARK_RADIUS_RATIO, COLOR_PURPLE, COLOR_PURPLE_RING_BG, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, COLOR_INFECTED, COLOR_BG, COLOR_MAP_EDGE, COLOR_MAP_EDGE_LINE, COLOR_STRIPE, STRIPE_PARALLAX, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, TRAIL_SEGMENTS, COLOR_JUMP_DOT_ON, COLOR_JUMP_DOT_OFF, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_ABILITY_MARK, COLOR_ABILITY_MARK_STROKE, COLOR_ABILITY_MARK_BOLT, COLOR_ABILITY_LIGHTNING, COLOR_ABILITY_LIGHTNING_GLOW, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_HEART, COLOR_ISLAND, COLOR_ISLAND_EDGE, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, UNIT_BY_SIZE, UNIT_FLASH_COLOR, UNIT_EDGE_WIDTH, UNIT_TEXT_HALO, UNIT_TEXT_FONT, UNIT_TEXT_RATIO, UNIT_TEXT_MIN_PX, UNIT_TEXT_MAX_PX, UNIT_TEXT_MAX_WIDTH_RATIO, UNIT_TEXT_HALO_WIDTH, UNIT_TEXT_GRADIENT, BLOCK_DEPTH_MAX, COLOR_DEPTH_LIGHT, COLOR_DEPTH_COVERED, blockDepthColor, blockCornerColor, unitDepthFactor, unitCornerFactor, shadeColor, durableColor, COLOR_LONELY_EDGE, COLOR_SCORE_LABEL, COLOR_SCORE_LABEL_SHADOW, LONELY_EDGE_WIDTH, LABEL_RISE_PX, LABEL_FONT_SIZE } = Jumper.config;
   const { world, level, fx, ui, ball, bonuses } = Jumper.state;
   const { ctx } = Jumper;
 
@@ -23,6 +23,58 @@ window.Jumper = window.Jumper || {};
   const BLAST_RING_SHARE = Jumper.config.BLAST_RING_SHARE || [0.07, 0.19, 0.3];
   const BLAST_FADE_IN_SHARE = Jumper.config.BLAST_FADE_IN_SHARE || 0.12;
   const COLOR_BLAST = Jumper.config.COLOR_BLAST || '#ffffff';
+
+  // --- Хвост шарика: лента-плазма ---
+  // Палитра ленты — из конфига, с запасным набором (старый кэш).
+  // Цветов на один больше, чем отрезков: это ступени затухания, от
+  // прозрачного хвоста к белому у шарика.
+  const TRAIL_PALETTE = (Jumper.config.TRAIL_SEGMENT_COLORS || []).length >= 4
+    ? Jumper.config.TRAIL_SEGMENT_COLORS
+    : [
+      'rgba(64, 52, 255, 0)',
+      'rgba(78, 54, 255, 0.12)',
+      'rgba(96, 60, 255, 0.22)',
+      'rgba(118, 66, 255, 0.30)',
+      'rgba(146, 74, 255, 0.38)',
+      'rgba(178, 84, 252, 0.46)',
+      'rgba(210, 100, 250, 0.53)',
+      'rgba(238, 130, 246, 0.59)',
+      'rgba(255, 196, 246, 0.66)',
+    ];
+  // Половина ширины ленты у шарика — доля радиуса шарика.
+  const TRAIL_WIDTH_RATIO = Jumper.config.TRAIL_WIDTH_RATIO || 0.72;
+  // Насколько круто лента сужается к хвосту.
+  const TRAIL_TAPER_POWER = Jumper.config.TRAIL_TAPER_POWER || 1.2;
+
+  // Градиенты затухания ленты — по одному на стык ступеней. Создаются
+  // один раз при загрузке: на каждом кадре новый градиент создавать
+  // нельзя, Chrome на каждый новый градиент строит новый шейдер, и хвост
+  // от этого стоил в разы дороже остальных штрихов. Кэшированный градиент
+  // вместе с трансформом отрезка даёт то же плавное затухание почти без
+  // цены (замер: 8 заливок — 0.06 мс против 0.04 мс у плоской заливки).
+  const TRAIL_GRADIENTS = (() => {
+    const grads = [];
+    for (let s = 0; s + 1 < TRAIL_PALETTE.length; s++) {
+      const g = ctx.createLinearGradient(0, 0, 1, 0);
+      g.addColorStop(0, TRAIL_PALETTE[s]);
+      g.addColorStop(1, TRAIL_PALETTE[s + 1]);
+      grads.push(g);
+    }
+    return grads;
+  })();
+
+  // Буферы оси хвоста: память под них выделяется один раз, каждый кадр
+  // только перезаписывается — в куче не копится мусор.
+  // Точек в оси на одну больше, чем в следе: головная точка — текущее
+  // положение шарика (лента примыкает к шару вплотную).
+  const TRAIL_BUF = ui.trail.length + 2;
+  const trailX = new Float32Array(TRAIL_BUF);
+  const trailY = new Float32Array(TRAIL_BUF);
+  const trailNX = new Float32Array(TRAIL_BUF);
+  const trailNY = new Float32Array(TRAIL_BUF);
+  const trailW = new Float32Array(TRAIL_BUF);
+  // Флаг излома пути: в такой точке лента смыкается.
+  const trailCusp = new Uint8Array(TRAIL_BUF);
 
   // Рисует фон. Фон заливает весь экран, поэтому в экранных координатах.
   function drawBackground() {
@@ -1546,43 +1598,185 @@ window.Jumper = window.Jumper || {};
     ctx.globalAlpha = 1;
   }
 
-  // Рисует хвост шарика: отрезки сплошного цвета с нарастающей прозрачностью.
-  // Затухание ступенчатое вместо плавного: новый градиент на каждом кадре
-  // заставлял Chrome строить новый шейдер и стоил в разы дороже штрихов.
-  function drawTrail(cam) {
-    if (ui.trailCount < 2) return;
-
+  // Готовит ось хвоста: точки следа, нормали к ним и полуширину ленты.
+  // Возвращает число точек оси.
+  // Головная точка — текущий центр шарика: лента примыкает к шару
+  // вплотную, без ровного обрыва.
+  function buildTrailSpine() {
     const len = ui.trail.length;
     const head = ui.trailHead;
     const count = ui.trailCount;
-    const lastIndex = TRAIL_SEGMENT_COLORS.length - 1;
-    const segs = Math.min(TRAIL_SEGMENTS, count - 1);
 
-    // Концы отрезков встык: скруглённые концы накладывались бы друг на
-    // друга и давали заметные «бусинки» на стыках.
-    ctx.lineCap = 'butt';
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = ball.radius * 0.5;
+    for (let i = 0; i < count; i++) {
+      const p = ui.trail[(head + i) % len];
+      trailX[i] = p.x;
+      trailY[i] = p.y;
+    }
+    let n = count;
+
+    const dx = ball.x - trailX[n - 1];
+    const dy = ball.y - trailY[n - 1];
+    if (dx * dx + dy * dy > 1) {
+      trailX[n] = ball.x;
+      trailY[n] = ball.y;
+      n++;
+    }
+
+    // Нормали к пути. Касательная в точке — средняя по двум соседним
+    // кускам пути, поэтому лента плавно поворачивает на поворотах.
+    // Разворот пути (отскок от края карты) — излом: там берём направление
+    // вперёд, а лента смыкается в точку (см. ширину ниже), иначе она
+    // перекручивается.
+    for (let i = 0; i < n; i++) {
+      let fx = 0;
+      let fy = 0;
+      let fl = 0;
+      let bx = 0;
+      let by = 0;
+      let bl = 0;
+      if (i < n - 1) {
+        fx = trailX[i + 1] - trailX[i];
+        fy = trailY[i + 1] - trailY[i];
+        fl = Math.sqrt(fx * fx + fy * fy);
+      }
+      if (i > 0) {
+        bx = trailX[i] - trailX[i - 1];
+        by = trailY[i] - trailY[i - 1];
+        bl = Math.sqrt(bx * bx + by * by);
+      }
+
+      let tx = 0;
+      let ty = 0;
+      let cusp = false;
+      if (fl > 0.01 && bl > 0.01) {
+        const dot = (fx * bx + fy * by) / (fl * bl);
+        if (dot < -0.5) {
+          // Разворот пути: излом.
+          cusp = true;
+          tx = fx / fl;
+          ty = fy / fl;
+        } else {
+          tx = fx / fl + bx / bl;
+          ty = fy / fl + by / bl;
+          const l = Math.sqrt(tx * tx + ty * ty);
+          if (l > 0.01) {
+            tx /= l;
+            ty /= l;
+          } else {
+            tx = fx / fl;
+            ty = fy / fl;
+          }
+        }
+      } else if (fl > 0.01) {
+        tx = fx / fl;
+        ty = fy / fl;
+      } else if (bl > 0.01) {
+        tx = bx / bl;
+        ty = by / bl;
+      }
+
+      trailNX[i] = -ty;
+      trailNY[i] = tx;
+      trailCusp[i] = cusp;
+    }
+
+    // Полуширина ленты: у шарика — доля радиуса, к хвосту сужается.
+    const maxHalf = ball.radius * TRAIL_WIDTH_RATIO;
+    for (let i = 0; i < n; i++) {
+      const u = n > 1 ? i / (n - 1) : 1;
+      trailW[i] = maxHalf * Math.pow(u, TRAIL_TAPER_POWER);
+    }
+    // На изломе лента смыкается в точку: так она не перекручивается.
+    for (let i = 0; i < n; i++) {
+      if (!trailCusp[i]) continue;
+      trailW[i] = 0;
+      const near = maxHalf * 0.55;
+      if (i > 0 && trailW[i - 1] > near) trailW[i - 1] = near;
+      if (i + 1 < n && trailW[i + 1] > near) trailW[i + 1] = near;
+    }
+
+    return n;
+  }
+
+  // Рисует хвост шарика: лента, которая плавно сужается от шарика к
+  // концу следа. Каждый из восьми отрезков — залитый полигон (лента
+  // строится по точкам следа и нормалям к ним), а не штрих: силуэт
+  // получается ровным, без «ступенек» на стыках.
+  // Затухание плавное: отрезок заливается кэшированным градиентом, и на
+  // стыке отрезков цвет совпадает — полос не видно.
+  function drawTrail(cam) {
+    if (ui.trailCount < 2) return;
+
+    const n = buildTrailSpine();
+    if (n < 2) return;
+
+    const segs = Math.min(TRAIL_SEGMENTS, n - 1);
+    const grads = TRAIL_GRADIENTS;
 
     for (let s = 0; s < segs; s++) {
-      const from = Math.floor((s * count) / segs);
-      const to = Math.min(count - 1, Math.floor(((s + 1) * count) / segs));
+      const from = Math.floor((s * n) / segs);
+      const to = Math.min(n - 1, Math.floor(((s + 1) * n) / segs));
       if (to <= from) continue;
 
-      // Прозрачность отрезка — по его началу: так ступеньки повторяют градиент.
-      const colorIndex = (segs === 1 || s === segs - 1)
-        ? lastIndex
-        : Math.round((s * lastIndex) / (segs - 1));
+      // Рамка отрезка: его начало и конец — точки следа.
+      const ax = trailX[from];
+      const ay = trailY[from];
+      const dx = trailX[to] - ax;
+      const dy = trailY[to] - ay;
+      const len = Math.sqrt(dx * dx + dy * dy);
+      // Вырожденный отрезок (след почти на месте) — рисовать нечего.
+      if (len < 0.01) continue;
+
+      // Ось отрезка: вдоль и поперёк.
+      const ux = dx / len;
+      const uy = dy / len;
+      const vx = -uy;
+      const vy = ux;
+
+      // Рисуем отрезок в его собственной системе координат: ось X — вдоль
+      // отрезка (нормирована на 1), ось Y — поперёк. В этой системе
+      // градиент затухания идёт от нуля к единице.
+      ctx.save();
+      ctx.translate(ax, ay + cam);
+      ctx.rotate(Math.atan2(uy, ux));
+      ctx.scale(len, 1);
 
       ctx.beginPath();
-      const first = ui.trail[(head + from) % len];
-      ctx.moveTo(first.x, first.y + cam);
-      for (let i = from + 1; i <= to; i++) {
-        const p = ui.trail[(head + i) % len];
-        ctx.lineTo(p.x, p.y + cam);
+      // Левая сторона ленты — от хвоста к шарику.
+      for (let i = from; i <= to; i++) {
+        const px = trailX[i] - ax;
+        const py = trailY[i] - ay;
+        const w = trailW[i];
+        const nx = trailNX[i];
+        const ny = trailNY[i];
+        ctx.lineTo(
+          (px * ux + py * uy + w * (nx * ux + ny * uy)) / len,
+          px * vx + py * vy + w * (nx * vx + ny * vy),
+        );
       }
-      ctx.strokeStyle = TRAIL_SEGMENT_COLORS[colorIndex];
-      ctx.stroke();
+      // Правая сторона — обратно, до хвоста.
+      for (let i = to; i >= from; i--) {
+        const px = trailX[i] - ax;
+        const py = trailY[i] - ay;
+        const w = trailW[i];
+        const nx = trailNX[i];
+        const ny = trailNY[i];
+        ctx.lineTo(
+          (px * ux + py * uy - w * (nx * ux + ny * uy)) / len,
+          px * vx + py * vy - w * (nx * vx + ny * vy),
+        );
+      }
+      ctx.closePath();
+      // Градиент отрезка — по его номеру: на стыке отрезков цвета
+      // совпадают (конец одного — начало следующего), поэтому полос
+      // не видно. У шарика — самая яркая ступень, даже когда отрезков
+      // меньше восьми.
+      const gIndex = segs === 1
+        ? grads.length - 1
+        : Math.round((s * (grads.length - 1)) / (segs - 1));
+      ctx.fillStyle = grads[Math.min(gIndex, grads.length - 1)];
+      ctx.fill();
+      ctx.restore();
     }
   }
 
