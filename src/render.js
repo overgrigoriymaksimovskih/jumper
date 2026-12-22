@@ -11,9 +11,10 @@ window.Jumper = window.Jumper || {};
 
   // Настройки кругов взрыва читаются с запасом: из старого кэша config.js
   // их может не быть (смешанный кэш — см. AGENTS.md).
-  const BLAST_RING_WIDTH = Jumper.config.BLAST_RING_WIDTH || 3;
-  const BLAST_FILL_ALPHA = Jumper.config.BLAST_FILL_ALPHA || 0.14;
-  const BLAST_STROKE_ALPHA = Jumper.config.BLAST_STROKE_ALPHA || 0.85;
+  const BLAST_CIRCLE_COUNT = Jumper.config.BLAST_CIRCLE_COUNT || 3;
+  const BLAST_CIRCLE_INNER_RATIO = Jumper.config.BLAST_CIRCLE_INNER_RATIO || 0.33;
+  const BLAST_FILL_ALPHA = Jumper.config.BLAST_FILL_ALPHA || 0.12;
+  const COLOR_BLAST = Jumper.config.COLOR_BLAST || '#ffffff';
 
   // Рисует фон. Фон заливает весь экран, поэтому в экранных координатах.
   function drawBackground() {
@@ -1439,8 +1440,10 @@ window.Jumper = window.Jumper || {};
     ctx.globalAlpha = 1;
   }
 
-  // Рисует круги взрыва: по ним видно, какой радиус был у взрыва.
-  // Круг один и круглый: он показывает область поражения и гаснет.
+  // Рисует области взрыва: по ним видно, какой радиус был у взрыва.
+  // Область собрана из нескольких наложенных прозрачных кругов с общим
+  // центром: контура нет, только заливка. Круги наложены друг на друга,
+  // поэтому середина области светлее края.
   function drawBlasts(cam) {
     const list = fx.blasts;
     if (!list || list.length === 0) return;
@@ -1448,24 +1451,22 @@ window.Jumper = window.Jumper || {};
     for (const b of list) {
       const t = Math.max(0, Math.min(1, (ui.nowMs - b.born) / b.life));
       if (t >= 1) continue;
-      // Круг держит свой размер и только гаснет: иначе по нему нельзя
+      // Область держит свой размер и только гаснет: иначе по ней нельзя
       // понять, каким был радиус взрыва.
       const fade = 1 - t;
+      ctx.fillStyle = COLOR_BLAST;
 
-      // Область поражения — заливкой: видно, что накрыл взрыв.
-      ctx.globalAlpha = BLAST_FILL_ALPHA * fade;
-      ctx.fillStyle = b.color;
-      ctx.beginPath();
-      ctx.arc(b.x, b.y + cam, b.rx, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Контур области поражения.
-      ctx.globalAlpha = BLAST_STROKE_ALPHA * fade;
-      ctx.strokeStyle = b.color;
-      ctx.lineWidth = BLAST_RING_WIDTH;
-      ctx.beginPath();
-      ctx.arc(b.x, b.y + cam, b.rx, 0, Math.PI * 2);
-      ctx.stroke();
+      // Круги от внешнего к внутреннему: радиусы равномерно сходят к центру.
+      const count = Math.max(1, Math.trunc(BLAST_CIRCLE_COUNT) || 1);
+      for (let i = 0; i < count; i++) {
+        const scale = count === 1
+          ? 1
+          : 1 - (1 - BLAST_CIRCLE_INNER_RATIO) * (i / (count - 1));
+        ctx.globalAlpha = BLAST_FILL_ALPHA * fade;
+        ctx.beginPath();
+        ctx.arc(b.x, b.y + cam, b.rx * scale, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
     ctx.globalAlpha = 1;
   }
