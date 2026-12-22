@@ -587,7 +587,7 @@
 
   // === Модель данных ===
   // element: { id, name, frames: [ { duration, shapes: [shape] } ], activeFrame }
-  // shape: { id, fill, stroke, strokeWidth, paths: [path] }
+  // shape: { id, fill, stroke, strokeWidth, opacity, paths: [path] }
 
   function normalizeHex(v) {
     if (!v) return null;
@@ -606,6 +606,21 @@
     return n.slice(0, 7);
   }
 
+  function opacityFromControls() {
+    var input = document.getElementById('shapeOpacity');
+    var raw = input ? parseFloat(input.value) : 100;
+    return isFinite(raw) ? clamp(raw, 0, 100) / 100 : 1;
+  }
+
+  function normalizeOpacity(v) {
+    var n = parseFloat(v);
+    return isFinite(n) ? clamp(n, 0, 1) : 1;
+  }
+
+  function shapeOpacity(shape) {
+    return shape ? normalizeOpacity(shape.opacity != null ? shape.opacity : 1) : 1;
+  }
+
   function defaultStyle() {
     var fillHex = normalizeHex(document.getElementById('fillColorHex').value) || document.getElementById('fillColor').value || '#5aa9ff';
     var strokeHex = normalizeHex(document.getElementById('strokeColorHex').value) || document.getElementById('strokeColor').value || '#d7e6f7';
@@ -614,7 +629,8 @@
       fillEnabled: document.getElementById('fillEnabled').checked,
       stroke: strokeHex,
       strokeEnabled: document.getElementById('strokeEnabled').checked,
-      strokeWidth: parseFloat(document.getElementById('strokeWidth').value || '2')
+      strokeWidth: parseFloat(document.getElementById('strokeWidth').value || '2'),
+      opacity: opacityFromControls()
     };
   }
 
@@ -627,6 +643,7 @@
       stroke: s.stroke,
       strokeEnabled: s.strokeEnabled !== false,
       strokeWidth: s.strokeWidth != null ? s.strokeWidth : 2,
+      opacity: typeof s.opacity === 'number' && isFinite(s.opacity) ? clamp(s.opacity, 0, 1) : 1,
       rotation: s.rotation || 0,
       paths: paths.map(clonePath)
     };
@@ -640,6 +657,7 @@
       stroke: shape.stroke,
       strokeEnabled: shape.strokeEnabled,
       strokeWidth: shape.strokeWidth,
+      opacity: shapeOpacity(shape),
       rotation: shape.rotation || 0,
       paths: shape.paths.map(clonePath)
     };
@@ -932,6 +950,7 @@
         pathEl.setAttribute('fill', shape.fillEnabled ? shape.fill : 'none');
         pathEl.setAttribute('stroke', shape.strokeEnabled ? shape.stroke : 'none');
         pathEl.setAttribute('stroke-width', String(shape.strokeWidth || 0));
+        pathEl.setAttribute('opacity', String(shapeOpacity(shape)));
         pathEl.setAttribute('fill-rule', 'evenodd');
         pathEl.setAttribute('data-shape-id', shape.id);
         var rot = shape.rotation || 0;
@@ -1860,6 +1879,7 @@
       style.fill = s0.fill; style.fillEnabled = s0.fillEnabled;
       style.stroke = s0.stroke; style.strokeEnabled = s0.strokeEnabled;
       style.strokeWidth = s0.strokeWidth;
+      style.opacity = shapeOpacity(s0);
     }
     var newShape = makeShape(result.paths, style);
     var name = op === 'union' ? 'Объединение' : (op === 'subtract' ? 'Вычитание' : 'Пересечение');
@@ -2165,6 +2185,7 @@
       document.getElementById('propHeight').value = 0;
       document.getElementById('propWidth').disabled = true;
       document.getElementById('propHeight').disabled = true;
+      document.getElementById('shapeOpacity').value = 100;
       return;
     }
     document.getElementById('propRotation').disabled = false;
@@ -2192,6 +2213,7 @@
       document.getElementById('strokeColorHex').value = stroke;
       document.getElementById('strokeEnabled').checked = !!s0.strokeEnabled;
       document.getElementById('strokeWidth').value = s0.strokeWidth;
+      document.getElementById('shapeOpacity').value = Math.round(shapeOpacity(s0) * 100);
       document.getElementById('propRotation').value = Math.round((s0.rotation || 0) * 100) / 100;
       var b = shapeListBounds(s0.paths);
       document.getElementById('propWidth').value = b ? Math.round(b.w * 100) / 100 : 0;
@@ -2401,7 +2423,7 @@
           var c = shapeCenter(shape);
           transform = ' transform="rotate(' + rot + ' ' + c.x + ' ' + c.y + ')"';
         }
-        parts.push('    <path d="' + escapeXml(d) + '" fill="' + escapeXml(fill) + '" stroke="' + escapeXml(stroke) + '" stroke-width="' + shape.strokeWidth + '" fill-rule="evenodd"' + transform + '/>');
+        parts.push('    <path d="' + escapeXml(d) + '" fill="' + escapeXml(fill) + '" stroke="' + escapeXml(stroke) + '" stroke-width="' + shape.strokeWidth + '" opacity="' + shapeOpacity(shape) + '" fill-rule="evenodd"' + transform + '/>');
       }
       parts.push('  </g>');
     }
@@ -2501,7 +2523,7 @@
         var c = shapeCenter(shape);
         transform = ' transform="rotate(' + rot + ' ' + c.x + ' ' + c.y + ')"';
       }
-      lines.push('    <path d="' + escapeXml(d) + '" fill="' + escapeXml(fill) + '" stroke="' + escapeXml(stroke) + '" stroke-width="' + shape.strokeWidth + '" fill-rule="evenodd"' + transform + '/>');
+      lines.push('    <path d="' + escapeXml(d) + '" fill="' + escapeXml(fill) + '" stroke="' + escapeXml(stroke) + '" stroke-width="' + shape.strokeWidth + '" opacity="' + shapeOpacity(shape) + '" fill-rule="evenodd"' + transform + '/>');
     }
     return lines;
   }
@@ -2600,7 +2622,8 @@
         fillEnabled: node.getAttribute('fill') !== 'none',
         stroke: node.getAttribute('stroke') || '#d7e6f7',
         strokeEnabled: node.getAttribute('stroke') !== 'none' && !!node.getAttribute('stroke'),
-        strokeWidth: parseFloat(node.getAttribute('stroke-width') || '2') || 2
+        strokeWidth: parseFloat(node.getAttribute('stroke-width') || '2') || 2,
+        opacity: node.hasAttribute('opacity') ? normalizeOpacity(node.getAttribute('opacity')) : 1
       };
     }
 
@@ -2929,7 +2952,7 @@
       applyStyleFromControls();
     });
 
-    ['fillEnabled', 'strokeEnabled', 'strokeWidth'].forEach(function (id) {
+    ['fillEnabled', 'strokeEnabled', 'strokeWidth', 'shapeOpacity'].forEach(function (id) {
       document.getElementById(id).addEventListener('change', applyStyleFromControls);
     });
 
@@ -3007,6 +3030,7 @@
     var stroke = normalizeHex(document.getElementById('strokeColorHex').value) || document.getElementById('strokeColor').value;
     var strokeEnabled = document.getElementById('strokeEnabled').checked;
     var strokeWidth = parseFloat(document.getElementById('strokeWidth').value || '2');
+    var opacity = opacityFromControls();
     selected.forEach(function (el) {
       var frame = getActiveFrame(el);
       if (!frame) return;
@@ -3016,6 +3040,7 @@
         shape.stroke = stroke;
         shape.strokeEnabled = strokeEnabled;
         shape.strokeWidth = strokeWidth;
+        shape.opacity = opacity;
       });
     });
     pushHistory();

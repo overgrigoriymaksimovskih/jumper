@@ -91,6 +91,7 @@
           <input type="text" id="strokeColorHex" value="#d7e6f7" class="hex-input" maxlength="9" spellcheck="false">
           <label class="inline-check"><input type="checkbox" id="strokeEnabled" checked> вкл</label>
           <label>Толщина <input type="number" id="strokeWidth" value="2" min="0" max="40" step="0.5" class="num"></label>
+          <label>Прозрачность (%) <input type="number" id="shapeOpacity" value="100" min="0" max="100" step="1" class="num"></label>
           <span class="sep"></span>
           <label>Сетка <input type="checkbox" id="snapGrid"></label>
           <label>Шаг <input type="number" id="gridSize" value="20" min="2" max="200" class="num"></label>
@@ -160,6 +161,6 @@
     </div>
   </div>
 
-  <script src="../src/svgeditor/editor.js?v=1"></script>
+  <script src="../src/svgeditor/editor.js?v=2"></script>
 </body>
 </html>
