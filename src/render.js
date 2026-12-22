@@ -13,11 +13,13 @@ window.Jumper = window.Jumper || {};
   // их может не быть (смешанный кэш — см. AGENTS.md).
   const BLAST_CIRCLE_COUNT = Jumper.config.BLAST_CIRCLE_COUNT || 3;
   const BLAST_CIRCLE_INNER_RATIO = Jumper.config.BLAST_CIRCLE_INNER_RATIO || 0.33;
-  const BLAST_CIRCLE_START = Jumper.config.BLAST_CIRCLE_START || [0, 0.28, 0.55];
-  const BLAST_CIRCLE_LIFE = Jumper.config.BLAST_CIRCLE_LIFE || [0.3, 0.4, 0.45];
+  const BLAST_CIRCLE_START = Jumper.config.BLAST_CIRCLE_START || [0, 0.25, 0.5];
+  const BLAST_CIRCLE_LIFE = Jumper.config.BLAST_CIRCLE_LIFE || [0.7, 0.45, 0.3];
   const BLAST_CIRCLE_KEEP = Jumper.config.BLAST_CIRCLE_KEEP || [0.8, 0.55, 0.3];
-  const BLAST_CIRCLE_ALPHA = Jumper.config.BLAST_CIRCLE_ALPHA || [1, 1.15, 1.45];
-  const BLAST_FILL_ALPHA = Jumper.config.BLAST_FILL_ALPHA || 0.22;
+  const BLAST_CIRCLE_ALPHA = Jumper.config.BLAST_CIRCLE_ALPHA || [1.45, 1.15, 0.9];
+  const BLAST_FILL_ALPHA = Jumper.config.BLAST_FILL_ALPHA || 0.1;
+  const BLAST_RING_ALPHA = Jumper.config.BLAST_RING_ALPHA || 0.5;
+  const BLAST_RING_SHARE = Jumper.config.BLAST_RING_SHARE || 0.16;
   const BLAST_FADE_IN_SHARE = Jumper.config.BLAST_FADE_IN_SHARE || 0.12;
   const COLOR_BLAST = Jumper.config.COLOR_BLAST || '#ffffff';
 
@@ -1446,10 +1448,9 @@ window.Jumper = window.Jumper || {};
   }
 
   // Рисует области взрыва: по ним видно, какой радиус был у взрыва.
-  // Взрыв идёт волнами: сначала появляется самый большой круг и он быстро
-  // пропадает, затем — средний (живёт дольше), в конце — маленький (живёт
-  // дольше всех). Каждый круг сжимается, причём чем круг меньше, тем
-  // сильнее он сжимается. Контура нет: только заливка.
+  // Взрыв идёт волнами: сначала появляется самый большой круг, потом
+  // средний, в конце — маленький. Чем круг больше, тем он ярче и тем дольше
+  // держится. Каждый круг — кольцо: яркий край и тусклая середина.
   function drawBlasts(cam) {
     const list = fx.blasts;
     if (!list || list.length === 0) return;
@@ -1478,17 +1479,30 @@ window.Jumper = window.Jumper || {};
         const end = keep === undefined ? 0.5 : keep;
         const radius = b.rx * share * (1 - (1 - end) * local);
 
-        // Круг появляется быстро, держит плотность и гаснет к концу жизни.
+        // Круг появляется быстро и гаснет к концу своей жизни. Яркость
+        // волны — по размеру круга: чем круг больше, тем он ярче.
         const fadeIn = Math.min(1, local / BLAST_FADE_IN_SHARE);
         const density = BLAST_CIRCLE_ALPHA[i];
-        const alpha = BLAST_FILL_ALPHA * fadeIn * (1 - local)
-          * (density === undefined ? 1 : density);
-        if (alpha <= 0.002) continue;
+        const wave = fadeIn * (1 - local) * (density === undefined ? 1 : density);
+        if (wave <= 0.002) continue;
 
-        ctx.globalAlpha = alpha;
+        const x = b.x;
+        const y = b.y + cam;
+
+        // Середина круга: тусклая заливка — центр мягкий, не «дыра».
+        ctx.globalAlpha = BLAST_FILL_ALPHA * wave;
         ctx.beginPath();
-        ctx.arc(b.x, b.y + cam, radius, 0, Math.PI * 2);
+        ctx.arc(x, y, radius, 0, Math.PI * 2);
         ctx.fill();
+
+        // Яркий край: кольцо по краю круга (заливкой, без обводки).
+        const inner = radius * (1 - BLAST_RING_SHARE);
+        ctx.globalAlpha = BLAST_RING_ALPHA * wave;
+        ctx.beginPath();
+        ctx.arc(x, y, radius, 0, Math.PI * 2);
+        ctx.moveTo(x + inner, y);
+        ctx.arc(x, y, inner, 0, Math.PI * 2, true);
+        ctx.fill('evenodd');
       }
     }
     ctx.globalAlpha = 1;
