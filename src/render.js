@@ -1816,8 +1816,10 @@ window.Jumper = window.Jumper || {};
   function drawBackBurn(cam) {
     loadBackBurnSvg();
     if (!backBurn.img) return;
-    // Шар стоит на месте — воздуха нет.
-    if (ball.vx * ball.vx + ball.vy * ball.vy < 4) return;
+    // Струя только на быстром падении: шар летит вниз (vy > 0) и уже
+    // набрал скорость. В покое и в начале падения воздуха нет.
+    const minFallSpeed = Jumper.config.BACK_BURN_MIN_FALL_SPEED || 10;
+    if (ball.vy < minFallSpeed) return;
     const angle = tailAngle();
     if (angle === null) return;
 
@@ -1837,14 +1839,16 @@ window.Jumper = window.Jumper || {};
     // движения: чтобы струя торчала сзади, поворачиваем на угол хвоста
     // минус 90°.
     ctx.rotate(angle - Math.PI / 2);
-    ctx.globalAlpha = Jumper.config.BACK_BURN_ALPHA || 0.9;
+    // Прозрачность спрайта своя у каждой фигуры, здесь — общий множитель.
+    const alpha = Jumper.config.BACK_BURN_ALPHA != null
+      ? Jumper.config.BACK_BURN_ALPHA : 1;
+    ctx.globalAlpha = alpha;
     ctx.drawImage(backBurn.img, sx, sy, cell, cell,
       -(Jumper.config.BACK_BURN_BALL_CX || 135) * k,
       -(Jumper.config.BACK_BURN_BALL_CY || 182) * k,
       cell * k, cell * k);
     ctx.restore();
   }
-
 
   // Рисует шарик молнии: маленький шар с молнией внутри.
   function drawLightningBall(x, y, r, fill, stroke) {
