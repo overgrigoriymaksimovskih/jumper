@@ -447,6 +447,8 @@ window.Jumper = window.Jumper || {};
     const dt = stepMs === undefined ? FIXED_STEP_MS : stepMs;
     updateParticles(dt);
     updateLabels();
+    // Круги взрыва: погасшие убираются, чтобы список не рос.
+    Jumper.combat.updateBlasts();
     Jumper.boxes.miniballs.updateMiniBallQueue(dt);
     Jumper.boxes.infection.updateInfection(dt);
     Jumper.boxes.purple.updatePurpleMode(dt);

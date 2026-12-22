@@ -11,6 +11,7 @@ window.Jumper = window.Jumper || {};
     ARCADE_ANGLE_MIN_DEG,
     ARCADE_ANGLE_MAX_DEG,
     DAMAGE_INSTANT,
+    COLOR_ARCADE_BALL,
     boxLevelProgress,
     arcadeBallRadiusFor,
   } = Jumper.config;
@@ -116,7 +117,13 @@ window.Jumper = window.Jumper || {};
         // От удара шарик выбивает воронку: на первом уровне прокачки
         // только тот блок, которого коснулся, на высшей — область вокруг.
         // Прочный блок арканоидный шарик ломает сразу, как и обычный.
-        Jumper.combat.destroyWithNeighbors(hit, fx.arcadeBlastCells, DAMAGE_INSTANT);
+        // Круг взрыва — в цвет шарика: видно, где он прошёл.
+        Jumper.combat.destroyWithNeighbors(
+          hit,
+          fx.arcadeBlastCells,
+          DAMAGE_INSTANT,
+          COLOR_ARCADE_BALL
+        );
       }
     }
 

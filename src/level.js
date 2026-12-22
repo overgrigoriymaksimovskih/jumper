@@ -102,11 +102,29 @@ window.Jumper = window.Jumper || {};
   // один CSS-пиксель. Canvas рисуется в device-пикселях — иначе браузер
   // растянет готовую картинку в DPR раз (на телефоне — в 2–3 раза) и весь
   // кадр станет мыльным. Потолок — RENDER_DPR_MAX, при просадке кадров он
-  // снижается до 1 (см. world.dprCap).
-  function pixelRatio() {
+  // снижается (см. world.dprCap).
+  //
+  // Сверху плотность ограничена ещё и площадью буфера: на большом окне
+  // с масштабированием Windows (DPR 1.25–1.5) device-пикселей слишком
+  // много, и заливки неба, земли, сетка и шкала высоты стоят в dpr² раз
+  // дороже — на десктопе кадр от этого проседает. На телефоне (узкий
+  // экран) резкость важнее: там плотность ниже 2 не режется.
+  function pixelRatio(width, height) {
     const raw = window.devicePixelRatio || 1;
     const cap = world.dprCap || RENDER_DPR_MAX;
-    return Math.max(RENDER_DPR_MIN, Math.min(cap, raw));
+    let dpr = Math.max(RENDER_DPR_MIN, Math.min(cap, raw));
+
+    const maxPixels = Jumper.config.RENDER_MAX_DEVICE_PIXELS || 0;
+    const w = width || world.screenW;
+    const h = height || world.screenH;
+    if (maxPixels > 0 && w > 0 && h > 0) {
+      const areaDpr = Math.sqrt(maxPixels / (w * h));
+      const smallW = Jumper.config.RENDER_DPR_SMALL_SCREEN_MAX_W || 0;
+      const floor = smallW > 0 && w <= smallW ? 2 : RENDER_DPR_MIN;
+      dpr = Math.max(Math.min(dpr, areaDpr), Math.min(dpr, floor));
+      dpr = Math.max(RENDER_DPR_MIN, dpr);
+    }
+    return dpr;
   }
 
   // Размер буфера canvas в device-пикселях. Меняется при смене размера
@@ -126,7 +144,7 @@ window.Jumper = window.Jumper || {};
   function resize() {
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
-    const dpr = pixelRatio();
+    const dpr = pixelRatio(width, height);
     // Реагировать имеет смысл только при реальном изменении размера.
     if (width === world.screenW && height === world.screenH) {
       // Размер окна тот же, но плотность могла смениться (другой монитор).
@@ -571,6 +589,8 @@ window.Jumper = window.Jumper || {};
     fx.miniBallQueue = 0;
     fx.miniBallLevel = 1;
     fx.labels = [];
+    // Круги взрывов живут только на текущем уровне.
+    fx.blasts = [];
     fx.infection = null;
     fx.purpleActive = false;
     fx.purpleTimeLeft = 0;
