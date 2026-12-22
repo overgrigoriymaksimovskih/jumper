@@ -125,19 +125,20 @@ window.Jumper = window.Jumper || {};
   // (перспектива). Это свет, который горизонт отдаёт на землю.
   const GROUND_GLOW_COLOR = '#ff958d';
   // Сколько линий свечения рисуется под горизонтом.
-  const GROUND_GLOW_LINES = 14;
+  const GROUND_GLOW_LINES = 8;
   // Прозрачность самой яркой линии (первой, у горизонта) и во сколько раз
   // прозрачность падает на каждой следующей. Затухание пологое — иначе
   // дальние полосы пропадают и свет не читается.
   const GROUND_GLOW_ALPHA_TOP = 0.9;
   const GROUND_GLOW_ALPHA_STEP = 0.82;
   // Расстояние от горизонта до первой линии (в мировых пикселях) и во
-  // сколько раз оно растёт к следующей линии.
-  const GROUND_GLOW_STEP_PX = 12;
-  const GROUND_GLOW_GROW = 1.2;
-  // Толщина линии свечения у горизонта (в мировых пикселях). Дальше от
-  // горизонта линии чуть тоньше.
-  const GROUND_GLOW_WIDTH_PX = 7;
+  // сколько раз оно растёт к следующей линии: полосы собраны у горизонта,
+  // а вниз раздвигаются.
+  const GROUND_GLOW_STEP_PX = 8;
+  const GROUND_GLOW_GROW = 1.3;
+  // Толщина линии свечения у горизонта (в мировых пикселях). Полосы узкие,
+  // дальше от горизонта — ещё тоньше.
+  const GROUND_GLOW_WIDTH_PX = 3;
   // Насколько свечение тускнеет вместе с землёй: полностью гаснуть ему
   // не надо — это свет самого горизонта.
   const GROUND_GLOW_DARK_FLOOR = 0.6;
@@ -466,7 +467,7 @@ window.Jumper = window.Jumper || {};
     for (let i = 0; i < GROUND_GLOW_LINES; i++) {
       if (alpha <= 0.002) break;
       if (y > viewH) break;
-      const width = Math.max(1, GROUND_GLOW_WIDTH_PX - i * 0.4);
+      const width = Math.max(1, GROUND_GLOW_WIDTH_PX - i * 0.2);
       ctx.globalAlpha = Math.min(1, alpha);
       ctx.fillRect(camX, y, viewW, width);
       y += step;
@@ -533,7 +534,7 @@ window.Jumper = window.Jumper || {};
       ? Jumper.config.GRID_CELL_PX : 306;
     // Ширина зоны профиля — фиксированное число шагов сетки.
     const profileSteps = typeof Jumper.config.GRID_PROFILE_STEPS === 'number' && Jumper.config.GRID_PROFILE_STEPS > 0
-      ? Jumper.config.GRID_PROFILE_STEPS : 40;
+      ? Jumper.config.GRID_PROFILE_STEPS : 25;
     // Насколько верх линий подтягивается к центру кадра: 0 — все линии
     // сходятся в одну точку у горизонта, 1 — линии параллельны. Нужен
     // промежуточный вариант: линии идут к горизонту, но не в одну точку —
