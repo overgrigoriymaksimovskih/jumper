@@ -176,6 +176,9 @@ window.Jumper = window.Jumper || {};
   const trailNX = new Float32Array(TRAIL_BUF);
   const trailNY = new Float32Array(TRAIL_BUF);
   const trailW = new Float32Array(TRAIL_BUF);
+  // Расстояние от шара назад по следу (в мировых пикселях): нужно ореолу,
+  // который начинается не у шара, а за концом заднего спрайта.
+  const trailDist = new Float32Array(TRAIL_BUF);
   // Флаг излома пути: в такой точке лента смыкается.
   const trailCusp = new Uint8Array(TRAIL_BUF);
 
@@ -1732,6 +1735,17 @@ window.Jumper = window.Jumper || {};
       trailCusp[i] = cusp;
     }
 
+    // Расстояние от шара назад по следу: головная точка (шар) — ноль,
+    // дальше — длина пройденного пути.
+    let acc = 0;
+    trailDist[n - 1] = 0;
+    for (let i = n - 2; i >= 0; i--) {
+      const sx = trailX[i + 1] - trailX[i];
+      const sy = trailY[i + 1] - trailY[i];
+      acc += Math.sqrt(sx * sx + sy * sy);
+      trailDist[i] = acc;
+    }
+
     // Полуширина ленты: у шарика — доля радиуса, к хвосту сужается.
     const maxHalf = ball.radius * TRAIL_WIDTH_RATIO;
     for (let i = 0; i < n; i++) {
@@ -1770,10 +1784,20 @@ window.Jumper = window.Jumper || {};
     // сила запоминается и держится, пока жив след.
     const midAlpha = backBurn.img ? trailHalo : 0;
     if (TRAIL_MID_WIDTH_RATIO > 0 && midAlpha > 0.01) {
-      ctx.save();
-      ctx.globalAlpha = midAlpha;
-      drawTrailRibbon(cam, n, 1, TRAIL_MID_GRADIENTS, trailMidWidth);
-      ctx.restore();
+      // Ореол начинается **не у шара**, а **за концом заднего спрайта**:
+      // язык пламени кончается примерно в двух радиусах от центра шара, и
+      // ореол должен начинаться там, плюс немножно. Поэтому он рисуется
+      // по **укороченной** оси: точки следа у самого шара в него не входят.
+      const headDist = ball.radius * TRAIL_MID_HEAD_RATIO;
+      let cut = n - 1;
+      while (cut > 0 && trailDist[cut] < headDist) cut--;
+      // Весь след короче, чем нужно: ореола нет.
+      if (trailDist[cut] >= headDist && cut >= 1) {
+        ctx.save();
+        ctx.globalAlpha = midAlpha;
+        drawTrailRibbon(cam, cut + 1, 1, TRAIL_MID_GRADIENTS, trailMidWidth);
+        ctx.restore();
+      }
     }
     // Шлейф: вся ширина — поверх ореола.
     drawTrailRibbon(cam, n, 1, TRAIL_GRADIENTS);
@@ -1785,12 +1809,14 @@ window.Jumper = window.Jumper || {};
     }
   }
 
-  // Полуширина ореола в точке следа: у — 0 хвост, 1 — шар. Ореол — линза:
-  // у хвоста узко, самая широкая точка — **ближе к шару** (там же самый
-  // яркий участок палитры), у шара снова узко.
+  // Полуширина ореола в точке следа: у — 0 хвост, 1 — **начало ореола**
+  // (оно же конец укороченной оси, то есть точка за концом заднего
+  // спрайта). Ореол — линза: у хвоста узко, самая широкая точка — **у
+  // начала ореола** (там же самый яркий участок палитры), к началу ореола
+  // снова узко.
   // Профиль — (u/p)^a · ((1−u)/(1−p))^b: он гладкий, без излома в
   // самой широкой точке, и на хвосте тоже сходит в ноль. Степень на стороне
-  // шара b подбирается так, чтобы вершина стояла ровно в p:
+  // начала ореола b подбирается так, чтобы вершина стояла ровно в p:
   // вершина функции — там, где a/u = b/(1−u), то есть u = a/(a+b).
   function trailMidWidth(u) {
     const max = ball.radius * TRAIL_MID_WIDTH_RATIO;
@@ -2169,10 +2195,12 @@ window.Jumper = window.Jumper || {};
   // 1 — шар). Там же самый яркий участок палитры, поэтому ореол — вытянутая
   // линза вокруг середины хвоста: узко у шара, широко ближе к шару, снова
   // узко к концу.
-  const TRAIL_MID_PEAK_U = Jumper.config.TRAIL_MID_PEAK_U || 0.78;
+  const TRAIL_MID_PEAK_U = Jumper.config.TRAIL_MID_PEAK_U || 0.9;
   // Насколько «жирная» линза ореола: больше — пологая середина и резкие
   // края, меньше — острая игла. Степень на стороне шара считается от пика.
   const TRAIL_MID_SHAPE_POWER = Jumper.config.TRAIL_MID_SHAPE_POWER || 1.6;
+  // Где начинается ореол: не у шара, а за концом заднего спрайта.
+  const TRAIL_MID_HEAD_RATIO = Jumper.config.TRAIL_MID_HEAD_RATIO || 2.4;
 
   // Сила струи (0…1). Струя появляется не рывком: она нарастает вместе
   // со скоростью падения и гаснет у земли, а потом ещё и сглаживается
