@@ -610,6 +610,18 @@ window.Jumper = window.Jumper || {};
     const isLiquid = ui.visualMode === 'liquid';
     const bands = heightStripeBands(cam);
 
+    // Отладка земли: синие полосы шкалы скрыты (в Liquid Glass). Вернуть их
+    // можно прямо в консоли: Jumper.config.STRIPE_LIQUID_HIDDEN = false
+    // Настройка читается с запасом: из старого кэша config.js её может не
+    // быть — тогда полосы тоже скрыты.
+    if (isLiquid) {
+      const cfg = Jumper.config || {};
+      const hidden = typeof cfg.STRIPE_LIQUID_HIDDEN === 'boolean'
+        ? cfg.STRIPE_LIQUID_HIDDEN
+        : true;
+      if (hidden) return;
+    }
+
     const stripeColor = isLiquid ? COLOR_STRIPE_LIQUID : COLOR_STRIPE;
     for (let i = 0; i < bands.length; i++) {
       const band = bands[i];
