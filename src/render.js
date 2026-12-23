@@ -81,7 +81,7 @@ window.Jumper = window.Jumper || {};
   // лишним раз, лежит снаружи шлейфа (рисуется под ним). Включается только
   // когда за шариком появился первый спрайт струи (маленькая фигура) — то
   // есть при быстром падении.
-  const TRAIL_MID_WIDTH_RATIO = Jumper.config.TRAIL_MID_WIDTH_RATIO || 0.96;
+  const TRAIL_MID_WIDTH_RATIO = Jumper.config.TRAIL_MID_WIDTH_RATIO || 0.84;
   // Насколько круто лента сужается к хвосту.
   const TRAIL_TAPER_POWER = Jumper.config.TRAIL_TAPER_POWER || 1.2;
 
