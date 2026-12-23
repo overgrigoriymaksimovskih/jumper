@@ -162,6 +162,12 @@ window.Jumper = window.Jumper || {};
     ? Jumper.config.TRAIL_MID_COLORS
     : TRAIL_PALETTE;
 
+  // Тёплое (жёлтое) ядро ореола — палитра поверх широкой части. Из
+  // старого кэша config.js её может не быть — тогда ядро не рисуется.
+  const TRAIL_MID_HOT_PALETTE = (Jumper.config.TRAIL_MID_HOT_COLORS || []).length >= 3
+    ? Jumper.config.TRAIL_MID_HOT_COLORS
+    : null;
+
   // Буферы оси хвоста: память под них выделяется один раз, каждый кадр
   // только перезаписывается — в куче не копится мусор.
   // Точек в оси на одну больше, чем в следе: головная точка — текущее
@@ -1904,6 +1910,35 @@ window.Jumper = window.Jumper || {};
     ctx.closePath();
     ctx.fillStyle = g;
     ctx.fill();
+
+    // Тёплое ядро: тот же ореол, но **поверх** — жёлтая полоса по самой
+    // широкой точке, которая гаснет к обоим краям. Заливка идёт вторым
+    // проходом по тому же пути, поэтому жёлтый ложится поверх фиолетового
+    // ореола, а не заменяет его.
+    if (TRAIL_MID_HOT_PALETTE) {
+      const hot = TRAIL_MID_HOT_PALETTE;
+      const span = ball.radius * TRAIL_MID_HOT_SPAN;
+      const gHot = ctx.createLinearGradient(
+        trailX[far], trailY[far] + cam,
+        trailX[n - 1], trailY[n - 1] + cam);
+      // Ступени жёлтого — по расстоянию от шара: края полосы прозрачные,
+      // середина — самый яркий жёлтый.
+      const hotDists = [
+        [peakDist + span, hot[0]],
+        [peakDist + span * 0.5, hot[1]],
+        [peakDist, hot[2]],
+        [peakDist - span * 0.5, hot[1]],
+        [peakDist - span, hot[0]],
+      ];
+      for (let i = 0; i < hotDists.length; i++) {
+        let pos = (farDist - hotDists[i][0]) / farDist;
+        if (pos < 0) pos = 0;
+        if (pos > 1) pos = 1;
+        gHot.addColorStop(pos, hotDists[i][1]);
+      }
+      ctx.fillStyle = gHot;
+      ctx.fill();
+    }
     ctx.restore();
   }
 
@@ -2295,7 +2330,9 @@ window.Jumper = window.Jumper || {};
   // Где у ореола **нижняя точка** (у шара) — расстояние от центра шара в
   // радиусах шара: ореол не тянется от шара, а начинается чуть выше, так
   // что его низ стоит ближе к самой широкой точке.
-  const TRAIL_MID_NEAR_DIST = Jumper.config.TRAIL_MID_NEAR_DIST || 1.5;
+  const TRAIL_MID_NEAR_DIST = Jumper.config.TRAIL_MID_NEAR_DIST || 1.8;
+  // Полуразмах тёплого (жёлтого) ядра вокруг вершины — в радиусах шара.
+  const TRAIL_MID_HOT_SPAN = Jumper.config.TRAIL_MID_HOT_SPAN || 0.9;
   // Вогнутость боков ореола: степень профиля (1 − t)^q. Меньше 1 — бока
   // вогнутые (график выше хорды), больше 1 — выпуклые, «яйцо».
   const TRAIL_MID_CONCAVE_POWER = Jumper.config.TRAIL_MID_CONCAVE_POWER || 0.6;
