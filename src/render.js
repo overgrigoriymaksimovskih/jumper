@@ -505,9 +505,12 @@ window.Jumper = window.Jumper || {};
     // полосы непрозрачные и тёмное небо не видно — его тогда и не рисуем.
     const rise = skyRiseFactor();
     const darkBottom = Math.min(bottomY, edges[SKY_DARK_BANDS]);
-    if (rise > 0 && darkBottom > 0) {
+    // Тёмная подложка лежит только под сжатыми полосами неба: фон со
+    // звёздами выше остаётся постоянным, иначе при каждом отскоке он
+    // моргал бы сменой цвета на чёрный.
+    if (rise > 0 && darkBottom > skyTop) {
       ctx.fillStyle = COLOR_SKY_DARK;
-      ctx.fillRect(0, 0, world.screenW, darkBottom);
+      ctx.fillRect(0, skyTop, world.screenW, darkBottom - skyTop);
     }
 
     for (let i = 0; i < n; i++) {
