@@ -1764,16 +1764,15 @@ window.Jumper = window.Jumper || {};
     const n = buildTrailSpine();
     if (n < 2) return;
 
-    // Средняя полоса — самая широкая, лежит **снаружи шлейфа**, поэтому
+    // Ореол — самая широкая полоса, лежит **снаружи шлейфа**, поэтому
     // рисуется первой. Включается, когда за шариком появился **второй**
     // спрайт струи (большая фигура), и дальше **не гаснет вместе с ним**:
     // сила запоминается и держится, пока жив след.
-    const midScale = TRAIL_MID_WIDTH_RATIO / TRAIL_WIDTH_RATIO;
     const midAlpha = backBurn.img ? trailHalo : 0;
-    if (midScale > 0.02 && midScale < 8 && midAlpha > 0.01) {
+    if (TRAIL_MID_WIDTH_RATIO > 0 && midAlpha > 0.01) {
       ctx.save();
       ctx.globalAlpha = midAlpha;
-      drawTrailRibbon(cam, n, midScale, TRAIL_MID_GRADIENTS);
+      drawTrailRibbon(cam, n, 1, TRAIL_MID_GRADIENTS, trailMidWidth);
       ctx.restore();
     }
     // Шлейф: вся ширина — поверх ореола.
@@ -1786,10 +1785,74 @@ window.Jumper = window.Jumper || {};
     }
   }
 
+  // Полуширина ореола в точке следа: у — 0 хвост, 1 — шар. Ореол — линза:
+  // у шара узко, самая широкая точка — ближе к шару (там же самый яркий
+  // участок палитры), к концу следа снова узко.
+  function trailMidWidth(u) {
+    const max = ball.radius * TRAIL_MID_WIDTH_RATIO;
+    const p = TRAIL_MID_PEAK_U;
+    if (u >= p) {
+      const t = (1 - u) / (1 - p);
+      return max * Math.pow(t, TRAIL_MID_SHAPE_POWER);
+    }
+    const t = u / p;
+    return max * Math.pow(t, TRAIL_MID_SHAPE_POWER);
+  }
+
+  // Полуширина ленты в точке следа. Обычная лента берёт общий конус
+  // (trailW) и масштаб; у ореола — свой профиль (линза). На изломе пути
+  // лента смыкается в точку — иначе она перекручивается.
+  function ribbonWidth(idx, u, widthScale, widthAt) {
+    if (trailCusp[idx]) return 0;
+    if (widthAt) return widthAt(u);
+    return trailW[idx] * widthScale;
+  }
+
+  // Точки отрезка ленты. У обычной ленты это сами точки следа, а у ореола
+  // отрезок делится на кусочки: точек следа мало, а ширина меняется
+  // быстро, и без дробления силуэт ореола выходит угловатым (ромб).
+  function ribbonSegmentPoints(from, to, n, widthAt) {
+    const steps = widthAt ? 6 : 1;
+    const list = [];
+    for (let i = from; i <= to; i++) {
+      if (i === to) {
+        list.push({
+          x: trailX[i], y: trailY[i], nx: trailNX[i], ny: trailNY[i],
+          idx: i, u: n > 1 ? i / (n - 1) : 1,
+        });
+        break;
+      }
+      const ax = trailX[i];
+      const ay = trailY[i];
+      const bx = trailX[i + 1];
+      const by = trailY[i + 1];
+      const anx = trailNX[i];
+      const any = trailNY[i];
+      const bnx = trailNX[i + 1];
+      const bny = trailNY[i + 1];
+      for (let s = 0; s < steps; s++) {
+        const t = s / steps;
+        let nx = anx + (bnx - anx) * t;
+        let ny = any + (bny - any) * t;
+        const l = Math.sqrt(nx * nx + ny * ny);
+        if (l > 0.01) {
+          nx /= l;
+          ny /= l;
+        }
+        list.push({
+          x: ax + (bx - ax) * t, y: ay + (by - ay) * t,
+          nx, ny, idx: i, u: n > 1 ? (i + t) / (n - 1) : 1,
+        });
+      }
+    }
+    return list;
+  }
+
   // Рисует одну ленту хвоста по готовой оси. widthScale — доля от
   // полной ширины (1 — шлейф, 1/3 — тонкое ядро), grads — свои градиенты
-  // затухания (у ядра прозрачность гаснет раньше).
-  function drawTrailRibbon(cam, n, widthScale, grads) {
+  // затухания (у ядра прозрачность гаснет раньше). widthAt — необязательный
+  // свой профиль полуширины (у ореола он свой: линза вместо конуса).
+  function drawTrailRibbon(cam, n, widthScale, grads, widthAt) {
     const segs = Math.min(TRAIL_SEGMENTS, n - 1);
 
     for (let s = 0; s < segs; s++) {
@@ -1821,28 +1884,27 @@ window.Jumper = window.Jumper || {};
       ctx.scale(len, 1);
 
       ctx.beginPath();
-      // Левая сторона ленты — от хвоста к шарику.
-      for (let i = from; i <= to; i++) {
-        const px = trailX[i] - ax;
-        const py = trailY[i] - ay;
-        const w = trailW[i] * widthScale;
-        const nx = trailNX[i];
-        const ny = trailNY[i];
+      // Точки отрезка: слева — от хвоста к шарику.
+      const list = ribbonSegmentPoints(from, to, n, widthAt);
+      for (let k = 0; k < list.length; k++) {
+        const p = list[k];
+        const px = p.x - ax;
+        const py = p.y - ay;
+        const w = ribbonWidth(p.idx, p.u, widthScale, widthAt);
         ctx.lineTo(
-          (px * ux + py * uy + w * (nx * ux + ny * uy)) / len,
-          px * vx + py * vy + w * (nx * vx + ny * vy),
+          (px * ux + py * uy + w * (p.nx * ux + p.ny * uy)) / len,
+          px * vx + py * vy + w * (p.nx * vx + p.ny * vy),
         );
       }
       // Правая сторона — обратно, до хвоста.
-      for (let i = to; i >= from; i--) {
-        const px = trailX[i] - ax;
-        const py = trailY[i] - ay;
-        const w = trailW[i] * widthScale;
-        const nx = trailNX[i];
-        const ny = trailNY[i];
+      for (let k = list.length - 1; k >= 0; k--) {
+        const p = list[k];
+        const px = p.x - ax;
+        const py = p.y - ay;
+        const w = ribbonWidth(p.idx, p.u, widthScale, widthAt);
         ctx.lineTo(
-          (px * ux + py * uy - w * (nx * ux + ny * uy)) / len,
-          px * vx + py * vy - w * (nx * vx + ny * vy),
+          (px * ux + py * uy - w * (p.nx * ux + p.ny * uy)) / len,
+          px * vx + py * vy - w * (p.nx * vx + p.ny * vy),
         );
       }
       ctx.closePath();
@@ -2099,6 +2161,14 @@ window.Jumper = window.Jumper || {};
   let trailHaloAt = 0;
   // Затухание ореола: доля силы через секунду после исчезновения спрайтов.
   const TRAIL_HALO_FADE = Jumper.config.TRAIL_HALO_FADE || 0.03;
+  // Где у ореола самая широкая точка (доля пути от конца следа: 0 — хвост,
+  // 1 — шар). Там же самый яркий участок палитры, поэтому ореол — вытянутая
+  // линза вокруг середины хвоста: узко у шара, широко ближе к шару, снова
+  // узко к концу.
+  const TRAIL_MID_PEAK_U = Jumper.config.TRAIL_MID_PEAK_U || 0.375;
+  // Насколько «жирная» линза ореола: больше — пологая середина и резкие
+  // края, меньше — острая игла.
+  const TRAIL_MID_SHAPE_POWER = Jumper.config.TRAIL_MID_SHAPE_POWER || 1.6;
 
   // Сила струи (0…1). Струя появляется не рывком: она нарастает вместе
   // со скоростью падения и гаснет у земли, а потом ещё и сглаживается
