@@ -36,6 +36,10 @@ window.Jumper = window.Jumper || {};
   const BLAST_CIRCLE_ALPHA = Jumper.config.BLAST_CIRCLE_ALPHA || [1.45, 1.15, 0.9];
   const BLAST_FILL_ALPHA = Jumper.config.BLAST_FILL_ALPHA || 0.1;
   const BLAST_RING_ALPHA = Jumper.config.BLAST_RING_ALPHA || 0.5;
+  // Самое большое кольцо — вдвое прозрачнее остальных: и яркий край, и
+  // середина. Читается с запасом (старый кэш config.js).
+  const BLAST_BIG_RING_ALPHA = Jumper.config.BLAST_BIG_RING_ALPHA || 0.25;
+  const BLAST_BIG_FILL_ALPHA = Jumper.config.BLAST_BIG_FILL_ALPHA || 0.05;
   const BLAST_RING_WIDTH_PX = Jumper.config.BLAST_RING_WIDTH_PX || null;
   const BLAST_RING_SHARE = Jumper.config.BLAST_RING_SHARE || [0.07, 0.19, 0.3];
   const BLAST_FADE_IN_SHARE = Jumper.config.BLAST_FADE_IN_SHARE || 0.12;
@@ -1651,8 +1655,12 @@ window.Jumper = window.Jumper || {};
         const x = b.x;
         const y = b.y + cam;
 
+        // Самое большое кольцо — вдвое прозрачнее: и середина, и край.
+        // Оно и так держится толщиной, яркость ему не нужна.
+        const big = i === 0;
+
         // Середина круга: тусклая заливка — центр мягкий, не «дыра».
-        ctx.globalAlpha = BLAST_FILL_ALPHA * wave;
+        ctx.globalAlpha = (big ? BLAST_BIG_FILL_ALPHA : BLAST_FILL_ALPHA) * wave;
         ctx.beginPath();
         ctx.arc(x, y, radius, 0, Math.PI * 2);
         ctx.fill();
@@ -1674,7 +1682,7 @@ window.Jumper = window.Jumper || {};
             : BLAST_RING_SHARE;
           inner = Math.max(0, radius * (1 - (ringShare || 0.16)));
         }
-        ctx.globalAlpha = BLAST_RING_ALPHA * wave;
+        ctx.globalAlpha = (big ? BLAST_BIG_RING_ALPHA : BLAST_RING_ALPHA) * wave;
         ctx.beginPath();
         ctx.arc(x, y, radius, 0, Math.PI * 2);
         ctx.moveTo(x + inner, y);
