@@ -2446,10 +2446,9 @@ window.Jumper = window.Jumper || {};
   // разделено на четыре сектора примерно по 90° — как шкала на приборной
   // панели. Секторы заполняются по часовой стрелке от нижнего левого;
   // размеры взяты от радиуса шарика, поэтому индикатор не зависит от
-  // размера экрана.
+  // размера экрана. Шкала рисуется всегда: и в воздухе, и на земле, и в
+  // фиолетовом режиме — индикатор никогда не пропадает.
   function drawJumpGauge(cam) {
-    if (!ball.airborne || fx.purpleActive) return;
-
     const r = ball.radius;
     const outerRadius = r * JUMP_GAUGE_RADIUS_RATIO;
     const innerRadius = Math.max(0, outerRadius - r * JUMP_GAUGE_WIDTH_RATIO);
