@@ -415,22 +415,14 @@ window.Jumper = window.Jumper || {};
 
     const n = SKY_COLORS.length;
 
-    // Все полосы неба одинаковой высоты: каждая занимает ровно 1/n высоты
-    // сжатого неба независимо от параллакса камеры.
-    const heights = new Array(n);
-    for (let i = 0; i < n; i++) heights[i] = skyH / n;
-
-    // Границы полос неба: соседние полосы делят общую границу, поэтому
-    // между ними нет ни щелей, ни наложений. Верх неба — skyTop, нижняя
-    // граница — ровно линия горизонта (верх земли).
-    const edges = new Array(n + 1);
-    edges[0] = skyTop;
-    let acc = 0;
-    for (let i = 0; i < n; i++) {
-      acc += heights[i];
-      edges[i + 1] = Math.min(bottomY, Math.max(edges[i], skyTop + acc));
-    }
-    edges[n] = bottomY;
+    // Все полосы неба одинаковой высоты, и промежутки между ними тоже
+    // одинаковые: зазор = SKY_BAND_GAP_RATIO от высоты полосы, поэтому
+    // общая высота неба = n · полоса + (n − 1) · зазор. Верх неба — skyTop,
+    // нижняя полоса упирается в линию горизонта (верх земли).
+    const bandH = skyH / (n + (n - 1) * SKY_BAND_GAP_RATIO);
+    const gapH = bandH * SKY_BAND_GAP_RATIO;
+    const starts = new Array(n);
+    for (let i = 0; i < n; i++) starts[i] = skyTop + i * (bandH + gapH);
 
     // Тёмная подложка — постоянный фон всего неба над горизонтом: чёрный
     // прямоугольник лежит под полосами градиента и звёздами всегда, а не
@@ -439,13 +431,13 @@ window.Jumper = window.Jumper || {};
     // полосы непрозрачные и подложку не видно. Постоянная отрисовка убирает
     // мигание фона при отскоке.
     const rise = skyRiseFactor();
-    const darkBottom = Math.min(bottomY, edges[SKY_DARK_BANDS]);
+    const darkBottom = Math.min(bottomY, starts[SKY_DARK_BANDS]);
     ctx.fillStyle = COLOR_SKY_DARK;
     ctx.fillRect(0, 0, world.screenW, bottomY);
 
     for (let i = 0; i < n; i++) {
-      const y0 = edges[i];
-      const y1 = edges[i + 1];
+      const y0 = starts[i];
+      const y1 = y0 + bandH;
       // Прозрачность полос растёт с высотой шарика нелинейно (rise^p) и
       // нелинейно по высоте полосы: чем выше полоса, тем сильнее
       // прибавляется прозрачность. Верхняя на пике прыжка прозрачная совсем,
@@ -468,14 +460,9 @@ window.Jumper = window.Jumper || {};
       }
       ctx.globalAlpha = alpha;
       ctx.fillStyle = SKY_COLORS[i];
-      // Между соседними полосами оставляем небольшой зазор: полоса
-      // ужимается на долю своей высоты сверху и снизу, кроме внешних
-      // границ (верх первой и нижняя граница последней остаются на месте).
-      const bandH = Math.max(0, y1 - y0);
-      const gap = bandH * SKY_BAND_GAP_RATIO;
-      const topGap = i === 0 ? 0 : gap / 2;
-      const bottomGap = i === n - 1 ? 0 : gap / 2;
-      ctx.fillRect(0, y0 + topGap, world.screenW, Math.max(0, bandH - topGap - bottomGap));
+      // Полосы одинаковой высоты; зазор между соседними одинаковый и
+      // задан долей SKY_BAND_GAP_RATIO от высоты полосы.
+      ctx.fillRect(0, y0, world.screenW, bandH);
     }
 
     // Звёзды — поверх полос градиента: их видно всегда, и у самой земли
