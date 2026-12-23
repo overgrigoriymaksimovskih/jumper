@@ -190,8 +190,10 @@ window.Jumper = window.Jumper || {};
   }
 
   // Небо за горизонтом для режима Liquid Glass: полосы от верха окна
-  // до верхней полосы шкалы («земля»). Цвета идут сверху вниз, нижние
-  // полосы тоньше верхних. Полос 26: переход подобран равным шагом по
+  // до верхней полосы шкалы («земля»). Небо сжато по высоте и прижато к
+  // горизонту, поэтому полосы занимают только нижнюю часть над ним, а выше
+  // остаётся тёмный фон. Цвета идут сверху вниз, нижние полосы тоньше
+  // верхних. Полос 26: переход подобран равным шагом по
   // восприятию (OKLab) от тёмного индиго через насыщенный фиолетовый и
   // розовый к яркому коралловому. Большую часть полос занимают индиго,
   // фиолетовый и розовый; синих и голубых оттенков нет, а нижние полосы
@@ -208,6 +210,10 @@ window.Jumper = window.Jumper || {};
   // Самая нижняя полоса неба — яркий коралловый у горизонта: вдвое
   // выше полосы над собой, чтобы читаться отдельной яркой линией.
   const SKY_BOTTOM_BAND_RATIO = 2.0;
+  // Небо сжато по высоте и прижато к горизонту: все его полосы, тёмное
+  // небо и звёзды занимают только 1/SKY_HEIGHT_SQUEEZE высоты над
+  // горизонтом. Выше остаётся тёмный фон.
+  const SKY_HEIGHT_SQUEEZE = 5;
   // Во сколько раз верхняя полоса неба выше самой нижней полосы тела (той,
   // что стоит прямо над самой нижней). Остальные полосы тела идут между
   // ними равномерным шагом: высоты распределены линейно.
@@ -431,16 +437,22 @@ window.Jumper = window.Jumper || {};
     const bottomY = groundTopWorldY * world.viewScale;
     if (bottomY <= 0) return;
 
+    // Высота сжатого неба: во столько раз оно ниже высоты над горизонтом,
+    // и прижато нижним краем к горизонту (верх — skyTop).
+    const squeeze = SKY_HEIGHT_SQUEEZE > 0 ? SKY_HEIGHT_SQUEEZE : 1;
+    const skyH = bottomY / squeeze;
+    const skyTop = bottomY - skyH;
+
     const n = SKY_COLORS.length;
     // Тело градиента — все полосы, кроме самой нижней.
     const bodyCount = n - 1;
 
     // Высоты полос тела распределены линейно: от самой верхней (самой
     // высокой) до самой нижней полосы тела. Отношение крайних высот задано
-    // константой, общая высота — высотой неба, поэтому масштаб полос
+    // константой, общая высота — высотой сжатого неба, поэтому масштаб полос
     // считается от неё: нижняя полоса тела = высота неба, делённая на
     // (тело + вдвое меньшая нижняя полоса).
-    const bodyLowH = bottomY /
+    const bodyLowH = skyH /
       (bodyCount * (SKY_TOP_BODY_RATIO + 1) / 2 + SKY_BOTTOM_BAND_RATIO);
     const baseHeights = skyLinearHeights(bodyLowH * SKY_TOP_BODY_RATIO, bodyLowH);
 
@@ -462,7 +474,7 @@ window.Jumper = window.Jumper || {};
     peakHeights[n - 1] = baseHeights[n - 1] * SKY_BOTTOM_PEAK_FACTOR;
     let middleBase = 0;
     for (let i = 1; i < n - 1; i++) middleBase += baseHeights[i];
-    const middlePeak = Math.max(0, bottomY - peakHeights[0] - peakHeights[n - 1]);
+    const middlePeak = Math.max(0, skyH - peakHeights[0] - peakHeights[n - 1]);
     const middleScale = middleBase > 0 ? middlePeak / middleBase : 0;
     for (let i = 1; i < n - 1; i++) peakHeights[i] = baseHeights[i] * middleScale;
 
@@ -474,18 +486,18 @@ window.Jumper = window.Jumper || {};
     let sumH = 0;
     for (let i = 0; i < n; i++) sumH += heights[i];
     const adjustIdx = n > 2 ? n - 2 : 0;
-    heights[adjustIdx] += bottomY - sumH;
+    heights[adjustIdx] += skyH - sumH;
     if (heights[adjustIdx] < 1) heights[adjustIdx] = 1;
 
     // Границы полос неба: соседние полосы делят общую границу, поэтому
-    // между ними нет ни щелей, ни наложений. Нижняя граница — ровно линия
-    // горизонта (верх земли): где кончается земля, начинается небо.
+    // между ними нет ни щелей, ни наложений. Верх неба — skyTop, нижняя
+    // граница — ровно линия горизонта (верх земли).
     const edges = new Array(n + 1);
-    edges[0] = 0;
+    edges[0] = skyTop;
     let acc = 0;
     for (let i = 0; i < n; i++) {
       acc += heights[i];
-      edges[i + 1] = Math.min(bottomY, Math.max(edges[i], acc));
+      edges[i + 1] = Math.min(bottomY, Math.max(edges[i], skyTop + acc));
     }
     edges[n] = bottomY;
 
@@ -495,9 +507,9 @@ window.Jumper = window.Jumper || {};
     // полосы непрозрачные и тёмное небо не видно — его тогда и не рисуем.
     const rise = skyRiseFactor();
     const darkBottom = Math.min(bottomY, edges[SKY_DARK_BANDS]);
-    if (rise > 0 && darkBottom > 0) {
+    if (rise > 0 && darkBottom > skyTop) {
       ctx.fillStyle = COLOR_SKY_DARK;
-      ctx.fillRect(0, 0, world.screenW, darkBottom);
+      ctx.fillRect(0, skyTop, world.screenW, darkBottom - skyTop);
     }
 
     for (let i = 0; i < n; i++) {
@@ -531,8 +543,8 @@ window.Jumper = window.Jumper || {};
     // Звёзды — поверх полос градиента: их видно всегда, и у самой земли
     // тоже, где тёмное небо ещё не проступило. Яркость зависит от высоты
     // шарика, а верхние звёзды всегда ярче нижних.
-    if (darkBottom > 0) {
-      drawSkyStars(0, 0, world.screenW, darkBottom, rise);
+    if (darkBottom > skyTop) {
+      drawSkyStars(0, skyTop, world.screenW, darkBottom - skyTop, rise);
     }
     ctx.globalAlpha = 1;
   }
