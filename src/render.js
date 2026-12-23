@@ -1,7 +1,7 @@
 window.Jumper = window.Jumper || {};
 
 (() => {
-  const { MAX_JUMPS, DURABLE_HP_MAX, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_COLOR_FILL, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_WARN_MS, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_LEVEL_MAX, UPGRADE_LEVEL_MAX, ABILITY_MARK_WARN_MS, ABILITY_MARK_RADIUS_RATIO, COLOR_PURPLE, COLOR_PURPLE_RING_BG, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, COLOR_INFECTED, COLOR_BG, COLOR_MAP_EDGE, COLOR_MAP_EDGE_LINE, COLOR_STRIPE, STRIPE_PARALLAX, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, TRAIL_SEGMENTS, COLOR_JUMP_DOT_ON, COLOR_JUMP_DOT_OFF, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_ABILITY_MARK, COLOR_ABILITY_MARK_STROKE, COLOR_ABILITY_MARK_BOLT, COLOR_ABILITY_LIGHTNING, COLOR_ABILITY_LIGHTNING_GLOW, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_HEART, COLOR_ISLAND, COLOR_ISLAND_EDGE, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, UNIT_BY_SIZE, UNIT_FLASH_COLOR, UNIT_EDGE_WIDTH, UNIT_TEXT_HALO, UNIT_TEXT_FONT, UNIT_TEXT_RATIO, UNIT_TEXT_MIN_PX, UNIT_TEXT_MAX_PX, UNIT_TEXT_MAX_WIDTH_RATIO, UNIT_TEXT_HALO_WIDTH, UNIT_TEXT_GRADIENT, BLOCK_DEPTH_MAX, COLOR_DEPTH_LIGHT, COLOR_DEPTH_COVERED, blockDepthColor, blockCornerColor, unitDepthFactor, unitCornerFactor, shadeColor, durableColor, COLOR_LONELY_EDGE, COLOR_SCORE_LABEL, COLOR_SCORE_LABEL_SHADOW, LONELY_EDGE_WIDTH, LABEL_RISE_PX, LABEL_FONT_SIZE } = Jumper.config;
+  const { MAX_JUMPS, DURABLE_HP_MAX, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_COLOR_FILL, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_WARN_MS, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_LEVEL_MAX, UPGRADE_LEVEL_MAX, ABILITY_MARK_WARN_MS, ABILITY_MARK_RADIUS_RATIO, COLOR_PURPLE, COLOR_PURPLE_RING_BG, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, COLOR_INFECTED, COLOR_BG, COLOR_MAP_EDGE, COLOR_MAP_EDGE_LINE, COLOR_STRIPE, STRIPE_PARALLAX, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, TRAIL_SEGMENTS, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_ABILITY_MARK, COLOR_ABILITY_MARK_STROKE, COLOR_ABILITY_MARK_BOLT, COLOR_ABILITY_LIGHTNING, COLOR_ABILITY_LIGHTNING_GLOW, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_HEART, COLOR_ISLAND, COLOR_ISLAND_EDGE, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, UNIT_BY_SIZE, UNIT_FLASH_COLOR, UNIT_EDGE_WIDTH, UNIT_TEXT_HALO, UNIT_TEXT_FONT, UNIT_TEXT_RATIO, UNIT_TEXT_MIN_PX, UNIT_TEXT_MAX_PX, UNIT_TEXT_MAX_WIDTH_RATIO, UNIT_TEXT_HALO_WIDTH, UNIT_TEXT_GRADIENT, BLOCK_DEPTH_MAX, COLOR_DEPTH_LIGHT, COLOR_DEPTH_COVERED, blockDepthColor, blockCornerColor, unitDepthFactor, unitCornerFactor, shadeColor, durableColor, COLOR_LONELY_EDGE, COLOR_SCORE_LABEL, COLOR_SCORE_LABEL_SHADOW, LONELY_EDGE_WIDTH, LABEL_RISE_PX, LABEL_FONT_SIZE } = Jumper.config;
   const { world, level, fx, ui, ball, bonuses } = Jumper.state;
   const { ctx } = Jumper;
 
@@ -14,6 +14,17 @@ window.Jumper = window.Jumper || {};
   const JUMP_GAUGE_RADIUS_RATIO = Jumper.config.JUMP_GAUGE_RADIUS_RATIO || 0.8;
   const JUMP_GAUGE_WIDTH_RATIO = Jumper.config.JUMP_GAUGE_WIDTH_RATIO || 0.28;
   const JUMP_GAUGE_SECTOR_GAP_DEG = Jumper.config.JUMP_GAUGE_SECTOR_GAP_DEG || 12;
+  // Оформление лампочек шкалы: цвета и доли толщины полосы. Читаются с
+  // запасом: из старого кэша config.js их может не быть (смешанный кэш).
+  const JUMP_GAUGE_BEZEL_RATIO = Jumper.config.JUMP_GAUGE_BEZEL_RATIO || 0.28;
+  const JUMP_GAUGE_CORE_INSET_RATIO = Jumper.config.JUMP_GAUGE_CORE_INSET_RATIO || 0.26;
+  const JUMP_GAUGE_GLINT_RATIO = Jumper.config.JUMP_GAUGE_GLINT_RATIO || 0.12;
+  const COLOR_JUMP_LAMP_BEZEL = Jumper.config.COLOR_JUMP_LAMP_BEZEL || '#171b22';
+  const COLOR_JUMP_LAMP_ON = Jumper.config.COLOR_JUMP_LAMP_ON || '#ffd34e';
+  const COLOR_JUMP_LAMP_ON_CORE = Jumper.config.COLOR_JUMP_LAMP_ON_CORE || '#fff8e2';
+  const COLOR_JUMP_LAMP_OFF = Jumper.config.COLOR_JUMP_LAMP_OFF || '#39404a';
+  const COLOR_JUMP_LAMP_OFF_CORE = Jumper.config.COLOR_JUMP_LAMP_OFF_CORE || '#4a515c';
+  const COLOR_JUMP_LAMP_GLINT = Jumper.config.COLOR_JUMP_LAMP_GLINT || '#ffffff';
 
   // Настройки кругов взрыва читаются с запасом: из старого кэша config.js
   // их может не быть (смешанный кэш — см. AGENTS.md).
@@ -2448,27 +2459,85 @@ window.Jumper = window.Jumper || {};
   // размеры взяты от радиуса шарика, поэтому индикатор не зависит от
   // размера экрана. Шкала рисуется всегда: и в воздухе, и на земле, и в
   // фиолетовом режиме — индикатор никогда не пропадает.
+  //
+  // Секторы нарисованы как **лампочки**: под ними тёмная панель-ободок,
+  // само «стекло» — полоса с закруглёнными концами, внутри неё горячее
+  // ядро (нить накала), а у внешнего края — маленький блик. Объём дают
+  // вложенные плоские слои: ни градиентов, ни наложений.
   function drawJumpGauge(cam) {
     const r = ball.radius;
     const outerRadius = r * JUMP_GAUGE_RADIUS_RATIO;
-    const innerRadius = Math.max(0, outerRadius - r * JUMP_GAUGE_WIDTH_RATIO);
+    const thickness = r * JUMP_GAUGE_WIDTH_RATIO;
+    const innerRadius = Math.max(0, outerRadius - thickness);
     const cx = ball.x;
     const cy = ball.y + cam;
     const sectorAngle = Math.PI * 2 / MAX_JUMPS;
     const sectorGap = JUMP_GAUGE_SECTOR_GAP_DEG * Math.PI / 180;
     const startAngle = Math.PI * 0.75;
     const active = Math.max(0, Math.min(MAX_JUMPS, ball.jumpsLeft));
+    const bezel = thickness * JUMP_GAUGE_BEZEL_RATIO;
+    const coreInset = thickness * JUMP_GAUGE_CORE_INSET_RATIO;
+
+    // Панель-ободок под лампочками: тёмное кольцо, в котором сидят сектора.
+    ctx.beginPath();
+    ctx.arc(cx, cy, outerRadius + bezel, 0, Math.PI * 2);
+    ctx.arc(cx, cy, Math.max(0, innerRadius - bezel), 0, Math.PI * 2, true);
+    ctx.fillStyle = COLOR_JUMP_LAMP_BEZEL;
+    ctx.fill();
 
     for (let i = 0; i < MAX_JUMPS; i++) {
       const a0 = startAngle + i * sectorAngle + sectorGap * 0.5;
       const a1 = startAngle + (i + 1) * sectorAngle - sectorGap * 0.5;
-      ctx.beginPath();
-      ctx.arc(cx, cy, outerRadius, a0, a1);
-      ctx.arc(cx, cy, innerRadius, a1, a0, true);
-      ctx.closePath();
-      ctx.fillStyle = i < active ? COLOR_JUMP_DOT_ON : COLOR_JUMP_DOT_OFF;
+      const lit = i < active;
+
+      // Стекло лампочки.
+      lampBandPath(cx, cy, innerRadius, outerRadius, a0, a1);
+      ctx.fillStyle = lit ? COLOR_JUMP_LAMP_ON : COLOR_JUMP_LAMP_OFF;
       ctx.fill();
+
+      // Горячее ядро — нить накала.
+      const coreInner = innerRadius + coreInset;
+      const coreOuter = outerRadius - coreInset;
+      if (coreOuter > coreInner) {
+        lampBandPath(cx, cy, coreInner, coreOuter, a0, a1);
+        ctx.fillStyle = lit ? COLOR_JUMP_LAMP_ON_CORE : COLOR_JUMP_LAMP_OFF_CORE;
+        ctx.fill();
+      }
+
+      // Блик на стекле — только у включённой лампочки.
+      if (lit) {
+        const glintAngle = a0 + (a1 - a0) * 0.3;
+        const glintRadius = outerRadius - thickness * 0.22;
+        ctx.beginPath();
+        ctx.arc(
+          cx + Math.cos(glintAngle) * glintRadius,
+          cy + Math.sin(glintAngle) * glintRadius,
+          Math.max(0.6, thickness * JUMP_GAUGE_GLINT_RATIO),
+          0,
+          Math.PI * 2
+        );
+        ctx.fillStyle = COLOR_JUMP_LAMP_GLINT;
+        ctx.fill();
+      }
     }
+  }
+
+  // Путь кольцевой полосы с закруглёнными концами — «стекло» лампочки.
+  // Полоса идёт по дуге от a0 до a1, а концы закрыты полукругами радиуса
+  // в половину толщины: получается «стадион» — капсула по дуге.
+  function lampBandPath(cx, cy, ri, ro, a0, a1) {
+    const half = (ro - ri) / 2;
+    const rm = (ro + ri) / 2;
+    const c0x = cx + Math.cos(a0) * rm;
+    const c0y = cy + Math.sin(a0) * rm;
+    const c1x = cx + Math.cos(a1) * rm;
+    const c1y = cy + Math.sin(a1) * rm;
+    ctx.beginPath();
+    ctx.arc(cx, cy, ro, a0, a1, false);
+    ctx.arc(c1x, c1y, half, a1, a1 + Math.PI, false);
+    ctx.arc(cx, cy, ri, a1, a0, true);
+    ctx.arc(c0x, c0y, half, a0 + Math.PI, a0 + Math.PI * 2, false);
+    ctx.closePath();
   }
 
   // Рисует радиус разрушения вокруг шарика. Круг рисуется **под шариком**,
