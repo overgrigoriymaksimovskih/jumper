@@ -77,6 +77,10 @@ window.Jumper = window.Jumper || {};
   // У ядра своя палитра прозрачности (TRAIL_CORE_PALETTE): нить выходит
   // из шара заметно ближе, чем растушёвка широкого шлейфа.
   const TRAIL_CORE_WIDTH_RATIO = Jumper.config.TRAIL_CORE_WIDTH_RATIO || 0.24;
+  // Средняя полоса хвоста — третья, между широким шлейфом и тонким
+  // ядром. Включается только когда за шариком появился первый спрайт
+  // струи (маленькая фигура) — то есть при быстром падении.
+  const TRAIL_MID_WIDTH_RATIO = Jumper.config.TRAIL_MID_WIDTH_RATIO || 0.44;
   // Насколько круто лента сужается к хвосту.
   const TRAIL_TAPER_POWER = Jumper.config.TRAIL_TAPER_POWER || 1.2;
 
@@ -136,6 +140,25 @@ window.Jumper = window.Jumper || {};
       const g = ctx.createLinearGradient(0, 0, 1, 0);
       g.addColorStop(0, TRAIL_CORE_PALETTE[s]);
       g.addColorStop(1, TRAIL_CORE_PALETTE[s + 1]);
+      grads.push(g);
+    }
+    return grads;
+  })();
+
+  // Палитра средней полосы: профиль между шлейфом и ядром. Из старого
+  // кэша config.js её может не быть — тогда полоса рисуется палитрой
+  // шлейфа (и почти не отличается от него).
+  const TRAIL_MID_PALETTE = (Jumper.config.TRAIL_MID_COLORS || []).length >= 4
+    ? Jumper.config.TRAIL_MID_COLORS
+    : TRAIL_PALETTE;
+
+  // Градиенты средней полосы — такие же кэшированные, как у шлейфа.
+  const TRAIL_MID_GRADIENTS = (() => {
+    const grads = [];
+    for (let s = 0; s + 1 < TRAIL_MID_PALETTE.length; s++) {
+      const g = ctx.createLinearGradient(0, 0, 1, 0);
+      g.addColorStop(0, TRAIL_MID_PALETTE[s]);
+      g.addColorStop(1, TRAIL_MID_PALETTE[s + 1]);
       grads.push(g);
     }
     return grads;
@@ -1731,8 +1754,8 @@ window.Jumper = window.Jumper || {};
   // получается ровным, без «ступенек» на стыках.
   // Затухание плавное: отрезок заливается кэшированным градиентом, и на
   // стыке отрезков цвет совпадает — полос не видно.
-  // Хвост — две ленты по одному следу: широкая призрачная (шлейф) и
-  // тонкое ядро втрое уже, нарисованное поверх.
+  // Хвост — три ленты по одному следу: широкая призрачная (шлейф),
+  // средняя и тонкое ядро втрое уже шлейфа, нарисованные поверх.
   function drawTrail(cam) {
     if (ui.trailCount < 2) return;
 
@@ -1741,6 +1764,17 @@ window.Jumper = window.Jumper || {};
 
     // Шлейф: вся ширина.
     drawTrailRibbon(cam, n, 1, TRAIL_GRADIENTS);
+    // Средняя полоса — между шлейфом и ядром. Работает только когда за
+    // шариком появился первый спрайт струи (маленькая фигура): её сила
+    // и есть прозрачность полосы, поэтому полоса гаснет вместе с ним.
+    const midScale = TRAIL_MID_WIDTH_RATIO / TRAIL_WIDTH_RATIO;
+    const midAlpha = backBurnSmall.img ? backBurnSmall.strength : 0;
+    if (midScale > 0.02 && midScale < 0.98 && midAlpha > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = midAlpha;
+      drawTrailRibbon(cam, n, midScale, TRAIL_MID_GRADIENTS);
+      ctx.restore();
+    }
     // Ядро: тот же след, но втрое уже. Прозрачность у шарика гаснет раньше
     // (своя палитра), поэтому нить выходит из шара ближе.
     const coreScale = TRAIL_CORE_WIDTH_RATIO / TRAIL_WIDTH_RATIO;
@@ -2158,13 +2192,10 @@ window.Jumper = window.Jumper || {};
     return Math.atan2(ball.vy, ball.vx);
   }
 
-  // Струя воздуха за шариком. Рисуется под шариком: полукруг шара в спрайте
-  // совпадает с шаром игры и полностью прячется под ним, а сама струя
-  // торчит сзади — в ту сторону, откуда шар пришёл (угол красного хвоста).
-  function drawBackBurn(cam) {
-    loadBackBurnSvg();
-    loadBackBurnSmallSvg();
-    if (!backBurn.img && !backBurnSmall.img) return;
+  // Силы фигур струи — считаются один раз за кадр, до хвоста и до самой
+  // струи: средняя полоса хвоста включается, когда за шариком появился
+  // первый спрайт струи, поэтому обе части смотрят одно состояние.
+  function updateBackBurnStrengths() {
     // Сила струи: цель — по скорости падения и близости земли, а сама
     // сила догоняет цель по кадрам, поэтому струя мягко разгорается и
     // так же мягко гаснет.
@@ -2177,6 +2208,15 @@ window.Jumper = window.Jumper || {};
       Jumper.config.BACK_BURN_SMALL_MIN_FALL_SPEED || 4,
       Jumper.config.BACK_BURN_SMALL_FULL_FALL_SPEED || 10);
     backBurnSmall.strength += (smallTarget - backBurnSmall.strength) * 0.6;
+  }
+
+  // Струя воздуха за шариком. Рисуется под шариком: полукруг шара в спрайте
+  // совпадает с шаром игры и полностью прячется под ним, а сама струя
+  // торчит сзади — в ту сторону, откуда шар пришёл (угол красного хвоста).
+  function drawBackBurn(cam) {
+    loadBackBurnSvg();
+    loadBackBurnSmallSvg();
+    if (!backBurn.img && !backBurnSmall.img) return;
     if (backBurn.strength <= 0.01 && backBurnSmall.strength <= 0.01) {
       backBurn.strength = 0;
       backBurnSmall.strength = 0;
@@ -3095,6 +3135,9 @@ window.Jumper = window.Jumper || {};
     drawLabels(cam);
     Jumper.boxes.glow.drawBoxGlow();
     Jumper.boxes.black.drawPlatforms(cam);
+    // Силы фигур струи — до хвоста: средняя полоса хвоста включается, когда
+    // за шариком появился первый спрайт струи.
+    updateBackBurnStrengths();
     drawTrail(cam);
     drawAbilityMarks(cam);
     drawAbilityPending(cam);
