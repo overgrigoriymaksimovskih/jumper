@@ -260,9 +260,11 @@ window.Jumper = window.Jumper || {};
   // сужаются с высотой шарика: чем выше шарик, тем тоньше свет.
   const GROUND_GLOW_WIDTH_PX = 5;
   const GROUND_GLOW_SHRINK = 0.6;
-  // Расстояние между полосами света (в мировых пикселях): между ними
-  // остаётся земля, и свет читается полосами, а не сплошной заливкой.
-  const GROUND_GLOW_GAP_PX = 13;
+  // Полосы света идут **вплотную**, без земли между ними: с зазорами они
+  // читались бы как отдельные линии, а не как свет. Соседние полосы
+  // **перекрываются** (GROUND_GLOW_OVERLAP) — ступени прозрачности
+  // смешиваются, и переход от яркой полосы к бледной выходит мягким.
+  const GROUND_GLOW_OVERLAP = 0.5;
   // Насколько свечение тускнеет вместе с землёй: полностью гаснуть ему
   // не надо — это свет самого горизонта.
   const GROUND_GLOW_DARK_FLOOR = 0.6;
@@ -688,7 +690,7 @@ window.Jumper = window.Jumper || {};
     ctx.save();
     ctx.fillStyle = GROUND_GLOW_COLOR;
     for (let i = 0; i < GROUND_GLOW_LINES; i++) {
-      const y = horizon + i * GROUND_GLOW_GAP_PX;
+      const y = horizon + i * width * GROUND_GLOW_OVERLAP;
       if (y >= viewH) break;
       // Прозрачность у каждой полосы своя: у горизонта самая яркая, ниже
       // свет рассеивается. Первая полоса — свет самого горизонта, он не
