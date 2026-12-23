@@ -162,6 +162,11 @@ window.Jumper = window.Jumper || {};
     ? Jumper.config.TRAIL_MID_COLORS
     : TRAIL_PALETTE;
 
+  // Общий множитель прозрачности ореола: меньше 1 — вся полоса бледнее
+  // (не только палитра). Читается с запасом: из старого кэша config.js его
+  // может не быть — тогда ореол рисуется как раньше.
+  const TRAIL_MID_ALPHA = Jumper.config.TRAIL_MID_ALPHA || 1;
+
   // Буферы оси хвоста: память под них выделяется один раз, каждый кадр
   // только перезаписывается — в куче не копится мусор.
   // Точек в оси на одну больше, чем в следе: головная точка — текущее
@@ -1887,7 +1892,7 @@ window.Jumper = window.Jumper || {};
     g.addColorStop(1, pal[last]);
 
     ctx.save();
-    ctx.globalAlpha = alpha;
+    ctx.globalAlpha = alpha * TRAIL_MID_ALPHA;
     ctx.beginPath();
     // Левая сторона — от хвоста к шару.
     for (let i = 0; i < list.length; i++) {
