@@ -691,14 +691,18 @@ window.Jumper = window.Jumper || {};
       if (bottom - top > 0.5) gaps.push({ top, bottom });
     }
 
-    // Отладка земли: сами полосы света скрыты, остаётся только мягкая
-    // подсветка (градиент). Вернуть полосы можно прямо в консоли:
+    // Отладка земли: сами полосы света и мягкая подсветка (градиент) скрыты.
+    // Вернуть можно прямо в консоли:
     // Jumper.config.GROUND_GLOW_STRIPES_HIDDEN = false
-    // Настройка читается с запасом: из старого кэша config.js её может не
-    // быть — тогда полосы тоже скрыты.
+    // Jumper.config.GROUND_GLOW_FADE_HIDDEN = false
+    // Настройки читаются с запасом: из старого кэша config.js их может не
+    // быть — тогда полосы и подсветка тоже скрыты.
     const cfg = Jumper.config || {};
     const hideStripes = typeof cfg.GROUND_GLOW_STRIPES_HIDDEN === 'boolean'
       ? cfg.GROUND_GLOW_STRIPES_HIDDEN
+      : true;
+    const hideFade = typeof cfg.GROUND_GLOW_FADE_HIDDEN === 'boolean'
+      ? cfg.GROUND_GLOW_FADE_HIDDEN
       : true;
 
     // Места полос света: первая — на горизонте, остальные — по одной в
@@ -744,7 +748,7 @@ window.Jumper = window.Jumper || {};
     // столба полос — иначе в прыжке нижние полосы оказались бы за подсветкой.
     const lastSlot = slots.length ? slots[slots.length - 1] : null;
     const fadeH = Math.max(GROUND_GLOW_FADE_PX, lastSlot ? lastSlot.y + lastSlot.h - horizon : 0);
-    if (GROUND_GLOW_FADE_PX > 0 && GROUND_GLOW_FADE_ALPHA > 0) {
+    if (!hideFade && GROUND_GLOW_FADE_PX > 0 && GROUND_GLOW_FADE_ALPHA > 0) {
       const fadeAlpha = Math.min(1, GROUND_GLOW_FADE_ALPHA * dim);
       const fade = ctx.createLinearGradient(0, horizon, 0, horizon + fadeH);
       fade.addColorStop(0, hexToRgba(GROUND_GLOW_COLOR, fadeAlpha));
