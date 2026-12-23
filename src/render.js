@@ -269,6 +269,15 @@ window.Jumper = window.Jumper || {};
   // **перекрываются** (GROUND_GLOW_OVERLAP) — ступени прозрачности
   // смешиваются, и переход от яркой полосы к бледной выходит мягким.
   const GROUND_GLOW_OVERLAP = 0.5;
+  // Насколько каждая следующая полоса **выше** предыдущей (доля от толщины
+  // у горизонта): чем ниже полоса, тем она выше — свет расходится вниз
+  // расходящейся полосой.
+  const GROUND_GLOW_HEIGHT_GROW = 0.25;
+  // Насколько **шаг** между полосами растёт вниз (доля от шага у горизонта):
+  // нижние полосы разнесены дальше друг от друга. Шаг растёт так же, как и
+  // высота, поэтому полосы всё равно перекрываются наполовину: зазоров не
+  // появляется, а переход остаётся мягким.
+  const GROUND_GLOW_STEP_GROW = 0.25;
   // Насколько свечение тускнеет вместе с землёй: полностью гаснуть ему
   // не надо — это свет самого горизонта.
   const GROUND_GLOW_DARK_FLOOR = 0.6;
@@ -694,22 +703,26 @@ window.Jumper = window.Jumper || {};
 
     ctx.save();
     ctx.fillStyle = GROUND_GLOW_COLOR;
+    let y = horizon - GROUND_GLOW_SEAM_PX;
     for (let i = 0; i < GROUND_GLOW_LINES; i++) {
-      const y = horizon - GROUND_GLOW_SEAM_PX + i * width * GROUND_GLOW_OVERLAP;
+      // Толщина полосы растёт вниз: чем ниже полоса, тем она выше.
+      const h = width * (1 + GROUND_GLOW_HEIGHT_GROW * i);
       if (y >= viewH) break;
       // Прозрачность у каждой полосы своя: от самой яркой у горизонта до
-      // самой бледной вниз, **линейно** (GROUND_GLOW_ALPHA_TOP →
-      // GROUND_GLOW_ALPHA_BOTTOM). Первая полоса — свет самого горизонта: она
-      // закрывает стык неба и земли (полупрозрачный свет над тёмной землёй
-      // давал бы под ярким небом тёмную полосу) и не тускнеет вместе с
-      // землёй. Остальные полосы тускнеют вместе с ней.
+      // самой бледней вниз, **линейно** (GROUND_GLOW_ALPHA_TOP →
+      // GROUND_GLOW_ALPHA_BOTTOM). Тускнеют **все** полосы, вместе с землёй:
+      // чем выше шарик, тем темнее земля и тем слабее свет на ней.
       const t = GROUND_GLOW_LINES > 1 ? i / (GROUND_GLOW_LINES - 1) : 0;
       const base = GROUND_GLOW_ALPHA_TOP
         + (GROUND_GLOW_ALPHA_BOTTOM - GROUND_GLOW_ALPHA_TOP) * t;
-      const alpha = i === 0 ? base : base * Math.min(1, dim);
-      if (alpha <= 0.002) continue;
-      ctx.globalAlpha = alpha;
-      ctx.fillRect(camX, y, viewW, width);
+      const alpha = base * Math.min(1, dim);
+      if (alpha > 0.002) {
+        ctx.globalAlpha = alpha;
+        ctx.fillRect(camX, y, viewW, h);
+      }
+      // Шаг между полосами тоже растёт вниз (линейно): нижние полосы
+      // разнесены дальше друг от друга.
+      y += width * GROUND_GLOW_OVERLAP * (1 + GROUND_GLOW_STEP_GROW * i);
     }
     ctx.globalAlpha = 1;
     ctx.restore();
