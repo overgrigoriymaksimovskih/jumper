@@ -74,6 +74,8 @@ window.Jumper = window.Jumper || {};
   const TRAIL_WIDTH_RATIO = Jumper.config.TRAIL_WIDTH_RATIO || 0.72;
   // Тонкое ядро хвоста: тот же след, но втрое уже. Рисуется поверх
   // широкого призрачного шлейфа — получается нить внутри ореола.
+  // У ядра своя палитра прозрачности (TRAIL_CORE_PALETTE): нить выходит
+  // из шара заметно ближе, чем растушёвка широкого шлейфа.
   const TRAIL_CORE_WIDTH_RATIO = Jumper.config.TRAIL_CORE_WIDTH_RATIO || 0.24;
   // Насколько круто лента сужается к хвосту.
   const TRAIL_TAPER_POWER = Jumper.config.TRAIL_TAPER_POWER || 1.2;
@@ -120,6 +122,25 @@ window.Jumper = window.Jumper || {};
     return grads;
   })();
 
+  // Палитра тонкого ядра: своя, чтобы прозрачность у шарика гасла раньше,
+  // чем у широкого шлейфа. Из старого кэша config.js её может не быть —
+  // тогда ядро рисуется палитрой шлейфа, как раньше.
+  const TRAIL_CORE_PALETTE = (Jumper.config.TRAIL_CORE_COLORS || []).length >= 4
+    ? Jumper.config.TRAIL_CORE_COLORS
+    : TRAIL_PALETTE;
+
+  // Градиенты ядра — такие же кэшированные, как у шлейфа.
+  const TRAIL_CORE_GRADIENTS = (() => {
+    const grads = [];
+    for (let s = 0; s + 1 < TRAIL_CORE_PALETTE.length; s++) {
+      const g = ctx.createLinearGradient(0, 0, 1, 0);
+      g.addColorStop(0, TRAIL_CORE_PALETTE[s]);
+      g.addColorStop(1, TRAIL_CORE_PALETTE[s + 1]);
+      grads.push(g);
+    }
+    return grads;
+  })();
+
   // Буферы оси хвоста: память под них выделяется один раз, каждый кадр
   // только перезаписывается — в куче не копится мусор.
   // Точек в оси на одну больше, чем в следе: головная точка — текущее
@@ -147,7 +168,7 @@ window.Jumper = window.Jumper || {};
   const SKY_COLORS = [
     '#050313', '#0c0620', '#160931', '#200d42',
     '#2b1050', '#3c185c', '#52225f', '#5f255f',
-    '#7c255c', '#a1265c', '#c3456f', '#e6889e',
+    '#7c255c', '#a1265c', '#c3456f', '#e85683',
     '#ff958d',
   ];
   // Самая нижняя полоса неба — вдвое ниже полосы над ней.
@@ -251,10 +272,10 @@ window.Jumper = window.Jumper || {};
   // Насколько свечение тускнеет вместе с землёй: полностью гаснуть ему
   // не надо — это свет самого горизонта.
   const GROUND_GLOW_DARK_FLOOR = 0.6;
-  // Прозрачность света: у самого горизонта самая яркая (opacity 90 %),
+  // Прозрачность света: у самого горизонта самая яркая (opacity 70 %),
   // внизу почти прозрачная (opacity 5 %), а **между ними переход линейный**
   // по всей высоте перелива — ровно, без ступенек.
-  const GROUND_GLOW_ALPHA_TOP = 0.9;
+  const GROUND_GLOW_ALPHA_TOP = 0.7;
   const GROUND_GLOW_ALPHA_BOTTOM = 0.05;
 
   // Цвет с прозрачностью: #rrggbb (или #rgb) → rgba().
@@ -568,13 +589,13 @@ window.Jumper = window.Jumper || {};
   // Свечение от горизонта по земле (режим Liquid Glass): под линией горизонта
   // идёт свет, который горизонт отдаёт на землю. Свет — **один непрерывный
   // перелив**: прозрачность падает **линейно по всей высоте** от самой яркой
-  // у горизонта (GROUND_GLOW_ALPHA_TOP = 90 %) до самой бледной внизу
+  // у горизонта (GROUND_GLOW_ALPHA_TOP = 70 %) до самой бледной внизу
   // (GROUND_GLOW_ALPHA_BOTTOM = 5 %) — без ступенек и тёмных промежутков.
   // **У земли свет занимает небольшую полосу под горизонтом**
   // (GROUND_GLOW_REST_SPAN); с подъёмом шарика он собирается в узкую полосу
   // у горизонта (GROUND_GLOW_PEAK_SPAN). Стык неба и земли закрывает сдвиг
-  // света **вверх** (GROUND_GLOW_SEAM_PX). Слой — поверх заливки, полос шкалы
-  // и тени, но под сеткой.
+  // света **вверх** (GROUND_GLOW_SEAM_PX). Слой — поверх заливки земли и
+  // тени острова, но под сеткой.
   function drawGroundGlow(cam, camX) {
     if (ui.visualMode !== 'liquid') return;
     const horizon = horizonWorldY(cam);
@@ -610,7 +631,7 @@ window.Jumper = window.Jumper || {};
 
     ctx.save();
     // Один градиент на весь свет: прозрачность меняется **линейно по каждому
-    // пикселю** — ровный переход от 90 % у горизонта до 5 % внизу, без
+    // пикселю** — ровный переход от 70 % у горизонта до 5 % внизу, без
     // ступенек между полосами. Цвет в градиенте один, меняется только
     // прозрачность.
     const g = ctx.createLinearGradient(0, horizon, 0, bottom);
@@ -1719,17 +1740,20 @@ window.Jumper = window.Jumper || {};
     if (n < 2) return;
 
     // Шлейф: вся ширина.
-    drawTrailRibbon(cam, n, 1);
-    // Ядро: тот же след, но втрое уже.
+    drawTrailRibbon(cam, n, 1, TRAIL_GRADIENTS);
+    // Ядро: тот же след, но втрое уже. Прозрачность у шарика гаснет раньше
+    // (своя палитра), поэтому нить выходит из шара ближе.
     const coreScale = TRAIL_CORE_WIDTH_RATIO / TRAIL_WIDTH_RATIO;
-    if (coreScale > 0.02 && coreScale < 0.98) drawTrailRibbon(cam, n, coreScale);
+    if (coreScale > 0.02 && coreScale < 0.98) {
+      drawTrailRibbon(cam, n, coreScale, TRAIL_CORE_GRADIENTS);
+    }
   }
 
   // Рисует одну ленту хвоста по готовой оси. widthScale — доля от
-  // полной ширины (1 — шлейф, 1/3 — тонкое ядро).
-  function drawTrailRibbon(cam, n, widthScale) {
+  // полной ширины (1 — шлейф, 1/3 — тонкое ядро), grads — свои градиенты
+  // затухания (у ядра прозрачность гаснет раньше).
+  function drawTrailRibbon(cam, n, widthScale, grads) {
     const segs = Math.min(TRAIL_SEGMENTS, n - 1);
-    const grads = TRAIL_GRADIENTS;
 
     for (let s = 0; s < segs; s++) {
       const from = Math.floor((s * n) / segs);
