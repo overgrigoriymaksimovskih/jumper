@@ -37,6 +37,10 @@ window.Jumper = window.Jumper || {};
   const BLAST_FILL_ALPHA = Jumper.config.BLAST_FILL_ALPHA || 0.1;
   const BLAST_RING_ALPHA = Jumper.config.BLAST_RING_ALPHA || 0.5;
   const BLAST_RING_WIDTH_PX = Jumper.config.BLAST_RING_WIDTH_PX || null;
+  // Обводка самого большого кольца взрыва — цвета лампочки на шаре.
+  const BLAST_OUTLINE_COLOR = Jumper.config.BLAST_OUTLINE_COLOR || '#ffd34e';
+  const BLAST_OUTLINE_WIDTH_PX = Jumper.config.BLAST_OUTLINE_WIDTH_PX || 3;
+  const BLAST_OUTLINE_ALPHA = Jumper.config.BLAST_OUTLINE_ALPHA || 0.9;
   const BLAST_RING_SHARE = Jumper.config.BLAST_RING_SHARE || [0.07, 0.19, 0.3];
   const BLAST_FADE_IN_SHARE = Jumper.config.BLAST_FADE_IN_SHARE || 0.12;
   const COLOR_BLAST = Jumper.config.COLOR_BLAST || '#ffffff';
@@ -1598,6 +1602,18 @@ window.Jumper = window.Jumper || {};
         ctx.beginPath();
         ctx.arc(x, y, radius, 0, Math.PI * 2);
         ctx.fill();
+
+        // Обводка самого большого кольца — жёлтая, цвета лампочки на шаре:
+        // тонкий белый круг в жёлтой рамке. Обводка рисуется под белой
+        // полосой, поэтому жёлтым остаётся только её край.
+        if (i === 0) {
+          ctx.globalAlpha = BLAST_OUTLINE_ALPHA * wave;
+          ctx.strokeStyle = BLAST_OUTLINE_COLOR;
+          ctx.lineWidth = BLAST_OUTLINE_WIDTH_PX;
+          ctx.beginPath();
+          ctx.arc(x, y, radius, 0, Math.PI * 2);
+          ctx.stroke();
+        }
 
         // Яркий край: кольцо по краю круга (заливкой, без обводки).
         // Толщина — в пикселях, а не доля радиуса: за время жизни кольца
