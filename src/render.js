@@ -2285,12 +2285,22 @@ window.Jumper = window.Jumper || {};
   // постепенно затухает сам. Обнуляется, когда след кончился.
   let trailHalo = 0;
   let trailHaloAt = 0;
+  // История силы ореола: ореол отстаёт от струи на TRAIL_HALO_DELAY_MS —
+  // показывает ту силу, что была на задержку раньше. Поэтому появляется
+  // он позже, чем разгорелась струя. Два массива — без объектов на кадр.
+  const trailHaloTimes = [];
+  const trailHaloValues = [];
   // Затухание ореола: доля силы через секунду после исчезновения спрайтов.
   const TRAIL_HALO_FADE = Jumper.config.TRAIL_HALO_FADE || 0.03;
   // Порог по силе струи: ниже него ореол не включается вовсе — так он
   // появляется позже по времени падения. Сила ореола считается от порога:
   // 0 на пороге, 1 при полной струе.
   const TRAIL_HALO_MIN_STRENGTH = Jumper.config.TRAIL_HALO_MIN_STRENGTH || 0.45;
+  // Задержка ореола (мс): столько ореол отстаёт от струи. Читается с
+  // запасом: из старого кэша config.js её может не быть (смешанный кэш).
+  const TRAIL_HALO_DELAY_MS = Jumper.config.TRAIL_HALO_DELAY_MS != null
+    ? Jumper.config.TRAIL_HALO_DELAY_MS
+    : 1000;
   // Где у ореола самая широкая точка: **абсолютное расстояние от центра
   // шара** (в радиусах шара), а не доля пути по следу — иначе на длинном
   // реальном следе вершина уезжала далеко от шара. Там же самый яркий
@@ -2427,8 +2437,10 @@ window.Jumper = window.Jumper || {};
     // Ореол хвоста: включается **позже по времени падения** — когда сила
     // большой фигуры струи перевалит порог. Ниже порога ореола нет вовсе,
     // поэтому он не мигает в начале падения. Сила ореола считается от
-    // порога (0 на пороге, 1 при полной струе), а после исчезновения
-    // спрайтов — постепенное затухание по времени, а не пропадание разом.
+    // порога (0 на пороге, 1 при полной струе) и показывается с задержкой
+    // TRAIL_HALO_DELAY_MS — то есть ореол появляется позже, чем разгорелась
+    // струя. После исчезновения спрайтов — постепенное затухание по
+    // времени, а не пропадание разом.
     // След кончился — ореол сбрасывается, и в следующем падении включится
     // заново.
     const now = ui.nowMs;
@@ -2436,13 +2448,30 @@ window.Jumper = window.Jumper || {};
     trailHaloAt = now;
     if (ui.trailCount === 0) {
       trailHalo = 0;
+      trailHaloTimes.length = 0;
+      trailHaloValues.length = 0;
     } else {
-      let haloTarget = 0;
+      // Сырая сила ореола: по силе струи, от порога.
+      let rawTarget = 0;
       if (backBurn.strength >= TRAIL_HALO_MIN_STRENGTH) {
-        haloTarget = (backBurn.strength - TRAIL_HALO_MIN_STRENGTH)
+        rawTarget = (backBurn.strength - TRAIL_HALO_MIN_STRENGTH)
           / (1 - TRAIL_HALO_MIN_STRENGTH);
-        if (haloTarget > 1) haloTarget = 1;
+        if (rawTarget > 1) rawTarget = 1;
       }
+      // Ореол отстаёт от струи на TRAIL_HALO_DELAY_MS: показывается та
+      // сила, что была на задержку раньше, поэтому ореол появляется
+      // позже, чем разгорелась струя. История — по кадрам; из неё берётся
+      // самое старое значение, что ещё не «свежее» задержки.
+      trailHaloTimes.push(now);
+      trailHaloValues.push(rawTarget);
+      const wanted = now - TRAIL_HALO_DELAY_MS;
+      // Старое отбрасываем, но одно значение «до задержки» оставляем:
+      // без него задержанной силы не будет.
+      while (trailHaloTimes.length > 1 && trailHaloTimes[1] <= wanted) {
+        trailHaloTimes.shift();
+        trailHaloValues.shift();
+      }
+      const haloTarget = trailHaloTimes[0] <= wanted ? trailHaloValues[0] : 0;
       if (haloTarget > trailHalo) {
         trailHalo = haloTarget;
       } else {
