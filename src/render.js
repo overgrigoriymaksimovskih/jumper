@@ -253,29 +253,24 @@ window.Jumper = window.Jumper || {};
   // смягчить переход от тёмной земли к свету на горизонте, а не заливать
   // землю полосами.
   const GROUND_GLOW_COLOR = '#ff958d';
-  // Сколько линий свечения рисуется под горизонтом: первая — на горизонте,
-  // остальные — в промежутках шкалы высоты. Их немного: свет нужен только
+  // Сколько линий свечения рисуется под горизонтом: свет нужен только
   // у горизонта, ниже он уже не нужен.
-  const GROUND_GLOW_LINES = 6;
-  // Толщина полосы света у горизонта (в мировых пикселях) и во сколько раз
-  // следующая тоньше: полосы истончаются вниз, нижняя — самая тонкая.
+  const GROUND_GLOW_LINES = 5;
+  // Толщина полосы света у горизонта (в мировых пикселях) и насколько полосы
+  // сужаются с высотой шарика: чем выше шарик, тем тоньше свет.
   const GROUND_GLOW_WIDTH_PX = 5;
-  const GROUND_GLOW_WIDTH_SHRINK = 0.6;
+  const GROUND_GLOW_SHRINK = 0.6;
+  // Расстояние между полосами света (в мировых пикселях): между ними
+  // остаётся земля, и свет читается полосами, а не сплошной заливкой.
+  const GROUND_GLOW_GAP_PX = 13;
   // Насколько свечение тускнеет вместе с землёй: полностью гаснуть ему
   // не надо — это свет самого горизонта.
   const GROUND_GLOW_DARK_FLOOR = 0.6;
-  // Прозрачность полос света на земле: вдвое бледнее, чем полная. Полосы
-  // идут по промежуткам шкалы высоты, и на плотной земле они читались
-  // слишком резко — вдвое бледнее свет уже обозначает горизонт, но не
-  // заливает землю.
+  // Прозрачность полос света на земле: вдвое бледнее, чем полная, и каждая
+  // следующая ещё бледнее — свет рассеивается вниз. У горизонта самая
+  // яркая полоса, дальше свет уходит в землю.
   const GROUND_GLOW_ALPHA_SCALE = 0.5;
-  // Непрерывная мягкая подсветка земли у горизонта: градиент от линии
-  // горизонта вниз, без разрывов. Он нужен, чтобы переход от тёмной земли
-  // к свету на горизонте был плавным — отдельные полосы оставляли бы
-  // между собой тёмные просветы, и под горизонтом читалась бы тёмная полоса.
-  // Высота подсветки в мировых пикселях и её прозрачность у горизонта.
-  const GROUND_GLOW_FADE_PX = 64;
-  const GROUND_GLOW_FADE_ALPHA = 0.45;
+  const GROUND_GLOW_ALPHA_FALLOFF = 0.18;
   // Насколько шкала высоты сжимается с высотой шарика (в Liquid Glass):
   // чем выше шарик, тем ближе друг к другу полосы земли — и стоящие в
   // промежутках шкалы полосы света тоже сближаются. Раньше промежутки
@@ -655,15 +650,11 @@ window.Jumper = window.Jumper || {};
 
   // Свечение от горизонта по земле (режим Liquid Glass): под линией горизонта
   // идут горизонтальные полосы — свет, который горизонт отдаёт на землю.
-  // Полосы стоят в промежутках шкалы высоты: свет и шкала — одна структура,
-  // поэтому полосы не скользят друг по другу (иначе при прыжке рябят в
-  // глазах). Каждая полоса лежит **целиком в своём промежутке** и не
-  // наезжает на соседнюю: если места не хватает (промежутки сжались, а
-  // предыдущая полоса широкая) — промежуток пропускается, а не кладётся
-  // полоса поверх шкалы: иначе на земле читалась бы чёткая линия поверх
-  // синей полосы. Яркость у всех полос одна и вдвое бледнее полной
-  // (GROUND_GLOW_ALPHA_SCALE) — различаются они толщиной: у горизонта
-  // толще, вниз тоньше. Первая полоса лежит на самом горизонте и не гаснет
+  // Полосы стоят друг за другом от горизонта вниз, с промежутками земли
+  // между ними, и **у каждой своя прозрачность**: у горизонта самая яркая,
+  // ниже свет рассеивается (GROUND_GLOW_ALPHA_FALLOFF). Толщина у всех одна
+  // и **сужается с высотой шарика** (GROUND_GLOW_SHRINK): чем выше шарик,
+  // тем тоньше свет. Первая полоса лежит на самом горизонте и не гаснет
   // вместе с землёй: это свет самого горизонта, он остаётся, даже когда
   // земля под ним почернела. Слой — поверх заливки, полос шкалы и тени, но
   // под сеткой.
@@ -680,92 +671,33 @@ window.Jumper = window.Jumper || {};
     const dim = GROUND_GLOW_DARK_FLOOR + (1 - GROUND_GLOW_DARK_FLOOR) * dark;
     if (dim <= 0.002) return;
 
-    // Поло��ы шкалы высоты: свет стоит в промежутках между ними.
-    const bands = heightStripeBands(cam);
-    if (!bands.length) return;
-    // Промежутки между полосами шкалы — сверху вниз (bands: снизу вверх).
-    const gaps = [];
-    for (let i = bands.length - 1; i > 0; i--) {
-      const top = bands[i].bottom;
-      const bottom = bands[i - 1].top;
-      if (bottom - top > 0.5) gaps.push({ top, bottom });
-    }
-
-    // Отладка земли: сами полосы света и мягкая подсветка (градиент) скрыты.
-    // Вернуть можно прямо в консоли:
-    // Jumper.config.GROUND_GLOW_STRIPES_HIDDEN = false
-    // Jumper.config.GROUND_GLOW_FADE_HIDDEN = false
-    // Настройки читаются с запасом: из старого кэша config.js их может не
-    // быть — тогда полосы и подсветка тоже скрыты.
+    // Отладка земли: полосы света можно скрыть прямо в консоли:
+    // Jumper.config.GROUND_GLOW_STRIPES_HIDDEN = true
+    // Настройка читается с запасом: из старого кэша config.js её может не
+    // быть — тогда полосы тоже скрыты.
     const cfg = Jumper.config || {};
     const hideStripes = typeof cfg.GROUND_GLOW_STRIPES_HIDDEN === 'boolean'
       ? cfg.GROUND_GLOW_STRIPES_HIDDEN
-      : true;
-    const hideFade = typeof cfg.GROUND_GLOW_FADE_HIDDEN === 'boolean'
-      ? cfg.GROUND_GLOW_FADE_HIDDEN
-      : true;
+      : false;
+    if (hideStripes) return;
 
-    // Места полос света: первая — на горизонте, остальные — по одной в
-    // промежутке шкалы, сверху вниз. Толщина убывает вниз: у горизонта
-    // полоса самая толстая, нижняя — самая тонкая.
-    const slots = [];
-    if (!hideStripes) {
-      // Первая полоса — на горизонте: она перекрывает границу неба и
-      // земли, иначе на стыке оставалась бы тёмная полоска в один пиксель.
-      const firstWidth = Math.max(1, GROUND_GLOW_WIDTH_PX);
-      slots.push({ y: horizon - 1, h: firstWidth });
-      let prevBottom = horizon - 1 + firstWidth;
-      // Остальные полосы — по одной в промежутке шкалы, сверху вниз. Полоса
-      // должна целиком лежать в своём промежутке и не наезжать на предыдущую:
-      // иначе (промежутки сжались, а предыдущая полоса широкая) она легла бы
-      // на синюю полосу шкалы, и на земле читалась бы чёткая линия поверх
-      // шкалы. Если места нет — промежуток пропускаем, а не кладём полосу
-      // поверх шкалы.
-      for (let g = 0; g < gaps.length && slots.length < GROUND_GLOW_LINES; g++) {
-        const gap = gaps[g];
-        const size = gap.bottom - gap.top;
-        // Свободное место в промежутке: от его верхнего края (или от низа
-        // предыдущей полосы, если та заходит в промежуток) до низа промежутка.
-        const freeTop = Math.max(gap.top, prevBottom + 1);
-        const freeLen = gap.bottom - freeTop;
-        if (freeLen <= 0.5) continue;
-        const width = Math.max(1, GROUND_GLOW_WIDTH_PX * Math.pow(GROUND_GLOW_WIDTH_SHRINK, slots.length));
-        // Толщина не вылезает из промежутка и не наезжает на предыдущую полосу.
-        const h = Math.min(width, size * 0.6, freeLen);
-        if (h < 0.5) continue;
-        const y = freeTop + (freeLen - h) / 2;
-        if (y > viewH) break;
-        slots.push({ y, h });
-        prevBottom = y + h;
-      }
-      if (!slots.length) return;
-    }
+    // Чем выше шарик, тем тоньше свет: полосы сужаются с подъёмом.
+    const rise = skyRiseFactor();
+    const width = Math.max(1, GROUND_GLOW_WIDTH_PX * (1 - GROUND_GLOW_SHRINK * rise));
 
     ctx.save();
-    // Непрерывная подсветка: земля сразу под горизонтом светлеет, поэтому
-    // между горизонтом и светом не остаётся тёмной полосы. Градиент
-    // затухает вниз, до него полосы не достают. Высота подсветки не меньше
-    // столба полос — иначе в прыжке нижние полосы оказались бы за подсветкой.
-    const lastSlot = slots.length ? slots[slots.length - 1] : null;
-    const fadeH = Math.max(GROUND_GLOW_FADE_PX, lastSlot ? lastSlot.y + lastSlot.h - horizon : 0);
-    if (!hideFade && GROUND_GLOW_FADE_PX > 0 && GROUND_GLOW_FADE_ALPHA > 0) {
-      const fadeAlpha = Math.min(1, GROUND_GLOW_FADE_ALPHA * dim);
-      const fade = ctx.createLinearGradient(0, horizon, 0, horizon + fadeH);
-      fade.addColorStop(0, hexToRgba(GROUND_GLOW_COLOR, fadeAlpha));
-      fade.addColorStop(1, hexToRgba(GROUND_GLOW_COLOR, 0));
-      ctx.fillStyle = fade;
-      ctx.fillRect(camX, horizon, viewW, fadeH);
-    }
-    // Сами полосы света: все одинаковой яркости и вдвое бледнее полной.
-    // Первая (на горизонте) не гаснет вместе с землёй — это свет самого
-    // горизонта; остальные тускнеют с ней.
-    if (slots.length) {
-      ctx.fillStyle = GROUND_GLOW_COLOR;
-      for (let i = 0; i < slots.length; i++) {
-        const slot = slots[i];
-        ctx.globalAlpha = GROUND_GLOW_ALPHA_SCALE * (i === 0 ? 1 : Math.min(1, dim));
-        ctx.fillRect(camX, slot.y, viewW, slot.h);
-      }
+    ctx.fillStyle = GROUND_GLOW_COLOR;
+    for (let i = 0; i < GROUND_GLOW_LINES; i++) {
+      const y = horizon + i * GROUND_GLOW_GAP_PX;
+      if (y >= viewH) break;
+      // Прозрачность у каждой полосы своя: у горизонта самая яркая, ниже
+      // свет рассеивается. Первая полоса — свет самого горизонта, он не
+      // гаснет вместе с землёй; остальные тускнеют с ней.
+      const falloff = Math.max(0, 1 - i * GROUND_GLOW_ALPHA_FALLOFF);
+      const alpha = GROUND_GLOW_ALPHA_SCALE * falloff * (i === 0 ? 1 : Math.min(1, dim));
+      if (alpha <= 0.002) continue;
+      ctx.globalAlpha = alpha;
+      ctx.fillRect(camX, y, viewW, width);
     }
     ctx.globalAlpha = 1;
     ctx.restore();
