@@ -680,7 +680,7 @@ window.Jumper = window.Jumper || {};
     const dim = GROUND_GLOW_DARK_FLOOR + (1 - GROUND_GLOW_DARK_FLOOR) * dark;
     if (dim <= 0.002) return;
 
-    // Полосы шкалы высоты: свет стоит в промежутках между ними.
+    // Поло��ы шкалы высоты: свет стоит в промежутках между ними.
     const bands = heightStripeBands(cam);
     if (!bands.length) return;
     // Промежутки между полосами шкалы — сверху вниз (bands: снизу вверх).
@@ -691,47 +691,59 @@ window.Jumper = window.Jumper || {};
       if (bottom - top > 0.5) gaps.push({ top, bottom });
     }
 
+    // Отладка земли: сами полосы света скрыты, остаётся только мягкая
+    // подсветка (градиент). Вернуть полосы можно прямо в консоли:
+    // Jumper.config.GROUND_GLOW_STRIPES_HIDDEN = false
+    // Настройка читается с запасом: из старого кэша config.js её может не
+    // быть — тогда полосы тоже скрыты.
+    const cfg = Jumper.config || {};
+    const hideStripes = typeof cfg.GROUND_GLOW_STRIPES_HIDDEN === 'boolean'
+      ? cfg.GROUND_GLOW_STRIPES_HIDDEN
+      : true;
+
     // Места полос света: первая — на горизонте, остальные — по одной в
     // промежутке шкалы, сверху вниз. Толщина убывает вниз: у горизонта
     // полоса самая толстая, нижняя — самая тонкая.
     const slots = [];
-    // Первая полоса — на горизонте: она перекрывает границу неба и
-    // земли, иначе на стыке оставалась бы тёмная полоска в один пиксель.
-    const firstWidth = Math.max(1, GROUND_GLOW_WIDTH_PX);
-    slots.push({ y: horizon - 1, h: firstWidth });
-    let prevBottom = horizon - 1 + firstWidth;
-    // Остальные полосы — по одной в промежутке шкалы, сверху вниз. Полоса
-    // должна целиком лежать в своём промежутке и не наезжать на предыдущую:
-    // иначе (промежутки сжались, а предыдущая полоса широкая) она легла бы
-    // на синюю полосу шкалы, и на земле читалась бы чёткая линия поверх
-    // шкалы. Если места нет — промежуток пропускаем, а не кладём полосу
-    // поверх шкалы.
-    for (let g = 0; g < gaps.length && slots.length < GROUND_GLOW_LINES; g++) {
-      const gap = gaps[g];
-      const size = gap.bottom - gap.top;
-      // Свободное место в промежутке: от его верхнего края (или от низа
-      // предыдущей полосы, если та заходит в промежуток) до низа промежутка.
-      const freeTop = Math.max(gap.top, prevBottom + 1);
-      const freeLen = gap.bottom - freeTop;
-      if (freeLen <= 0.5) continue;
-      const width = Math.max(1, GROUND_GLOW_WIDTH_PX * Math.pow(GROUND_GLOW_WIDTH_SHRINK, slots.length));
-      // Толщина не вылезает из промежутка и не наезжает на предыдущую полосу.
-      const h = Math.min(width, size * 0.6, freeLen);
-      if (h < 0.5) continue;
-      const y = freeTop + (freeLen - h) / 2;
-      if (y > viewH) break;
-      slots.push({ y, h });
-      prevBottom = y + h;
+    if (!hideStripes) {
+      // Первая полоса — на горизонте: она перекрывает границу неба и
+      // земли, иначе на стыке оставалась бы тёмная полоска в один пиксель.
+      const firstWidth = Math.max(1, GROUND_GLOW_WIDTH_PX);
+      slots.push({ y: horizon - 1, h: firstWidth });
+      let prevBottom = horizon - 1 + firstWidth;
+      // Остальные полосы — по одной в промежутке шкалы, сверху вниз. Полоса
+      // должна целиком лежать в своём промежутке и не наезжать на предыдущую:
+      // иначе (промежутки сжались, а предыдущая полоса широкая) она легла бы
+      // на синюю полосу шкалы, и на земле читалась бы чёткая линия поверх
+      // шкалы. Если места нет — промежуток пропускаем, а не кладём полосу
+      // поверх шкалы.
+      for (let g = 0; g < gaps.length && slots.length < GROUND_GLOW_LINES; g++) {
+        const gap = gaps[g];
+        const size = gap.bottom - gap.top;
+        // Свободное место в промежутке: от его верхнего края (или от низа
+        // предыдущей полосы, если та заходит в промежуток) до низа промежутка.
+        const freeTop = Math.max(gap.top, prevBottom + 1);
+        const freeLen = gap.bottom - freeTop;
+        if (freeLen <= 0.5) continue;
+        const width = Math.max(1, GROUND_GLOW_WIDTH_PX * Math.pow(GROUND_GLOW_WIDTH_SHRINK, slots.length));
+        // Толщина не вылезает из промежутка и не наезжает на предыдущую полосу.
+        const h = Math.min(width, size * 0.6, freeLen);
+        if (h < 0.5) continue;
+        const y = freeTop + (freeLen - h) / 2;
+        if (y > viewH) break;
+        slots.push({ y, h });
+        prevBottom = y + h;
+      }
+      if (!slots.length) return;
     }
-    if (!slots.length) return;
 
     ctx.save();
     // Непрерывная подсветка: земля сразу под горизонтом светлеет, поэтому
     // между горизонтом и светом не остаётся тёмной полосы. Градиент
     // затухает вниз, до него полосы не достают. Высота подсветки не меньше
     // столба полос — иначе в прыжке нижние полосы оказались бы за подсветкой.
-    const lastSlot = slots[slots.length - 1];
-    const fadeH = Math.max(GROUND_GLOW_FADE_PX, lastSlot.y + lastSlot.h - horizon);
+    const lastSlot = slots.length ? slots[slots.length - 1] : null;
+    const fadeH = Math.max(GROUND_GLOW_FADE_PX, lastSlot ? lastSlot.y + lastSlot.h - horizon : 0);
     if (GROUND_GLOW_FADE_PX > 0 && GROUND_GLOW_FADE_ALPHA > 0) {
       const fadeAlpha = Math.min(1, GROUND_GLOW_FADE_ALPHA * dim);
       const fade = ctx.createLinearGradient(0, horizon, 0, horizon + fadeH);
@@ -743,11 +755,13 @@ window.Jumper = window.Jumper || {};
     // Сами полосы света: все одинаковой яркости и вдвое бледнее полной.
     // Первая (на горизонте) не гаснет вместе с землёй — это свет самого
     // горизонта; остальные тускнеют с ней.
-    ctx.fillStyle = GROUND_GLOW_COLOR;
-    for (let i = 0; i < slots.length; i++) {
-      const slot = slots[i];
-      ctx.globalAlpha = GROUND_GLOW_ALPHA_SCALE * (i === 0 ? 1 : Math.min(1, dim));
-      ctx.fillRect(camX, slot.y, viewW, slot.h);
+    if (slots.length) {
+      ctx.fillStyle = GROUND_GLOW_COLOR;
+      for (let i = 0; i < slots.length; i++) {
+        const slot = slots[i];
+        ctx.globalAlpha = GROUND_GLOW_ALPHA_SCALE * (i === 0 ? 1 : Math.min(1, dim));
+        ctx.fillRect(camX, slot.y, viewW, slot.h);
+      }
     }
     ctx.globalAlpha = 1;
     ctx.restore();
