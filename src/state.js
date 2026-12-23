@@ -201,6 +201,9 @@ window.Jumper = window.Jumper || {};
     airborne: false,
     jumpsLeft: MAX_JUMPS,
     bouncesLeft: 0,
+    // Случайный запас реакции неба на текущий прыжок: задаётся в input.js
+    // при каждом прыжке, 1 — без усиления.
+    skyJumpBoost: 1,
     touchedGround: false,
     // Касание опоры с начала текущего прыжка: сбрасывается при каждом
     // прыжке, ставится при первом касании опоры после него. Нужен

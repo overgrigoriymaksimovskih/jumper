@@ -642,6 +642,7 @@ window.Jumper = window.Jumper || {};
     ball.landed = false;
     ball.power = POWER_MIN;
     ball.falling = false;
+    ball.skyJumpBoost = 1;
 
     // Камера показывает середину карты, где стартует шарик.
     world.cameraX = clampCameraX(world.mapW / 2 - world.canvasW / 2);

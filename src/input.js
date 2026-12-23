@@ -4,6 +4,12 @@ window.Jumper = window.Jumper || {};
   const { JUMP_VELOCITY, MAX_JUMPS, BOUNCE_COUNT, POWER_MIN, TRAIL_DURATION } = Jumper.config;
   const { level, fx, ui, ball } = Jumper.state;
 
+  // Небольшой случайный запас реакции неба на каждый прыжок: множитель к
+  // подъёму неба, поэтому небо сильнее сжимается и тускнеет в среднем на
+  // пятую часть, а величина запаса каждый раз своя.
+  const SKY_JUMP_BOOST_MIN = 1.08;
+  const SKY_JUMP_BOOST_MAX = 1.28;
+
   // Ищет кнопку панели прокачки под точкой касания.
   function findBoxLevelButton(x, y) {
     for (const b of ui.boxLevelButtons) {
@@ -119,6 +125,10 @@ window.Jumper = window.Jumper || {};
         ball.vy = JUMP_VELOCITY * strength;
         ball.jumpsLeft -= 1;
         ball.bouncesLeft = BOUNCE_COUNT;
+        // Каждый прыжок по-своему усиливает реакцию неба: новый случайный
+        // запас, а не один и тот же на всю игру.
+        ball.skyJumpBoost = SKY_JUMP_BOOST_MIN
+          + Math.random() * (SKY_JUMP_BOOST_MAX - SKY_JUMP_BOOST_MIN);
         // Прыжок в воздухе или во время отскока: посадка после него —
         // новый удар, даже если шарик уже стоял на опоре.
         ball.landed = false;
