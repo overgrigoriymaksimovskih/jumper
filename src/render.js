@@ -1765,11 +1765,11 @@ window.Jumper = window.Jumper || {};
     if (n < 2) return;
 
     // Средняя полоса — самая широкая, лежит **снаружи шлейфа**, поэтому
-    // рисуется первой. Работает только когда за шариком появился первый
-    // спрайт струи (маленькая фигура): её сила и есть прозрачность полосы,
-    // поэтому полоса гаснет вместе с ним.
+    // рисуется первой. Включается, когда за шариком появился первый спрайт
+    // струи (маленькая фигура), и дальше **не гаснет вместе с ним**:
+    // сила запоминается и держится, пока жив след.
     const midScale = TRAIL_MID_WIDTH_RATIO / TRAIL_WIDTH_RATIO;
-    const midAlpha = backBurnSmall.img ? backBurnSmall.strength : 0;
+    const midAlpha = backBurnSmall.img ? trailHalo : 0;
     if (midScale > 0.02 && midScale < 8 && midAlpha > 0.01) {
       ctx.save();
       ctx.globalAlpha = midAlpha;
@@ -2091,6 +2091,10 @@ window.Jumper = window.Jumper || {};
   // Маленькая фигура струи — отдельный спрайт: она появляется быстрее
   // большой, поэтому у неё свой кадр и своя сила.
   const backBurnSmall = { img: null, loading: false, failed: false, strength: 0 };
+  // Ореол хвоста (средняя полоса): включается, когда за шариком появился
+  // первый спрайт струи, и дальше **не гаснет вместе со спрайтами** —
+  // держит набранную силу, пока жив след. Обнуляется, когда след кончился.
+  let trailHalo = 0;
 
   // Сила струи (0…1). Струя появляется не рывком: она нарастает вместе
   // со скоростью падения и гаснет у земли, а потом ещё и сглаживается
@@ -2211,6 +2215,15 @@ window.Jumper = window.Jumper || {};
       Jumper.config.BACK_BURN_SMALL_MIN_FALL_SPEED || 4,
       Jumper.config.BACK_BURN_SMALL_FULL_FALL_SPEED || 10);
     backBurnSmall.strength += (smallTarget - backBurnSmall.strength) * 0.6;
+    // Ореол хвоста: как только за шариком появился первый спрайт струи,
+    // ореол начинает работать и **не гаснет вместе со спрайтами** — сила
+    // запоминается и держится, пока жив след. След кончился — ореол
+    // сбрасывается, и в следующем падении включится заново.
+    if (ui.trailCount === 0) {
+      trailHalo = 0;
+    } else if (backBurnSmall.strength > trailHalo) {
+      trailHalo = backBurnSmall.strength;
+    }
   }
 
   // Струя воздуха за шариком. Рисуется под шариком: полукруг шара в спрайте
