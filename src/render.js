@@ -66,13 +66,12 @@ window.Jumper = window.Jumper || {};
     return m ? `rgb(${m[1]}, ${m[2]}, ${m[3]})` : '#ffffff';
   }
 
-  // Палитра кругов взрыва: самое большое кольцо — белое (как было),
-  // внутренние — из палитры хвоста: среднее фиолетовое, маленькое
-  // розовое (цвет у шарика).
+  // Палитра **колец** области взрыва: самое большое кольцо — белое
+  // (как было), среднее розовое (цвет у шарика), маленькое фиолетовое.
   const BLAST_COLORS = (() => {
-    const cfg = Jumper.config.BLAST_COLORS;
+    const cfg = Jumper.config.BLAST_RING_COLORS || Jumper.config.BLAST_COLORS;
     if (Array.isArray(cfg) && cfg.length >= 1) return cfg;
-    return ['#ffffff', trailRgb(3), trailRgb(8)];
+    return ['#ffffff', trailRgb(8), trailRgb(3)];
   })();
 
   // Тонировка струи воздуха за шариком — **как у хвоста**: конец струи
@@ -1575,9 +1574,9 @@ window.Jumper = window.Jumper || {};
         const wave = fadeIn * (1 - local) * (density === undefined ? 1 : density);
         if (wave <= 0.002) continue;
 
-        // Цвет волны — **из палитры хвоста**: большой круг фиолетовый
-        // (середина ленты), средний пурпурный, маленький розовый (цвет
-        // у шарика). Раньше все круги были белыми.
+        // Цвет волны — **из палитры хвоста**: большое кольцо белое,
+        // среднее розовое (цвет у шарика), маленькое фиолетовое.
+        // Раньше все круги были белыми.
         ctx.fillStyle = BLAST_COLORS[i] || COLOR_BLAST;
 
         const x = b.x;
