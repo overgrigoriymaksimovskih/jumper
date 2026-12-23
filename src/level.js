@@ -309,6 +309,7 @@ window.Jumper = window.Jumper || {};
         height: block,
         hp: 1,
         maxHp: 1,
+        flashYellowUntil: 0,
       });
     }
     return blocks;

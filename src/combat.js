@@ -10,12 +10,15 @@ window.Jumper = window.Jumper || {};
     DURABLE_SPARK_SPEED_MAX,
     durableColor,
   } = Jumper.config;
-  const { world, fx, ui } = Jumper.state;
+  const { world, level, fx, ui } = Jumper.state;
 
   // Настройки кругов взрыва читаются с запасом: из старого кэша
   // config.js их может не быть (смешанный кэш — см. AGENTS.md).
   const BLAST_LIFE_MS = Jumper.config.BLAST_LIFE_MS || 700;
   const COLOR_BLAST = Jumper.config.COLOR_BLAST || '#ffffff';
+  // Вспышка жёлтым: сколько живёт подсветка и насколько широк её край.
+  const FLASH_LIFE_MS = Jumper.config.FLASH_LIFE_MS || 260;
+  const FLASH_MARGIN_CELLS = Jumper.config.FLASH_MARGIN_CELLS || 1;
 
   // Список кругов взрыва. В старом кэше state.js его может не быть, поэтому
   // список берётся через функцию, а не напрямую.
@@ -38,6 +41,42 @@ window.Jumper = window.Jumper || {};
       born: ui.nowMs,
       life: BLAST_LIFE_MS,
     });
+  }
+
+  // Подсвечивает цель жёлтым: вспышка означает, что блок или юнит пережил
+  // удар (или стоял рядом с тем, что разрушили). Подсветка гаснет сама.
+  function flashTarget(target) {
+    if (!target) return;
+    target.flashYellowUntil = ui.nowMs + FLASH_LIFE_MS;
+  }
+
+  // Подсвечивает всё, что попало в эллипс: блоки, что остались вокруг
+  // воронки, и юниты с прочностью, что выдержали удар. Зона — тот же
+  // эллипс поражения, расширенный на FLASH_MARGIN_CELLS клеток, поэтому
+  // край вспышки идёт сразу за разрушенным.
+  function flashArea(cx, cy, rx, ry) {
+    const cell = Jumper.utils.cellSize();
+    const margin = FLASH_MARGIN_CELLS * cell;
+    const ax = rx + margin;
+    const ay = ry + margin;
+    if (!(ax > 0) || !(ay > 0)) return;
+    const inside = (x, y) => {
+      const dx = (x - cx) / ax;
+      const dy = (y - cy) / ay;
+      return dx * dx + dy * dy <= 1;
+    };
+
+    for (const b of level.blocks) {
+      // Клетка составного юнита подсвечивается вместе с юнитом.
+      if (b.unit) {
+        if (inside(b.x + b.width / 2, b.y + b.height / 2)) flashTarget(b.unit);
+        continue;
+      }
+      if (inside(b.x + b.width / 2, b.y + b.height / 2)) flashTarget(b);
+    }
+    for (const unit of level.units) {
+      if (inside(unit.x + unit.width / 2, unit.y + unit.height / 2)) flashTarget(unit);
+    }
   }
 
   // Убирает круги взрыва, которые уже погасли.
@@ -92,6 +131,9 @@ window.Jumper = window.Jumper || {};
       const dy = (b.y + b.height / 2 - cy) / ry;
       return dx * dx + dy * dy <= 1;
     }, false, Jumper.upgrades.craterDamage(), spawnDamageSparks, { fallHeight });
+    // Подсветка: всё, что осталось вокруг воронки и всё, что выдержало удар,
+    // коротко вспыхивает жёлтым.
+    flashArea(cx, cy, rx, ry);
     // Белая область поражения. Воронка эллиптическая, а область всегда
     // круглая: радиус берём по большей полуоси, чтобы круг накрыл всю
     // разрушенную область.
@@ -131,6 +173,8 @@ window.Jumper = window.Jumper || {};
       topY + (row + 0.5) * cell,
       radius * cell
     );
+    // Подсветка: выжившие блоки и юниты вокруг области поражения.
+    flashArea((col + 0.5) * cell, topY + (row + 0.5) * cell, radius * cell, radius * cell);
   }
 
   // Взрыв в точке мира: ближайшая клетка становится центром поражения.
@@ -161,5 +205,7 @@ window.Jumper = window.Jumper || {};
     spawnBlast,
     updateBlasts,
     spawnDamageSparks,
+    flashTarget,
+    flashArea,
   };
 })();

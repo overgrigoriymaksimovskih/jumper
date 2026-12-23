@@ -355,6 +355,7 @@ window.Jumper = window.Jumper || {};
           height: size,
           hp: 1,
           maxHp: 1,
+          flashYellowUntil: 0,
         });
       }
     }

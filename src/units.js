@@ -49,6 +49,8 @@ window.Jumper = window.Jumper || {};
       lives,
       maxLives: lives,
       flashUntil: 0,
+      // Вспышка жёлтым после взрыва: пережил юнит удар — вспыхнул.
+      flashYellowUntil: 0,
     };
   }
 
@@ -528,6 +530,7 @@ window.Jumper = window.Jumper || {};
           height: blockSize,
           hp: 1,
           maxHp: 1,
+          flashYellowUntil: 0,
         });
       }
     }
@@ -553,6 +556,7 @@ window.Jumper = window.Jumper || {};
           height: single ? blockSize : cell,
           hp: lives,
           maxHp: unit.maxLives,
+          flashYellowUntil: 0,
           // Ссылка на юнит: по ней урон идёт в общий счётчик жизней.
           unit: single ? null : unit,
         });

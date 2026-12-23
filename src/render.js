@@ -37,13 +37,15 @@ window.Jumper = window.Jumper || {};
   const BLAST_FILL_ALPHA = Jumper.config.BLAST_FILL_ALPHA || 0.1;
   const BLAST_RING_ALPHA = Jumper.config.BLAST_RING_ALPHA || 0.5;
   const BLAST_RING_WIDTH_PX = Jumper.config.BLAST_RING_WIDTH_PX || null;
-  // Обводка самого большого кольца взрыва — цвета лампочки на шаре.
-  const BLAST_OUTLINE_COLOR = Jumper.config.BLAST_OUTLINE_COLOR || '#ffd34e';
-  const BLAST_OUTLINE_WIDTH_PX = Jumper.config.BLAST_OUTLINE_WIDTH_PX || 3;
-  const BLAST_OUTLINE_ALPHA = Jumper.config.BLAST_OUTLINE_ALPHA || 0.9;
   const BLAST_RING_SHARE = Jumper.config.BLAST_RING_SHARE || [0.07, 0.19, 0.3];
   const BLAST_FADE_IN_SHARE = Jumper.config.BLAST_FADE_IN_SHARE || 0.12;
   const COLOR_BLAST = Jumper.config.COLOR_BLAST || '#ffffff';
+
+  // Вспышка жёлтым после взрыва: блоки, что остались вокруг воронки, и
+  // те, что выдержали удар (с прочностью), коротко подсвечиваются и гаснут.
+  const FLASH_YELLOW_COLOR = Jumper.config.FLASH_YELLOW_COLOR || '#ffd34e';
+  const FLASH_YELLOW_ALPHA = Jumper.config.FLASH_YELLOW_ALPHA || 0.55;
+  const FLASH_LIFE_MS = Jumper.config.FLASH_LIFE_MS || 260;
 
   // --- Хвост шарика: лента-плазма ---
   // Палитра ленты — из конфига, с запасным набором (старый кэш).
@@ -1216,6 +1218,17 @@ window.Jumper = window.Jumper || {};
       ctx.fillRect(unit.x, y, unit.width, unit.height);
     }
 
+    // Вспышка жёлтым после взрыва: юнит пережил удар и подсвечивается.
+    // Подсветка гаснет сама. Она поверх заливки, но под числом жизней —
+    // цифра остаётся читаемой.
+    if (unit.flashYellowUntil > ui.nowMs) {
+      const t = (unit.flashYellowUntil - ui.nowMs) / FLASH_LIFE_MS;
+      ctx.globalAlpha = FLASH_YELLOW_ALPHA * Math.max(0, Math.min(1, t));
+      ctx.fillStyle = FLASH_YELLOW_COLOR;
+      ctx.fillRect(unit.x, y, unit.width, unit.height);
+      ctx.globalAlpha = 1;
+    }
+
     // Число жизней: у одиночного блока его нет.
     if (unit.size <= 1) return;
     const label = String(unit.lives);
@@ -1409,17 +1422,58 @@ window.Jumper = window.Jumper || {};
       ctx.stroke();
     }
 
-    if (!infectedSet) return;
-
-    ctx.beginPath();
-    for (const b of level.blocks) {
-      if (b.x + b.width < viewL || b.x > viewR) continue;
-      if (b.unit) continue;
-      if (!infectedSet.has(b)) continue;
-      ctx.rect(b.x, b.y + cam, b.width, b.height);
+    if (infectedSet) {
+      ctx.beginPath();
+      for (const b of level.blocks) {
+        if (b.x + b.width < viewL || b.x > viewR) continue;
+        if (b.unit) continue;
+        if (!infectedSet.has(b)) continue;
+        ctx.rect(b.x, b.y + cam, b.width, b.height);
+      }
+      ctx.fillStyle = COLOR_INFECTED;
+      ctx.fill();
     }
-    ctx.fillStyle = COLOR_INFECTED;
-    ctx.fill();
+
+    // Вспышка жёлтым — поверх всех блоков: блоки, что остались вокруг
+    // разрушенных, и те, что выдержали удар, коротко светятся и гаснут.
+    drawYellowFlash(cam);
+  }
+
+  // Число ступеней прозрачности вспышки: остаток жизни делится на четыре
+  // шага, иначе у каждого блока своя прозрачность и лишние переключения
+  // globalAlpha каждый кадр.
+  const FLASH_STEPS = 4;
+  const flashBuckets = [[], [], [], []];
+
+  // Рисует жёлтую вспышку на обычных блоках. Клетки составных юнитов
+  // пропускаются: их подсвечивает сам юнит (см. drawUnit).
+  function drawYellowFlash(cam) {
+    const now = ui.nowMs;
+    for (let i = 0; i < FLASH_STEPS; i++) flashBuckets[i].length = 0;
+
+    const cell = Jumper.utils.cellSize();
+    const viewL = world.cameraX - cell;
+    const viewR = world.cameraX + world.canvasW + cell;
+
+    for (const b of level.blocks) {
+      if (b.unit) continue;
+      if (!(b.flashYellowUntil > now)) continue;
+      if (b.x + b.width < viewL || b.x > viewR) continue;
+      const t = (b.flashYellowUntil - now) / FLASH_LIFE_MS;
+      const step = Math.min(FLASH_STEPS - 1, Math.max(0, Math.floor(t * FLASH_STEPS)));
+      flashBuckets[step].push(b);
+    }
+
+    ctx.fillStyle = FLASH_YELLOW_COLOR;
+    for (let i = 0; i < FLASH_STEPS; i++) {
+      const list = flashBuckets[i];
+      if (list.length === 0) continue;
+      ctx.globalAlpha = FLASH_YELLOW_ALPHA * (i + 1) / FLASH_STEPS;
+      ctx.beginPath();
+      for (const b of list) ctx.rect(b.x, b.y + cam, b.width, b.height);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
   }
 
   // Разбирает hex-цвет в каналы.
@@ -1602,18 +1656,6 @@ window.Jumper = window.Jumper || {};
         ctx.beginPath();
         ctx.arc(x, y, radius, 0, Math.PI * 2);
         ctx.fill();
-
-        // Обводка самого большого кольца — жёлтая, цвета лампочки на шаре:
-        // тонкий белый круг в жёлтой рамке. Обводка рисуется под белой
-        // полосой, поэтому жёлтым остаётся только её край.
-        if (i === 0) {
-          ctx.globalAlpha = BLAST_OUTLINE_ALPHA * wave;
-          ctx.strokeStyle = BLAST_OUTLINE_COLOR;
-          ctx.lineWidth = BLAST_OUTLINE_WIDTH_PX;
-          ctx.beginPath();
-          ctx.arc(x, y, radius, 0, Math.PI * 2);
-          ctx.stroke();
-        }
 
         // Яркий край: кольцо по краю круга (заливкой, без обводки).
         // Толщина — в пикселях, а не доля радиуса: за время жизни кольца
