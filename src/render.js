@@ -1796,8 +1796,9 @@ window.Jumper = window.Jumper || {};
 
   // Полуширина ореола в точке следа. Профиль задан **физическими**
   // расстояниями от центра шара: p.d — длина дуги следа от шара до точки,
-  // peakDist — расстояние до вершины (самой широкой точки), farDist —
-  // расстояние до хвоста ореола.
+  // peakDist — расстояние до вершины (самой широкой точки), nearDist —
+  // расстояние до нижней точки ореола (у шара), farDist — расстояние до
+  // хвоста ореола.
   // Ореол — **вогнутый**: от вершины ширина падает по кривой (1 − t)^q,
   // где t — доля расстояния от вершины на своей стороне. Степень q < 1
   // (`TRAIL_MID_CONCAVE_POWER`): график лежит **выше хорды**, поэтому бока
@@ -1808,15 +1809,19 @@ window.Jumper = window.Jumper || {};
   // широкий «горб» у вершины (TRAIL_MID_WIDTH_RATIO) — на треть шире прежнего
   // пика. Горб короткий: TRAIL_MID_HEAD_RADIUS — радиус (в радиусах шара),
   // где ореол ещё шире боков.
-  function trailMidWidth(p, peakDist, farDist) {
+  function trailMidWidth(p, peakDist, nearDist, farDist) {
     const peak = ball.radius * TRAIL_MID_WIDTH_RATIO;
     const flank = ball.radius * TRAIL_MID_FLANK_RATIO;
     const q = TRAIL_MID_CONCAVE_POWER;
     const dist = p.d;
+    // Ниже нижней точки ореола нет: он начинается не у самого шара,
+    // а ближе к вершине — так ореол читается компактной «лупой».
+    if (dist < nearDist) return 0;
     // Сторона от вершины: ближняя к шару или дальняя.
     let t;
     if (dist <= peakDist) {
-      t = peakDist > 0.01 ? (peakDist - dist) / peakDist : 0;
+      const span = peakDist - nearDist;
+      t = span > 0.01 ? (peakDist - dist) / span : 0;
     } else {
       const span = farDist - peakDist;
       t = span > 0.01 ? (dist - peakDist) / span : 0;
@@ -1847,7 +1852,11 @@ window.Jumper = window.Jumper || {};
     // Вершина (самое широкое и самое яркое место) — фиксированное
     // расстояние от центра шара. След короче вершины — ореола нет.
     const peakDist = ball.radius * TRAIL_MID_PEAK_DIST;
+    // Нижняя точка ореола — тоже у шара, но не в нём: ореол начинается
+    // чуть выше, чтобы его низ стоял ближе к самой широкой точке.
+    const nearDist = ball.radius * TRAIL_MID_NEAR_DIST;
     if (far >= n - 1 || peakDist >= farDist - 2) return;
+    if (peakDist <= nearDist + 2) return;
 
     // Точки оси ореола — с дроблением: точек следа мало, а ширина меняется
     // быстро, и без дробления силуэт ореола выходит угловатым (ромб).
@@ -1870,7 +1879,11 @@ window.Jumper = window.Jumper || {};
       if (pos > 1) pos = 1;
       g.addColorStop(pos, pal[Math.min(i, last)]);
     }
-    // У шара ореол гаснет: последняя ступень палитры прозрачная.
+    // У нижней точки ореол гаснет: последняя ступень палитры прозрачная.
+    let posNear = (farDist - nearDist) / farDist;
+    if (posNear < 0) posNear = 0;
+    if (posNear > 1) posNear = 1;
+    g.addColorStop(posNear, pal[last]);
     g.addColorStop(1, pal[last]);
 
     ctx.save();
@@ -1879,13 +1892,13 @@ window.Jumper = window.Jumper || {};
     // Левая сторона — от хвоста к шару.
     for (let i = 0; i < list.length; i++) {
       const p = list[i];
-      const w = trailCusp[p.idx] ? 0 : trailMidWidth(p, peakDist, farDist);
+      const w = trailCusp[p.idx] ? 0 : trailMidWidth(p, peakDist, nearDist, farDist);
       ctx.lineTo(p.x + w * p.nx, p.y + w * p.ny + cam);
     }
     // Правая сторона — обратно, до хвоста.
     for (let i = list.length - 1; i >= 0; i--) {
       const p = list[i];
-      const w = trailCusp[p.idx] ? 0 : trailMidWidth(p, peakDist, farDist);
+      const w = trailCusp[p.idx] ? 0 : trailMidWidth(p, peakDist, nearDist, farDist);
       ctx.lineTo(p.x - w * p.nx, p.y - w * p.ny + cam);
     }
     ctx.closePath();
@@ -2279,6 +2292,10 @@ window.Jumper = window.Jumper || {};
   // участок палитры, поэтому ореол — вытянутая линза: широко у шара,
   // узко к концу следа.
   const TRAIL_MID_PEAK_DIST = Jumper.config.TRAIL_MID_PEAK_DIST || 3.0;
+  // Где у ореола **нижняя точка** (у шара) — расстояние от центра шара в
+  // радиусах шара: ореол не тянется от шара, а начинается чуть выше, так
+  // что его низ стоит ближе к самой широкой точке.
+  const TRAIL_MID_NEAR_DIST = Jumper.config.TRAIL_MID_NEAR_DIST || 1.5;
   // Вогнутость боков ореола: степень профиля (1 − t)^q. Меньше 1 — бока
   // вогнутые (график выше хорды), больше 1 — выпуклые, «яйцо».
   const TRAIL_MID_CONCAVE_POWER = Jumper.config.TRAIL_MID_CONCAVE_POWER || 0.6;
