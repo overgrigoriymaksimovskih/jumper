@@ -77,10 +77,11 @@ window.Jumper = window.Jumper || {};
   // У ядра своя палитра прозрачности (TRAIL_CORE_PALETTE): нить выходит
   // из шара заметно ближе, чем растушёвка широкого шлейфа.
   const TRAIL_CORE_WIDTH_RATIO = Jumper.config.TRAIL_CORE_WIDTH_RATIO || 0.24;
-  // Средняя полоса хвоста — третья и самая широкая: лежит снаружи шлейфа
-  // (рисуется под ним). Включается только когда за шариком появился
-  // первый спрайт струи (маленькая фигура) — то есть при быстром падении.
-  const TRAIL_MID_WIDTH_RATIO = Jumper.config.TRAIL_MID_WIDTH_RATIO || 0.96;
+  // Средняя полоса хвоста — третья и самая широкая: шире шлейфа в пять с
+  // лишним раз, лежит снаружи шлейфа (рисуется под ним). Включается только
+  // когда за шариком появился первый спрайт струи (маленькая фигура) — то
+  // есть при быстром падении.
+  const TRAIL_MID_WIDTH_RATIO = Jumper.config.TRAIL_MID_WIDTH_RATIO || 3.84;
   // Насколько круто лента сужается к хвосту.
   const TRAIL_TAPER_POWER = Jumper.config.TRAIL_TAPER_POWER || 1.2;
 
@@ -1769,7 +1770,7 @@ window.Jumper = window.Jumper || {};
     // поэтому полоса гаснет вместе с ним.
     const midScale = TRAIL_MID_WIDTH_RATIO / TRAIL_WIDTH_RATIO;
     const midAlpha = backBurnSmall.img ? backBurnSmall.strength : 0;
-    if (midScale > 0.02 && midScale < 2 && midAlpha > 0.01) {
+    if (midScale > 0.02 && midScale < 8 && midAlpha > 0.01) {
       ctx.save();
       ctx.globalAlpha = midAlpha;
       drawTrailRibbon(cam, n, midScale, TRAIL_MID_GRADIENTS);
