@@ -265,9 +265,12 @@ window.Jumper = window.Jumper || {};
   // (при движении камеры она моргает).
   const GROUND_GLOW_SEAM_PX = 2;
   // Полосы света идут **вплотную**, без земли между ними: с зазорами они
-  // читались бы как отдельные линии, а не как свет. Соседние полосы
-  // **перекрываются** (GROUND_GLOW_OVERLAP) — ступени прозрачности
-  // смешиваются, и переход от яркой полосы к бледной выходит мягким.
+  // читались бы как отдельные линии, а не как свет. Насколько сильно полосы
+  // **накладываются** друг на друга на пике прыжка (GROUND_GLOW_OVERLAP):
+  // наложение смешивает ступени прозрачности. У земли наложения **нет** —
+  // иначе в местах наложения свет двоится (яркая полоса), а между
+  // наложениями остаётся зона, где светит только одна полоса, и она
+  // читается как тёмный промежуток.
   const GROUND_GLOW_OVERLAP = 0.5;
   // Насколько каждая следующая полоса **выше** предыдущей (доля от толщины
   // у горизонта): чем ниже полоса, тем она выше — свет расходится вниз
@@ -275,9 +278,19 @@ window.Jumper = window.Jumper || {};
   const GROUND_GLOW_HEIGHT_GROW = 0.25;
   // Насколько **шаг** между полосами растёт вниз (доля от шага у горизонта):
   // нижние полосы разнесены дальше друг от друга. Шаг растёт так же, как и
-  // высота, поэтому полосы всё равно перекрываются наполовину: зазоров не
-  // появляется, а переход остаётся мягким.
+  // высота, поэтому полосы идут ровным веером. Инвариант: у земли полосы
+  // стоят вплотную (шаг = высота полосы) — это работает, пока
+  // GROUND_GLOW_STEP_GROW == GROUND_GLOW_HEIGHT_GROW.
   const GROUND_GLOW_STEP_GROW = 0.25;
+  // Сумма шагов между полосами в «толщинах верхней полосы» — считается один
+  // раз: по ней считается полный размах веера света.
+  const GROUND_GLOW_STEP_UNITS = (() => {
+    let sum = 0;
+    for (let i = 0; i < GROUND_GLOW_LINES - 1; i++) {
+      sum += 1 + GROUND_GLOW_STEP_GROW * i;
+    }
+    return sum;
+  })();
   // Насколько свечение тускнеет вместе с землёй: полностью гаснуть ему
   // не надо — это свет самого горизонта.
   const GROUND_GLOW_DARK_FLOOR = 0.6;
@@ -704,14 +717,18 @@ window.Jumper = window.Jumper || {};
     // Сколько земли занимает свет: у земли — **всю** (от горизонта до низа
     // экрана), с подъёмом шарика свет собирается в узкую полосу у горизонта.
     const rise = skyRiseFactor();
+    // Насколько полосы накладываются друг на друга: у земли — **вовсе не
+    // накладываются** (стоят вплотную), с подъёмом шарика наложение
+    // возвращается — на пике прыжка полосы накладываются наполовину.
+    const overlap = 1 - (1 - GROUND_GLOW_OVERLAP) * rise;
     // Полный размах веера в толщинах верхней полосы: сумма шагов плюс
     // высота последней полосы.
-    let spanUnits = 1 + GROUND_GLOW_HEIGHT_GROW * (GROUND_GLOW_LINES - 1);
-    for (let i = 0; i < GROUND_GLOW_LINES - 1; i++) {
-      spanUnits += GROUND_GLOW_OVERLAP * (1 + GROUND_GLOW_STEP_GROW * i);
-    }
+    const spanUnits = overlap * GROUND_GLOW_STEP_UNITS
+      + 1 + GROUND_GLOW_HEIGHT_GROW * (GROUND_GLOW_LINES - 1);
     const groundH = Math.max(1, viewH - horizon + GROUND_GLOW_SEAM_PX);
-    const spanPeak = GROUND_GLOW_WIDTH_PX * (1 - GROUND_GLOW_SHRINK) * spanUnits;
+    const spanPeak = GROUND_GLOW_WIDTH_PX * (1 - GROUND_GLOW_SHRINK)
+      * (GROUND_GLOW_OVERLAP * GROUND_GLOW_STEP_UNITS
+        + 1 + GROUND_GLOW_HEIGHT_GROW * (GROUND_GLOW_LINES - 1));
     const span = groundH + (spanPeak - groundH) * rise;
     const width = Math.max(1, span / spanUnits);
     // Прозрачность: у земли свет вдвое бледнее — он разлит по всей земле,
@@ -739,8 +756,10 @@ window.Jumper = window.Jumper || {};
         ctx.fillRect(camX, y, viewW, h);
       }
       // Шаг между полосами тоже растёт вниз (линейно): нижние полосы
-      // разнесены дальше друг от друга.
-      y += width * GROUND_GLOW_OVERLAP * (1 + GROUND_GLOW_STEP_GROW * i);
+      // разнесены дальше друг от друга. Шаг — доля толщины полосы: у земли
+      // полосы стоят вплотную (шаг = вся высота полосы), на пике прыжка
+      // накладываются наполовину.
+      y += width * overlap * (1 + GROUND_GLOW_STEP_GROW * i);
     }
     ctx.globalAlpha = 1;
     ctx.restore();
