@@ -237,10 +237,11 @@ window.Jumper = window.Jumper || {};
   // Прозрачность полосы над самой нижней на пике прыжка: полосы у горизонта
   // почти не теряют яркость, меняется только их размер.
   const SKY_DARK_LOW_ALPHA = 0.99;
-  // Небольшой отступ между соседними полосами неба: доля высоты полосы,
-  // которая уходит в зазоры сверху и снизу. В зазор проступает тёмная
-  // подложка, и полосы читаются отдельными лентами, не пропадая целиком.
-  const SKY_BAND_GAP_RATIO = 0.35;
+  // Небольшой отступ между соседними полосами неба в CSS-пикселях: в зазор
+  // проступает тёмная подложка, и полосы читаются отдельными лентами.
+  // Раскладка считается в целых device-пикселях, чтобы тонкие нижние полосы
+  // не рябили от субпиксельного сглаживания.
+  const SKY_BAND_GAP_PX = 1;
   // Нелинейность по высоте полосы: доля прозрачности = (высота от низа)^p.
   // При p > 1 чем выше полоса, тем сильнее прибавляется прозрачность, а низ
   // остаётся почти непрозрачным.
@@ -514,9 +515,55 @@ window.Jumper = window.Jumper || {};
     ctx.fillStyle = COLOR_SKY_DARK;
     ctx.fillRect(0, 0, world.screenW, bottomY);
 
+    // Раскладка полос в целых device-пикселях: так тонкие нижние полосы
+    // остаются чёткими, без субпиксельного сглаживания и ряби. Между
+    // соседними полосами резервируется зазор SKY_BAND_GAP_PX, а оставшаяся
+    // высота делится пропорционально высотам полос, каждой не меньше 1 px.
+    const dpr = world.dpr || 1;
+    const topPx = Math.round(skyTop * dpr);
+    const bottomPx = Math.round(bottomY * dpr);
+    const totalPx = Math.max(0, bottomPx - topPx);
+    let gapPx = Math.max(1, Math.round(SKY_BAND_GAP_PX * dpr));
+    let availPx = totalPx - gapPx * (n - 1);
+    if (availPx < n) {
+      gapPx = 0;
+      availPx = totalPx;
+    }
+    const bandPx = new Array(n).fill(0);
+    if (availPx >= n) {
+      const frac = new Array(n);
+      let usedPx = 0;
+      for (let i = 0; i < n; i++) {
+        const raw = heights[i] * availPx / skyH;
+        const base = Math.max(1, Math.floor(raw));
+        bandPx[i] = base;
+        frac[i] = raw - Math.floor(raw);
+        usedPx += base;
+      }
+      // Остаток от округления отдаём полосам с самой большой дробной частью.
+      let diff = availPx - usedPx;
+      while (diff > 0) {
+        let best = 0;
+        for (let i = 1; i < n; i++) {
+          if (frac[i] > frac[best]) best = i;
+        }
+        bandPx[best]++;
+        frac[best] = -1;
+        diff--;
+      }
+      while (diff < 0) {
+        let tallest = 0;
+        for (let i = 1; i < n; i++) {
+          if (bandPx[i] > bandPx[tallest]) tallest = i;
+        }
+        if (bandPx[tallest] <= 1) break;
+        bandPx[tallest]--;
+        diff++;
+      }
+    }
+
+    let yPx = topPx;
     for (let i = 0; i < n; i++) {
-      const y0 = edges[i];
-      const y1 = edges[i + 1];
       // Прозрачность полос растёт с высотой шарика нелинейно (rise^p) и
       // нелинейно по высоте полосы: чем выше полоса, тем сильнее
       // прибавляется прозрачность. Верхняя на пике прыжка прозрачная совсем,
@@ -539,14 +586,10 @@ window.Jumper = window.Jumper || {};
       }
       ctx.globalAlpha = alpha;
       ctx.fillStyle = SKY_COLORS[i];
-      // Между соседними полосами оставляем небольшой зазор: полоса
-      // ужимается на долю своей высоты сверху и снизу, кроме внешних
-      // границ (верх первой и нижняя граница последней остаются на месте).
-      const bandH = Math.max(0, y1 - y0);
-      const gap = bandH * SKY_BAND_GAP_RATIO;
-      const topGap = i === 0 ? 0 : gap / 2;
-      const bottomGap = i === n - 1 ? 0 : gap / 2;
-      ctx.fillRect(0, y0 + topGap, world.screenW, Math.max(0, bandH - topGap - bottomGap));
+      if (bandPx[i] > 0) {
+        ctx.fillRect(0, yPx / dpr, world.screenW, bandPx[i] / dpr);
+        yPx += bandPx[i] + gapPx;
+      }
     }
 
     // Звёзды — поверх полос градиента: их видно всегда, и у самой земли
