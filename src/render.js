@@ -693,10 +693,14 @@ window.Jumper = window.Jumper || {};
       const y = horizon + i * width * GROUND_GLOW_OVERLAP;
       if (y >= viewH) break;
       // Прозрачность у каждой полосы своя: у горизонта самая яркая, ниже
-      // свет рассеивается. Первая полоса — свет самого горизонта, он не
-      // гаснет вместе с землёй; остальные тускнеют с ней.
+      // свет рассеивается. Первая полоса — **непрозрачный свет самого
+      // горизонта**: она закрывает стык неба и земли, иначе под ярким небом
+      // читалась бы тёмная полоса (полупрозрачный свет над тёмной землёй).
+      // Остальные полосы тускнеют вместе с землёй.
       const falloff = Math.max(0, 1 - i * GROUND_GLOW_ALPHA_FALLOFF);
-      const alpha = GROUND_GLOW_ALPHA_SCALE * falloff * (i === 0 ? 1 : Math.min(1, dim));
+      const alpha = i === 0
+        ? 1
+        : GROUND_GLOW_ALPHA_SCALE * falloff * Math.min(1, dim);
       if (alpha <= 0.002) continue;
       ctx.globalAlpha = alpha;
       ctx.fillRect(camX, y, viewW, width);
