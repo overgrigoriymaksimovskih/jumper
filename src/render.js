@@ -43,8 +43,8 @@ window.Jumper = window.Jumper || {};
 
   // Вспышка жёлтым после взрыва: блоки, что остались вокруг воронки, и
   // те, что выдержали удар (с прочностью), коротко подсвечиваются и гаснут.
-  const FLASH_YELLOW_COLOR = Jumper.config.FLASH_YELLOW_COLOR || '#ffd34e';
-  const FLASH_YELLOW_ALPHA = Jumper.config.FLASH_YELLOW_ALPHA || 0.55;
+  const FLASH_YELLOW_COLOR = Jumper.config.FLASH_YELLOW_COLOR || '#ffcc1f';
+  const FLASH_YELLOW_ALPHA = Jumper.config.FLASH_YELLOW_ALPHA || 0.88;
   const FLASH_LIFE_MS = Jumper.config.FLASH_LIFE_MS || 260;
 
   // --- Хвост шарика: лента-плазма ---

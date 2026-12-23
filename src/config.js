@@ -1044,8 +1044,10 @@ Jumper.ctx = Jumper.canvas ? Jumper.canvas.getContext('2d', { alpha: false }) : 
   const COLOR_JUMP_LAMP_GLINT = '#ffffff';
   // Вспышка жёлтым после разрушения: блоки, что остались вокруг воронки,
   // и те, что выдержали удар (с прочностью), коротко подсвечиваются и гаснут.
-  const FLASH_YELLOW_COLOR = COLOR_JUMP_LAMP_ON;
-  const FLASH_YELLOW_ALPHA = 0.55;
+  // Цвет — насыщенный жёлтый (глубже, чем у лампочки на шаре): блок должен
+  // читаться как вспышка, а не как лёгкая подсветка.
+  const FLASH_YELLOW_COLOR = '#ffcc1f';
+  const FLASH_YELLOW_ALPHA = 0.88;
   const FLASH_LIFE_MS = 260;
   const FLASH_MARGIN_CELLS = 1;
   const COLOR_INDICATOR = '#ffd34e';
