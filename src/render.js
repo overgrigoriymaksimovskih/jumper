@@ -219,29 +219,18 @@ window.Jumper = window.Jumper || {};
     return stars;
   })();
 
-  // Земля в режиме Liquid Glass: фиолетовая заливка под горизонтом, а
-  // горизонтальные полосы шкалы высоты поверх неё — синие.
+  // Земля в режиме Liquid Glass: фиолетовая заливка под горизонтом.
   const COLOR_GROUND_LIQUID = '#56115c';
-  const COLOR_STRIPE_LIQUID = '#09154c';
   // Чёрная подложка земли: лежит под заливкой и проступает сквозь неё,
   // когда заливка становится прозрачнее.
   const COLOR_GROUND_DARK = '#000000';
   // Насколько земля темнеет с высотой шарика: на пике прыжка от заливки
   // остаётся треть, видно чёрную подложку.
   const GROUND_DARKEN_RATIO = 0.7;
-  // Полосы шкалы высоты темнеют вдвое слабее заливки — иначе на пике они
-  // гаснут совсем и шкала перестаёт читаться.
-  const GROUND_STRIPE_DARKEN_RATIO = 0.35;
   // Прозрачность земли: у горизонта плотная, у низа экрана почти
   // прозрачная.
   const GROUND_LIQUID_ALPHA_TOP = 0.5;
   const GROUND_LIQUID_ALPHA_BOTTOM = 0.12;
-  // Прозрачность полос в Liquid Glass: полосы лежат поверх фиолетовой земли,
-  // поэтому им нужно быть плотнее, чем земля, — иначе синий цвет
-  // разбавляется фиолетовым и полосы не читаются как синие. Синий темнее
-  // фиолетового, поэтому полосы держат высокую прозрачность до самого низа.
-  const STRIPE_LIQUID_ALPHA_TOP = 0.9;
-  const STRIPE_LIQUID_ALPHA_BOTTOM = 0.55;
 
   // Свечение от горизонта по земле: под линией горизонта идёт свет, который
   // горизонт отдаёт на землю. Свет — **один непрерывный перелив**: прозрачность
@@ -267,12 +256,6 @@ window.Jumper = window.Jumper || {};
   // по всей высоте перелива — ровно, без ступенек.
   const GROUND_GLOW_ALPHA_TOP = 0.9;
   const GROUND_GLOW_ALPHA_BOTTOM = 0.05;
-  // Насколько шкала высоты сжимается с высотой шарика (в Liquid Glass):
-  // чем выше шарик, тем ближе друг к другу полосы земли. Раньше промежутки
-  // растягивались, и расстояние между полосами на прыжке росло, хотя
-  // должно уменьшаться: чем дальше горизонт, тем плотнее полосы. Свет от
-  // горизонта от шкалы не зависит — он стоит от горизонта сам по себе.
-  const GROUND_RULER_SQUEEZE = 1;
 
   // Цвет с прозрачностью: #rrggbb (или #rgb) → rgba().
   function hexToRgba(hex, alpha) {
@@ -514,67 +497,28 @@ window.Jumper = window.Jumper || {};
   }
 
   // Положение полос шкалы высоты на экране (в мировых координатах): верх и
-  // низ каждой полосы. Считается один раз на кадр: и шкала, и свечение
-  // берут одни и те же полосы, поэтому свет стоит в промежутках шкалы и
-  // никогда не пересекается с ней — иначе при прыжке полосы скользят друг
-  // по другу и рябят в глазах.
+  // низ каждой полосы. Считается один раз на кадр.
   function heightStripeBands(cam) {
     // Раскладка шкалы пересобирается, когда растёт стена: шкала тянется
     // вместе с ней, поэтому верх остаётся на вершине пятого прыжка.
     const layout = Jumper.config.STRIPE_LAYOUT || [];
     const viewH = world.canvasH;
-    const isLiquid = ui.visualMode === 'liquid';
     const count = layout.length;
     const bands = [];
     if (!count) return bands;
 
-    if (!isLiquid) {
-      // Обычный режим: полосы — дальний план, у каждой своя доля
-      // параллакса (снизу полная, у верхней нулевая).
-      const stripeCam = cam * STRIPE_PARALLAX;
-      for (let i = 0; i < count; i++) {
-        const band = layout[i];
-        const parallax = typeof band.parallax === 'number' ? band.parallax : 1;
-        const bottom = viewH - band.offset + stripeCam * parallax;
-        bands.push({
-          top: bottom - band.height,
-          bottom,
-          height: band.height,
-          alpha: band.alpha,
-          index: i,
-        });
-      }
-      return bands;
-    }
-
-    // Liquid Glass: шкала — часть земли. Она привязана к горизонту и
-    // сжимается с высотой шарика: промежутки между полосами уменьшаются,
-    // толщина полос остаётся прежней. Параллакс и веер полос тут не нужны —
-    // полосы едут друг за другом и не скользят.
-    const horizon = horizonWorldY(cam);
-    // Сжатие промежутков: на пике прыжка они вдвое короче.
-    const squeeze = 1 / (1 + GROUND_RULER_SQUEEZE * skyRiseFactor());
-    // Высота шкалы по раскладке: верхняя полоса стоит ровно на горизонте.
-    const scaleTop = layout[count - 1].offset + layout[count - 1].height;
-    // Глубины полос под горизонтом: сначала считаем промежутки, потом
-    // сжимаем их — толщина полос при этом не меняется.
-    const depthTop = new Array(count);
-    const depthBottom = new Array(count);
-    depthTop[count - 1] = 0;
-    depthBottom[count - 1] = layout[count - 1].height;
-    for (let i = count - 2; i >= 0; i--) {
-      // Промежуток между этой полосой и той, что выше.
-      const gap = (scaleTop - layout[i].offset - layout[i].height)
-        - (scaleTop - layout[i + 1].offset);
-      depthTop[i] = depthBottom[i + 1] + gap * squeeze;
-      depthBottom[i] = depthTop[i] + layout[i].height;
-    }
+    // Обычный режим: полосы — дальний план, у каждой своя доля
+    // параллакса (снизу полная, у верхней нулевая).
+    const stripeCam = cam * STRIPE_PARALLAX;
     for (let i = 0; i < count; i++) {
+      const band = layout[i];
+      const parallax = typeof band.parallax === 'number' ? band.parallax : 1;
+      const bottom = viewH - band.offset + stripeCam * parallax;
       bands.push({
-        top: horizon + depthTop[i],
-        bottom: horizon + depthBottom[i],
-        height: layout[i].height,
-        alpha: layout[i].alpha,
+        top: bottom - band.height,
+        bottom,
+        height: band.height,
+        alpha: band.alpha,
         index: i,
       });
     }
@@ -592,30 +536,19 @@ window.Jumper = window.Jumper || {};
   // меняется наверху. Поэтому шкала растягивается, когда камера идёт вверх:
   // мир уходит вниз быстрее полос, и по этому расхождению видно, как
   // меняется высота, когда на экране нет ничего, кроме шарика.
-  // В Liquid Glass шкала — часть земли: она привязана к горизонту и
-  // сжимается с высотой шарика — промежутки между полосами уменьшаются,
-  // и стоящие в них полосы света сближаются (см. heightStripeBands).
+  // В Liquid Glass полос шкалы на земле **нет**: земля — ровная заливка со
+  // светом от горизонта и сеткой. Горизонт при этом остаётся на месте — он
+  // считается по раскладке шкалы (см. horizonWorldY), а не по нарисованным
+  // полосам.
   function drawHeightStripes(cam, camX) {
     // Видимая часть мира: она совпадает с кадром.
     const viewW = world.canvasW;
     const viewH = world.canvasH;
 
-    const isLiquid = ui.visualMode === 'liquid';
+    if (ui.visualMode === 'liquid') return;
+
     const bands = heightStripeBands(cam);
-
-    // Отладка земли: синие полосы шкалы скрыты (в Liquid Glass). Вернуть их
-    // можно прямо в консоли: Jumper.config.STRIPE_LIQUID_HIDDEN = false
-    // Настройка читается с запасом: из старого кэша config.js её может не
-    // быть — тогда полосы тоже скрыты.
-    if (isLiquid) {
-      const cfg = Jumper.config || {};
-      const hidden = typeof cfg.STRIPE_LIQUID_HIDDEN === 'boolean'
-        ? cfg.STRIPE_LIQUID_HIDDEN
-        : true;
-      if (hidden) return;
-    }
-
-    const stripeColor = isLiquid ? COLOR_STRIPE_LIQUID : COLOR_STRIPE;
+    const stripeColor = COLOR_STRIPE;
     for (let i = 0; i < bands.length; i++) {
       const band = bands[i];
       const bottom = band.bottom;
@@ -624,17 +557,7 @@ window.Jumper = window.Jumper || {};
       if (bottom <= 0) break;
       // Полоса целиком ниже кадра: пропускаем её.
       if (top >= viewH) continue;
-      // В Liquid Glass: верхняя заметнее, нижняя прозрачнее. С высотой
-      // шарика земля темнеет — полосы тоже становятся прозрачнее, но вдвое
-      // слабее заливки: иначе на пике они гаснут совсем и шкала высоты
-      // перестаёт читаться.
-      let alpha = band.alpha;
-      if (isLiquid) {
-        const t = bands.length > 1 ? i / (bands.length - 1) : 0;
-        alpha = (STRIPE_LIQUID_ALPHA_BOTTOM
-          + (STRIPE_LIQUID_ALPHA_TOP - STRIPE_LIQUID_ALPHA_BOTTOM) * t)
-          * groundDarkenFactor(GROUND_STRIPE_DARKEN_RATIO);
-      }
+      const alpha = band.alpha;
       ctx.fillStyle = stripeColor;
       ctx.globalAlpha = alpha;
       ctx.fillRect(camX, top, viewW, band.height);
@@ -3125,16 +3048,15 @@ window.Jumper = window.Jumper || {};
     // Земля в Liquid Glass — фиолетовая заливка под горизонтом: самый дальний
     // план.
     drawLiquidGround(cam, camX);
-    // Тень от острова — на земле, но под полосами шкалы высоты: полосы
-    // ложатся поверх тени, а она затемняет синюю землю. Тень за стеной:
-    // блоки её не затеняют, а видна она в зазорах вокруг острова и там,
-    // где стена уже разрушена.
+    // Тень от острова — на земле: она затемняет фиолетовую землю. Тень за
+    // стеной: блоки её не затеняют, а видна она в зазорах вокруг острова и
+    // там, где стена уже разрушена.
     drawIslandShadows(camX, cam);
-    // Полосы шкалы высоты и края карты — тоже дальний план.
+    // Полосы шкалы высоты (в обычном режиме) и края карты — тоже дальний план.
     drawHeightStripes(cam, camX);
-    // Свечение от горизонта по земле — поверх полос шкалы, но под сеткой.
+    // Свечение от горизонта по земле — поверх земли и тени, но под сеткой.
     drawGroundGlow(cam, camX);
-    // Перспективная сетка на земле: поверх заливки, полос и тени, но под
+    // Перспективная сетка на земле: поверх заливки, свечения и тени, но под
     // островами и стеной.
     drawGroundGrid(cam, camX);
     drawMapEdges(camX);
