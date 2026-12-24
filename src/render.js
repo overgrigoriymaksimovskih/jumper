@@ -338,6 +338,10 @@ window.Jumper = window.Jumper || {};
   // линейный** — ровно, без ступенек.
   const GROUND_GLOW_ALPHA_TOP = 0.7;
   const GROUND_GLOW_ALPHA_BOTTOM = 0.05;
+  // Прозрачность мягкой подсветки, что лежит **под** полосами: промежутки
+  // между полосами закрыты ею, поэтому пустое место читается свечением, а не
+  // тёмными линиями. Пик подсветки — у горизонта, края гаснут.
+  const GROUND_GLOW_SOFT_ALPHA = 0.35;
   // Сколько полос света на земле: **вдвое меньше**, чем полос градиента неба
   // (SKY_COLORS.length = 12), — шаг между полосами заметнее. Высота полосы
   // от числа полос не зависит (она задана долей размаха), поэтому при
@@ -716,6 +720,20 @@ window.Jumper = window.Jumper || {};
     const seam = Math.min(GROUND_GLOW_SEAM_PX, unit / 2);
 
     ctx.save();
+    // Мягкая подсвет под полосами: сплошное свечение, которое закрывает
+    // промежутки между полосами, — иначе пустое место читается тёмными
+    // линиями, а не светом. Пик подсветки — у горизонта, края гаснут; в небе
+    // подсвет такая же (зеркало), поэтому горизонт светится в обе стороны.
+    const glowTop = horizon - span;
+    const glowBottom = horizon + span;
+    const glow = ctx.createLinearGradient(0, glowTop, 0, glowBottom);
+    glow.addColorStop(0, hexToRgba(GROUND_GLOW_COLOR, 0));
+    glow.addColorStop(0.5, hexToRgba(GROUND_GLOW_COLOR, GROUND_GLOW_SOFT_ALPHA * dim));
+    glow.addColorStop(1, hexToRgba(GROUND_GLOW_COLOR, 0));
+    ctx.fillStyle = glow;
+    ctx.fillRect(camX, glowTop, viewW, glowBottom - glowTop);
+
+    // Полосы — яркие акценты поверх подсветки.
     ctx.fillStyle = GROUND_GLOW_COLOR;
     const count = depths.length;
     for (let i = 0; i < count; i++) {
