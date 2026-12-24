@@ -586,25 +586,40 @@ window.Jumper = window.Jumper || {};
   // как карта глубин. Поэтому одинокие блоки видно заранее, а кайма
   // появляется сразу после разрушения.
 
-  const lonelyState = { occupied: null, plain: null, lonely: null, cols: 0, rows: 0, version: -1 };
+  const lonelyState = {
+    occupied: null, plain: null, lonely: null, single: null,
+    cols: 0, rows: 0, version: -1,
+  };
 
   // Занятые клетки стены: одна клетка — один бит. Считаются и клетки
   // составных юнитов: они тоже заняты.
   // Обычные блоки 1×1 помечаются отдельно: из них собираются группы.
-  // Обе карты считаются за один проход по блокам.
+  // Одиночные клетки помечаются третьей картой: это обычные блоки
+  // ровно в одну клетку, стоящие по сетке. По ним собираются
+  // горизонтальные серии стены (см. plainSingleMap).
+  // Все карты считаются за один проход по блокам.
   function computeMaps(cols, rows) {
     const cell = cellSize();
     const topY = world.groundTopY;
+    const size = blockSize();
     const occupied = new Uint8Array(cols * rows);
     const plain = new Uint8Array(cols * rows);
+    const single = new Uint8Array(cols * rows);
     for (const b of level.blocks) {
       const c = Math.round(b.x / cell);
       const r = Math.round((b.y - topY) / cell);
       if (c < 0 || c >= cols || r < 0 || r >= rows) continue;
       occupied[r * cols + c] = 1;
       if (!b.unit) plain[r * cols + c] = 1;
+      // Одиночная клетка: обычный блок в одну клетку и точно по сетке.
+      if (!b.unit
+        && b.width <= size + 0.5 && b.height <= size + 0.5
+        && Math.abs(b.x - c * cell) < 0.5
+        && Math.abs(b.y - (topY + r * cell)) < 0.5) {
+        single[r * cols + c] = 1;
+      }
     }
-    return { occupied, plain };
+    return { occupied, plain, single };
   }
 
   // Одинокие группы: маленькие кусочки, оторванные от стены.
@@ -724,6 +739,7 @@ window.Jumper = window.Jumper || {};
       const maps = computeMaps(cols, rows);
       lonelyState.occupied = maps.occupied;
       lonelyState.plain = maps.plain;
+      lonelyState.single = maps.single;
       lonelyState.lonely = computeLonely(
         maps.occupied, maps.plain, cols, rows
       );
@@ -738,6 +754,16 @@ window.Jumper = window.Jumper || {};
   function lonelyMap() {
     occupiedMap();
     return lonelyState.lonely;
+  }
+
+  // Карта одиночных клеток стены: обычные блоки 1×1, стоящие по сетке.
+  // По ней в рендере собираются горизонтальные серии: соседние по
+  // ряду одиночные клетки рисуются одним длинным блоком. Карта
+  // пересчитывается вместе с картой занятости, то есть при изменении
+  // стены (счётчик level.blocksVersion).
+  function plainSingleMap() {
+    occupiedMap();
+    return lonelyState.single;
   }
 
   // Множитель за одинокий блок: чем выше шарик падал, тем больше очков.
@@ -782,5 +808,5 @@ window.Jumper = window.Jumper || {};
     return ui.trail[(ui.trailHead + ui.trailCount - 1) % ui.trail.length];
   }
 
-  Jumper.utils = { cellSize, blockSize, blockGap, bonusRadius, colsCount, flightDirection, cameraMapMargin, cameraHeadroom, cameraXBounds, removeBlocks, wallDepth, wallDepthCorner, wallDepthRamp, wallCovered, occupiedMap, lonelyMap, lonelyMultiplier, pushTrailPoint, trimTrail, lastTrailPoint };
+  Jumper.utils = { cellSize, blockSize, blockGap, bonusRadius, colsCount, flightDirection, cameraMapMargin, cameraHeadroom, cameraXBounds, removeBlocks, wallDepth, wallDepthCorner, wallDepthRamp, wallCovered, occupiedMap, lonelyMap, plainSingleMap, lonelyMultiplier, pushTrailPoint, trimTrail, lastTrailPoint };
 })();

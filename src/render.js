@@ -71,6 +71,32 @@ window.Jumper = window.Jumper || {};
     else ctx.rect(x, y, w, h);
   }
 
+  // Прямоугольник с отдельно скруглёнными левыми и правыми углами:
+  // часть горизонтальной серии стены. Внутри серии углы прямые —
+  // скруглены только внешние концы полосы.
+  function addStripRect(x, y, w, h, rLeft, rRight) {
+    const rl = Math.max(0, Math.min(rLeft, w / 2, h / 2));
+    const rr = Math.max(0, Math.min(rRight, w / 2, h / 2));
+    if (rl <= 0 && rr <= 0) {
+      ctx.rect(x, y, w, h);
+      return;
+    }
+    ctx.moveTo(x + rl, y);
+    ctx.lineTo(x + w - rr, y);
+    if (rr > 0) ctx.arcTo(x + w, y, x + w, y + rr, rr);
+    else ctx.lineTo(x + w, y);
+    ctx.lineTo(x + w, y + h - rr);
+    if (rr > 0) ctx.arcTo(x + w, y + h, x + w - rr, y + h, rr);
+    else ctx.lineTo(x + w, y + h);
+    ctx.lineTo(x + rl, y + h);
+    if (rl > 0) ctx.arcTo(x, y + h, x, y + h - rl, rl);
+    else ctx.lineTo(x, y + h);
+    ctx.lineTo(x, y + rl);
+    if (rl > 0) ctx.arcTo(x, y, x + rl, y, rl);
+    else ctx.lineTo(x, y);
+    ctx.closePath();
+  }
+
   // Радиус скругления в мировых пикселях: масштабируется вместе с клеткой.
   function blockCornerRadius() {
     const cell = Jumper.utils.cellSize();
@@ -1358,6 +1384,75 @@ window.Jumper = window.Jumper || {};
     }
   }
 
+  // Геометрия части горизонтальной серии для блока стены:
+  //   partW — ширина части: у внутреннего блока серии она на всю
+  //   клетку (зазор между клетками внутри серии убран), у крайнего —
+  //   на сам блок;
+  //   partL, partR — радиусы скругления левых и правых углов.
+  // Скруглены только внешние концы серии, внутренние углы прямые.
+  let partW = 0;
+  let partL = 0;
+  let partR = 0;
+
+  function blockPart(b, cell, cols, topY, single, radius) {
+    partW = b.width;
+    partL = radius;
+    partR = radius;
+    if (!single) return;
+    const c = Math.round(b.x / cell);
+    const r = Math.round((b.y - topY) / cell);
+    if (c < 0 || c >= cols || r < 0 || r >= world.fieldRows) return;
+    const i = r * cols + c;
+    // Серия собирается только из обычных блоков 1×1, стоящих по сетке.
+    if (single[i] !== 1) return;
+    const left = c > 0 && single[i - 1] === 1;
+    const right = c + 1 < cols && single[i + 1] === 1;
+    partW = right ? cell : b.width;
+    partL = left ? 0 : radius;
+    partR = right ? 0 : radius;
+  }
+
+  // Геометрия обводки одинокого блока: по всей горизонтальной серии,
+  // частью которой он является. Если левая клетка серии за кадром,
+  // обводится видимая часть: кайма не должна начинаться посреди
+  // группы.
+  let edgeX = 0;
+  let edgeW = 0;
+  let edgeL = 0;
+  let edgeR = 0;
+
+  function lonelyEdge(b, cell, cols, topY, single, radius, viewL) {
+    const c = Math.round(b.x / cell);
+    const r = Math.round((b.y - topY) / cell);
+    let left = b.x;
+    let width = b.width;
+    let roundL = true;
+    let roundR = true;
+    if (single && c >= 0 && c < cols && r >= 0 && r < world.fieldRows) {
+      const i = r * cols + c;
+      if (single[i] === 1) {
+        let li = i;
+        let ri = i;
+        while (li % cols > 0 && single[li - 1] === 1) li -= 1;
+        while (ri % cols < cols - 1 && single[ri + 1] === 1) ri += 1;
+        const leftCell = li % cols;
+        const rightCell = ri % cols;
+        // Обводит серию только её левая клетка: иначе посреди группы
+        // ляжет вторая вертикальная линия.
+        if (leftCell !== c && leftCell * cell >= viewL) return false;
+        left = leftCell * cell;
+        width = rightCell * cell + b.width - left;
+        roundL = leftCell === 0 || single[li - 1] !== 1;
+        roundR = rightCell === cols - 1 || single[ri + 1] !== 1;
+      }
+    }
+    edgeX = left;
+    edgeW = width;
+    edgeL = roundL ? Math.max(0, radius - 0.5) : 0;
+    edgeR = roundR ? Math.max(0, radius - 0.5) : 0;
+    return true;
+  }
+
   // Рисует обычные и заражённые блоки одним заполнением на цвет.
   function drawBlocks(cam) {
     const infected = fx.infection ? fx.infection.infected : [];
@@ -1381,6 +1476,13 @@ window.Jumper = window.Jumper || {};
     const ramp = Jumper.utils.wallDepthRamp();
     // Карта одиноких блоков: пересчитывается только при изменении стены.
     const lonely = Jumper.utils.lonelyMap();
+    // Карта одиночных клеток: обычные блоки 1×1 по сетке. По ней
+    // собираются горизонтальные серии стены. Из старого кэша utils.js
+    // её может не быть — тогда серии не склеиваются (смешанный кэш,
+    // см. AGENTS.md).
+    const single = typeof Jumper.utils.plainSingleMap === 'function'
+      ? Jumper.utils.plainSingleMap()
+      : null;
     const cols = Jumper.utils.colsCount();
     const topY = world.groundTopY;
     const radius = blockCornerRadius();
@@ -1432,7 +1534,10 @@ window.Jumper = window.Jumper || {};
     // Угловые блоки: свой цвет диагонального края стены.
     if (cornerBlocks.length > 0) {
       ctx.beginPath();
-      for (const b of cornerBlocks) addBlockRect(b.x, b.y + cam, b.width, b.height, radius);
+      for (const b of cornerBlocks) {
+        blockPart(b, cell, cols, topY, single, radius);
+        addStripRect(b.x, b.y + cam, partW, b.height, partL, partR);
+      }
       ctx.fillStyle = blockCornerColor();
       ctx.fill();
     }
@@ -1440,7 +1545,10 @@ window.Jumper = window.Jumper || {};
     // Светлая полоса края стены: блоки под открытым небом.
     if (lightBlocks.length > 0) {
       ctx.beginPath();
-      for (const b of lightBlocks) addBlockRect(b.x, b.y + cam, b.width, b.height, radius);
+      for (const b of lightBlocks) {
+        blockPart(b, cell, cols, topY, single, radius);
+        addStripRect(b.x, b.y + cam, partW, b.height, partL, partR);
+      }
       ctx.fillStyle = COLOR_DEPTH_LIGHT;
       ctx.fill();
     }
@@ -1448,7 +1556,10 @@ window.Jumper = window.Jumper || {};
     // Светлая полоса под крышей: над блоком в той же колонке есть кубики.
     if (coveredBlocks.length > 0) {
       ctx.beginPath();
-      for (const b of coveredBlocks) addBlockRect(b.x, b.y + cam, b.width, b.height, radius);
+      for (const b of coveredBlocks) {
+        blockPart(b, cell, cols, topY, single, radius);
+        addStripRect(b.x, b.y + cam, partW, b.height, partL, partR);
+      }
       ctx.fillStyle = COLOR_DEPTH_COVERED;
       ctx.fill();
     }
@@ -1459,7 +1570,10 @@ window.Jumper = window.Jumper || {};
       if (list.length === 0) continue;
 
       ctx.beginPath();
-      for (const b of list) addBlockRect(b.x, b.y + cam, b.width, b.height, radius);
+      for (const b of list) {
+        blockPart(b, cell, cols, topY, single, radius);
+        addStripRect(b.x, b.y + cam, partW, b.height, partL, partR);
+      }
       ctx.fillStyle = blockDepthColor(i + 1, ramp);
       ctx.fill();
     }
@@ -1471,24 +1585,30 @@ window.Jumper = window.Jumper || {};
       const hp = i + 2;
 
       ctx.beginPath();
-      for (const b of list) addBlockRect(b.x, b.y + cam, b.width, b.height, radius);
+      for (const b of list) {
+        blockPart(b, cell, cols, topY, single, radius);
+        addStripRect(b.x, b.y + cam, partW, b.height, partL, partR);
+      }
       ctx.fillStyle = durableColor(hp);
       ctx.fill();
     }
 
     // Одинокие блоки обведены золотом: их видно издалека, и понятно,
-    // что за них дают награду.
+    // что за них дают награду. Кайма идёт по всей горизонтальной
+    // серии: одинокая группа — цельный кусок стены.
     if (lonelyBlocks.length > 0) {
       ctx.lineWidth = LONELY_EDGE_WIDTH;
       ctx.strokeStyle = COLOR_LONELY_EDGE;
       ctx.beginPath();
       for (const b of lonelyBlocks) {
-        addBlockRect(
-          b.x + 0.5,
+        if (!lonelyEdge(b, cell, cols, topY, single, radius, viewL)) continue;
+        addStripRect(
+          edgeX + 0.5,
           b.y + cam + 0.5,
-          b.width - 1,
+          edgeW - 1,
           b.height - 1,
-          Math.max(0, radius - 0.5)
+          edgeL,
+          edgeR
         );
       }
       ctx.stroke();
@@ -1500,7 +1620,8 @@ window.Jumper = window.Jumper || {};
         if (b.x + b.width < viewL || b.x > viewR) continue;
         if (b.unit) continue;
         if (!infectedSet.has(b)) continue;
-        addBlockRect(b.x, b.y + cam, b.width, b.height, radius);
+        blockPart(b, cell, cols, topY, single, radius);
+        addStripRect(b.x, b.y + cam, partW, b.height, partL, partR);
       }
       ctx.fillStyle = COLOR_INFECTED;
       ctx.fill();
@@ -1527,6 +1648,12 @@ window.Jumper = window.Jumper || {};
     const viewL = world.cameraX - cell;
     const viewR = world.cameraX + world.canvasW + cell;
     const radius = blockCornerRadius();
+    const cols = Jumper.utils.colsCount();
+    const topY = world.groundTopY;
+    // Карта одиночных клеток: по ней вспышка повторяет форму серии.
+    const single = typeof Jumper.utils.plainSingleMap === 'function'
+      ? Jumper.utils.plainSingleMap()
+      : null;
 
     for (const b of level.blocks) {
       if (b.unit) continue;
@@ -1543,7 +1670,10 @@ window.Jumper = window.Jumper || {};
       if (list.length === 0) continue;
       ctx.globalAlpha = FLASH_YELLOW_ALPHA * (i + 1) / FLASH_STEPS;
       ctx.beginPath();
-      for (const b of list) addBlockRect(b.x, b.y + cam, b.width, b.height, radius);
+      for (const b of list) {
+        blockPart(b, cell, cols, topY, single, radius);
+        addStripRect(b.x, b.y + cam, partW, b.height, partL, partR);
+      }
       ctx.fill();
     }
     ctx.globalAlpha = 1;
