@@ -25,6 +25,13 @@ window.Jumper = window.Jumper || {};
   const COLOR_JUMP_LAMP_OFF = Jumper.config.COLOR_JUMP_LAMP_OFF || '#39404a';
   const COLOR_JUMP_LAMP_OFF_CORE = Jumper.config.COLOR_JUMP_LAMP_OFF_CORE || '#4a515c';
   const COLOR_JUMP_LAMP_GLINT = Jumper.config.COLOR_JUMP_LAMP_GLINT || '#ffffff';
+  // Свечение лампочек (неоновый ореол). Читается с запасом: из старого
+  // кэша config.js их может не быть (смешанный кэш — см. AGENTS.md).
+  const JUMP_GAUGE_GLOW_WIDTHS = Jumper.config.JUMP_GAUGE_GLOW_WIDTHS || [1.9, 1.25, 0.8];
+  const JUMP_GAUGE_GLOW_ALPHAS = Jumper.config.JUMP_GAUGE_GLOW_ALPHAS || [0.07, 0.14, 0.22];
+  const JUMP_GAUGE_GLOW_OUTWARD = Jumper.config.JUMP_GAUGE_GLOW_OUTWARD || 0.5;
+  const JUMP_GAUGE_GLOW_FLICKER = Jumper.config.JUMP_GAUGE_GLOW_FLICKER || 0.08;
+  const COLOR_JUMP_LAMP_GLOW = Jumper.config.COLOR_JUMP_LAMP_GLOW || '#ffc247';
 
   // Настройки кругов взрыва читаются с запасом: из старого кэша config.js
   // их может не быть (смешанный кэш — см. AGENTS.md).
@@ -228,9 +235,15 @@ window.Jumper = window.Jumper || {};
   const SKY_BAND_SHARE = 0.0126;
   // Промежуток между соседними полосами неба: доля высоты области неба,
   // приходящаяся на один зазор. В зазор проступает тёмная подложка, и полосы
-  // читаются отдельными лентами. Все промежутки одинаковые: прежний
-  // промежуток (≈0.077 высоты области) уменьшен втрое.
+  // читаются отдельными лентами. Это базовый зазор — тот, что стоит над самой
+  // нижней полосой; выше зазоры растут (см. SKY_BAND_GAP_GROWTH).
   const SKY_BAND_GAP_SHARE = 0.0257;
+  // Насколько растёт зазор между полосами с высотой стопки: над самой нижней
+  // полосой — базовый зазор, над следующей — в SKY_BAND_GAP_GROWTH раз
+  // больше, над каждой следующей — ещё на столько же (рост линейный).
+  // Чем больше значение, тем разреженнее стопка кверху и тем выше её общая
+  // высота.
+  const SKY_BAND_GAP_GROWTH = 1;
   // Нелинейность по высоте полосы: доля прозрачности = (высота от низа)^p.
   // Показатель невысокий, поэтому прозрачность распределена по многим
   // полосам сразу: кроме верхних гаснут и следующие за ними, а не только
@@ -447,12 +460,21 @@ window.Jumper = window.Jumper || {};
     // линия SKY_BAND_SHARE от высоты области неба, промежуток между
     // соседними — SKY_BAND_GAP_SHARE. Нижняя линия упирается в линию
     // горизонта (верх земли), а над стопкой остаётся тёмное небо со звёздами.
-    const gapH = skyH * SKY_BAND_GAP_SHARE * compress;
+    const gapUnit = skyH * SKY_BAND_GAP_SHARE * compress;
     const bandH = skyH * SKY_BAND_SHARE * compress;
-    const stackH = n * bandH + (n - 1) * gapH;
+    // Зазоры между полосами растут снизу вверх: над самой нижней полосой
+    // зазор базовый, над следующей — в SKY_BAND_GAP_GROWTH раз больше, над
+    // каждой следующей — ещё на столько же (линейно). Поэтому стопка кверху
+    // становится всё разреженнее, а её общая высота растёт.
+    // Раскладка считается снизу вверх: так зазоры проще разложить.
     const starts = new Array(n);
-    const stackTop = bottomY - stackH;
-    for (let i = 0; i < n; i++) starts[i] = stackTop + i * (bandH + gapH);
+    let bandY = bottomY;
+    for (let i = n - 1; i >= 0; i--) {
+      bandY -= bandH;
+      starts[i] = bandY;
+      // Зазор над полосой i: чем выше полоса, тем больше зазор под ней.
+      bandY -= gapUnit * (1 + (n - 1 - i) * SKY_BAND_GAP_GROWTH);
+    }
 
     // Тёмная подложка — постоянный фон всего неба над горизонтом: чёрный
     // прямоугольник лежит под полосами градиента и звёздами всегда, а не
@@ -2749,7 +2771,9 @@ window.Jumper = window.Jumper || {};
   // Секторы нарисованы как **лампочки**: под ними тёмная панель-ободок,
   // само «стекло» — полоса с закруглёнными концами, внутри неё горячее
   // ядро (нить накала), а у внешнего края — маленький блик. Объём дают
-  // вложенные плоские слои: ни градиентов, ни наложений.
+  // вложенные плоские слои: ни градиентов, ни наложений. Включённые
+  // лампочки ещё и **светятся**: жёлтый неоновый ореол вокруг «стекла»
+  // (drawLampGlow ниже).
   function drawJumpGauge(cam) {
     const r = ball.radius;
     const outerRadius = r * JUMP_GAUGE_RADIUS_RATIO;
@@ -2770,6 +2794,14 @@ window.Jumper = window.Jumper || {};
     ctx.arc(cx, cy, Math.max(0, innerRadius - bezel), 0, Math.PI * 2, true);
     ctx.fillStyle = COLOR_JUMP_LAMP_BEZEL;
     ctx.fill();
+
+    // Свечение включённых лампочек — под «стеклом», но поверх ободка:
+    // ореол выходит наружу за край шкалы и тёплым светом ложится на шар.
+    for (let i = 0; i < active; i++) {
+      const a0 = startAngle + i * sectorAngle + sectorGap * 0.5;
+      const a1 = startAngle + (i + 1) * sectorAngle - sectorGap * 0.5;
+      drawLampGlow(cx, cy, a0, a1, thickness, outerRadius, i);
+    }
 
     for (let i = 0; i < MAX_JUMPS; i++) {
       const a0 = startAngle + i * sectorAngle + sectorGap * 0.5;
@@ -2806,6 +2838,31 @@ window.Jumper = window.Jumper || {};
         ctx.fill();
       }
     }
+  }
+
+  // Жёлтый неоновый ореол вокруг включённой лампочки. Несколько плоских
+  // обводок с круглыми концами вместо градиента: дёшево (без shadowBlur),
+  // а ступенчатый переход читается как мягкое свечение. Ореол смещён
+  // наружу: внутренняя половина всё равно закрыта непрозрачным «стеклом».
+  // Поверх всего — лёгкое мерцание неона, у каждой лампочки своя фаза.
+  function drawLampGlow(cx, cy, a0, a1, thickness, outerRadius, seed) {
+    const radius = outerRadius + thickness * JUMP_GAUGE_GLOW_OUTWARD;
+    const flicker = 1 - JUMP_GAUGE_GLOW_FLICKER
+      + JUMP_GAUGE_GLOW_FLICKER * (0.5 + 0.5 * Math.sin(ui.nowMs / 110 + seed * 1.9));
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = COLOR_JUMP_LAMP_GLOW;
+    for (let k = 0; k < JUMP_GAUGE_GLOW_WIDTHS.length; k++) {
+      const width = thickness * JUMP_GAUGE_GLOW_WIDTHS[k];
+      if (!(width > 0)) continue;
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, a0, a1);
+      ctx.lineWidth = width;
+      ctx.globalAlpha = JUMP_GAUGE_GLOW_ALPHAS[k] * flicker;
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   // Путь кольцевой полосы с закруглёнными концами — «стекло» лампочки.
