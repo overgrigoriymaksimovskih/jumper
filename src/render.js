@@ -58,6 +58,26 @@ window.Jumper = window.Jumper || {};
   const FLASH_YELLOW_ALPHA = Jumper.config.FLASH_YELLOW_ALPHA || 0.88;
   const FLASH_LIFE_MS = Jumper.config.FLASH_LIFE_MS || 260;
 
+  // Скругление углов блоков: читается с запасом из старого кэша config.js
+  // (смешанный кэш — см. AGENTS.md).
+  const BLOCK_CORNER_RADIUS = typeof Jumper.config.BLOCK_CORNER_RADIUS === 'number'
+    ? Jumper.config.BLOCK_CORNER_RADIUS
+    : 4;
+
+  // Скруглённый прямоугольник в текущий путь. В старом браузере без
+  // roundRect углы остаются прямыми, игра работает.
+  function addBlockRect(x, y, w, h, r) {
+    if (typeof ctx.roundRect === 'function') ctx.roundRect(x, y, w, h, r);
+    else ctx.rect(x, y, w, h);
+  }
+
+  // Радиус скругления в мировых пикселях: масштабируется вместе с клеткой.
+  function blockCornerRadius() {
+    const cell = Jumper.utils.cellSize();
+    const base = Jumper.config.BASE_CELL || 17;
+    return BLOCK_CORNER_RADIUS * (cell / base);
+  }
+
   // --- Хвост шарика: лента-плазма ---
   // Палитра ленты — из конфига, с запасным набором (старый кэш).
   // Цветов на один больше, чем отрезков: это ступени затухания.
@@ -1189,15 +1209,22 @@ window.Jumper = window.Jumper || {};
     return shade;
   }
 
-  // Рисует один юнит: заливка, рамка, сетка клеток и число жизней.
+  // Рисует один юнит: скруглённая заливка с затенением клеток, рамка,
+  // сетка клеток и число жизней.
   function drawUnit(unit, cam) {
     const tier = UNIT_BY_SIZE.get(unit.size);
     if (!tier) return;
     const y = unit.y + cam;
+    const radius = blockCornerRadius();
 
     // Оттенок серого задаёт размер юнита: чем он крупнее, тем темнее.
-    // Подложка — базовый цвет юнита.
+    // Подложка, затенение клеток, рамка и сетка обрезаются по скруглённому
+    // контуру, поэтому углы юнита тоже скруглены.
     const shade = unitShade(unit);
+    ctx.save();
+    ctx.beginPath();
+    addBlockRect(unit.x, y, unit.width, unit.height, radius);
+    ctx.clip();
     ctx.fillStyle = shadeColor(tier.fill, 1);
     ctx.fillRect(unit.x, y, unit.width, unit.height);
 
@@ -1219,12 +1246,15 @@ window.Jumper = window.Jumper || {};
       ctx.lineWidth = UNIT_EDGE_WIDTH;
       ctx.strokeStyle = shadeColor(tier.edge, shade.factor);
       const inset = UNIT_EDGE_WIDTH / 2;
-      ctx.strokeRect(
+      ctx.beginPath();
+      addBlockRect(
         unit.x + inset,
         y + inset,
         unit.width - UNIT_EDGE_WIDTH,
-        unit.height - UNIT_EDGE_WIDTH
+        unit.height - UNIT_EDGE_WIDTH,
+        Math.max(0, radius - inset)
       );
+      ctx.stroke();
     }
 
     // Сетка клеток внутри юнита: видно, из чего он собран.
@@ -1241,11 +1271,14 @@ window.Jumper = window.Jumper || {};
       }
       ctx.stroke();
     }
+    ctx.restore();
 
     // Вспышка после удара.
     if (unit.flashUntil > ui.nowMs) {
+      ctx.beginPath();
+      addBlockRect(unit.x, y, unit.width, unit.height, radius);
       ctx.fillStyle = UNIT_FLASH_COLOR;
-      ctx.fillRect(unit.x, y, unit.width, unit.height);
+      ctx.fill();
     }
 
     // Вспышка жёлтым после взрыва: юнит пережил удар и подсвечивается.
@@ -1254,8 +1287,10 @@ window.Jumper = window.Jumper || {};
     if (unit.flashYellowUntil > ui.nowMs) {
       const t = (unit.flashYellowUntil - ui.nowMs) / FLASH_LIFE_MS;
       ctx.globalAlpha = FLASH_YELLOW_ALPHA * Math.max(0, Math.min(1, t));
+      ctx.beginPath();
+      addBlockRect(unit.x, y, unit.width, unit.height, radius);
       ctx.fillStyle = FLASH_YELLOW_COLOR;
-      ctx.fillRect(unit.x, y, unit.width, unit.height);
+      ctx.fill();
       ctx.globalAlpha = 1;
     }
 
@@ -1348,6 +1383,7 @@ window.Jumper = window.Jumper || {};
     const lonely = Jumper.utils.lonelyMap();
     const cols = Jumper.utils.colsCount();
     const topY = world.groundTopY;
+    const radius = blockCornerRadius();
 
     for (let i = 0; i < durableGroups.length; i++) durableGroups[i].length = 0;
     for (let i = 0; i < depthGroups.length; i++) depthGroups[i].length = 0;
@@ -1396,7 +1432,7 @@ window.Jumper = window.Jumper || {};
     // Угловые блоки: свой цвет диагонального края стены.
     if (cornerBlocks.length > 0) {
       ctx.beginPath();
-      for (const b of cornerBlocks) ctx.rect(b.x, b.y + cam, b.width, b.height);
+      for (const b of cornerBlocks) addBlockRect(b.x, b.y + cam, b.width, b.height, radius);
       ctx.fillStyle = blockCornerColor();
       ctx.fill();
     }
@@ -1404,7 +1440,7 @@ window.Jumper = window.Jumper || {};
     // Светлая полоса края стены: блоки под открытым небом.
     if (lightBlocks.length > 0) {
       ctx.beginPath();
-      for (const b of lightBlocks) ctx.rect(b.x, b.y + cam, b.width, b.height);
+      for (const b of lightBlocks) addBlockRect(b.x, b.y + cam, b.width, b.height, radius);
       ctx.fillStyle = COLOR_DEPTH_LIGHT;
       ctx.fill();
     }
@@ -1412,7 +1448,7 @@ window.Jumper = window.Jumper || {};
     // Светлая полоса под крышей: над блоком в той же колонке есть кубики.
     if (coveredBlocks.length > 0) {
       ctx.beginPath();
-      for (const b of coveredBlocks) ctx.rect(b.x, b.y + cam, b.width, b.height);
+      for (const b of coveredBlocks) addBlockRect(b.x, b.y + cam, b.width, b.height, radius);
       ctx.fillStyle = COLOR_DEPTH_COVERED;
       ctx.fill();
     }
@@ -1423,7 +1459,7 @@ window.Jumper = window.Jumper || {};
       if (list.length === 0) continue;
 
       ctx.beginPath();
-      for (const b of list) ctx.rect(b.x, b.y + cam, b.width, b.height);
+      for (const b of list) addBlockRect(b.x, b.y + cam, b.width, b.height, radius);
       ctx.fillStyle = blockDepthColor(i + 1, ramp);
       ctx.fill();
     }
@@ -1435,7 +1471,7 @@ window.Jumper = window.Jumper || {};
       const hp = i + 2;
 
       ctx.beginPath();
-      for (const b of list) ctx.rect(b.x, b.y + cam, b.width, b.height);
+      for (const b of list) addBlockRect(b.x, b.y + cam, b.width, b.height, radius);
       ctx.fillStyle = durableColor(hp);
       ctx.fill();
     }
@@ -1447,7 +1483,13 @@ window.Jumper = window.Jumper || {};
       ctx.strokeStyle = COLOR_LONELY_EDGE;
       ctx.beginPath();
       for (const b of lonelyBlocks) {
-        ctx.rect(b.x + 0.5, b.y + cam + 0.5, b.width - 1, b.height - 1);
+        addBlockRect(
+          b.x + 0.5,
+          b.y + cam + 0.5,
+          b.width - 1,
+          b.height - 1,
+          Math.max(0, radius - 0.5)
+        );
       }
       ctx.stroke();
     }
@@ -1458,7 +1500,7 @@ window.Jumper = window.Jumper || {};
         if (b.x + b.width < viewL || b.x > viewR) continue;
         if (b.unit) continue;
         if (!infectedSet.has(b)) continue;
-        ctx.rect(b.x, b.y + cam, b.width, b.height);
+        addBlockRect(b.x, b.y + cam, b.width, b.height, radius);
       }
       ctx.fillStyle = COLOR_INFECTED;
       ctx.fill();
@@ -1484,6 +1526,7 @@ window.Jumper = window.Jumper || {};
     const cell = Jumper.utils.cellSize();
     const viewL = world.cameraX - cell;
     const viewR = world.cameraX + world.canvasW + cell;
+    const radius = blockCornerRadius();
 
     for (const b of level.blocks) {
       if (b.unit) continue;
@@ -1500,7 +1543,7 @@ window.Jumper = window.Jumper || {};
       if (list.length === 0) continue;
       ctx.globalAlpha = FLASH_YELLOW_ALPHA * (i + 1) / FLASH_STEPS;
       ctx.beginPath();
-      for (const b of list) ctx.rect(b.x, b.y + cam, b.width, b.height);
+      for (const b of list) addBlockRect(b.x, b.y + cam, b.width, b.height, radius);
       ctx.fill();
     }
     ctx.globalAlpha = 1;
