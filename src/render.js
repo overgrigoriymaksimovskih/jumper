@@ -224,6 +224,10 @@ window.Jumper = window.Jumper || {};
   // которая уходит в зазоры сверху и снизу. В зазор проступает тёмная
   // подложка, и полосы читаются отдельными лентами, не пропадая целиком.
   const SKY_BAND_GAP_RATIO = 0.35;
+  // Во сколько раз полосы неба тоньше, чем давала бы равномерная раскладка
+  // области с промежутками SKY_BAND_GAP_RATIO. Освободившееся место уходит
+  // в промежутки между полосами — их становится заметно больше.
+  const SKY_BAND_THINNING = 5;
   // Нелинейность по высоте полосы: доля прозрачности = (высота от низа)^p.
   // При p > 1 чем выше полоса, тем сильнее прибавляется прозрачность, а низ
   // остаётся почти непрозрачным.
@@ -408,8 +412,9 @@ window.Jumper = window.Jumper || {};
     const bottomY = groundTopWorldY * world.viewScale;
     if (bottomY <= 0) return;
 
-    // Высота сжатого неба: во столько раз оно ниже высоты над горизонтом,
-    // и прижато нижним краем к горизонту (верх — skyTop).
+    // Область неба: общая высота зафиксирована и не зависит от числа и
+    // высоты полос — это доля (1/SKY_HEIGHT_SQUEEZE) высоты над горизонтом.
+    // Область прижата нижним краем к горизонту (верх — skyTop).
     const squeeze = SKY_HEIGHT_SQUEEZE > 0 ? SKY_HEIGHT_SQUEEZE : 1;
     const skyH = bottomY / squeeze;
     const skyTop = bottomY - skyH;
@@ -417,11 +422,14 @@ window.Jumper = window.Jumper || {};
     const n = SKY_COLORS.length;
 
     // Все полосы неба одинаковой высоты, и промежутки между ними тоже
-    // одинаковые: зазор = SKY_BAND_GAP_RATIO от высоты полосы, поэтому
-    // общая высота неба = n · полоса + (n − 1) · зазор. Верх неба — skyTop,
-    // нижняя полоса упирается в линию горизонта (верх земли).
-    const bandH = skyH / (n + (n - 1) * SKY_BAND_GAP_RATIO);
-    const gapH = bandH * SKY_BAND_GAP_RATIO;
+    // одинаковые. Высота полосы — в SKY_BAND_THINNING раз меньше, чем давала
+    // бы равномерная раскладка области с промежутками SKY_BAND_GAP_RATIO;
+    // освободившееся место целиком уходит в промежутки. Полосы и промежутки
+    // вместе занимают ровно всю область: верх неба — skyTop, нижняя полоса
+    // упирается в линию горизонта (верх земли).
+    const baseBandH = skyH / (n + (n - 1) * SKY_BAND_GAP_RATIO);
+    const bandH = baseBandH / SKY_BAND_THINNING;
+    const gapH = (skyH - n * bandH) / (n - 1);
     const starts = new Array(n);
     for (let i = 0; i < n; i++) starts[i] = skyTop + i * (bandH + gapH);
 
