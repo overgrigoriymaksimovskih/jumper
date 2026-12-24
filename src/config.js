@@ -1127,11 +1127,14 @@ Jumper.ctx = Jumper.canvas ? Jumper.canvas.getContext('2d', { alpha: false }) : 
   // точка у внешнего края стекла. Объём дают вложенные плоские слои:
   // ни градиентов, ни наложений.
   const JUMP_GAUGE_BEZEL_RATIO = 0.28;
-  const JUMP_GAUGE_CORE_INSET_RATIO = 0.26;
+  const JUMP_GAUGE_CORE_INSET_RATIO = 0.3;
   const JUMP_GAUGE_GLINT_RATIO = 0.12;
   const COLOR_JUMP_LAMP_BEZEL = '#171b22';
-  const COLOR_JUMP_LAMP_ON = '#ffd34e';
-  const COLOR_JUMP_LAMP_ON_CORE = '#fff8e2';
+  // Стекло лампочки — **оранжевое**: по краям нити накала лампочка читается
+  // как раскалённый металл, а не как белое пятно. Ядро (нить) — тёплый
+  // белый: горячее ядро внутри оранжевого стекла.
+  const COLOR_JUMP_LAMP_ON = '#ff9c1a';
+  const COLOR_JUMP_LAMP_ON_CORE = '#fff2cf';
   const COLOR_JUMP_LAMP_OFF = '#39404a';
   const COLOR_JUMP_LAMP_OFF_CORE = '#4a515c';
   const COLOR_JUMP_LAMP_GLINT = '#ffffff';
@@ -1147,11 +1150,11 @@ Jumper.ctx = Jumper.canvas ? Jumper.canvas.getContext('2d', { alpha: false }) : 
   const JUMP_GAUGE_GLOW_OUTWARD = 0.5;
   // Лёгкое мерцание неона: амплитуда мала, счёт прыжков остаётся читаемым.
   const JUMP_GAUGE_GLOW_FLICKER = 0.08;
-  const COLOR_JUMP_LAMP_GLOW = '#ffc247';
+  const COLOR_JUMP_LAMP_GLOW = '#ffa42a';
   // Вспышка жёлтым после разрушения: блоки, что остались вокруг воронки,
   // и те, что выдержали удар (с прочностью), коротко подсвечиваются и гаснут.
-  // Цвет — насыщенный жёлтый (глубже, чем у лампочки на шаре): блок должен
-  // читаться как вспышка, а не как лёгкая подсветка.
+  // Цвет — насыщенный жёлтый (светлее оранжевого стекла лампочки на шаре):
+  // блок должен читаться как вспышка, а не как лёгкая подсветка.
   const FLASH_YELLOW_COLOR = '#ffcc1f';
   const FLASH_YELLOW_ALPHA = 0.88;
   const FLASH_LIFE_MS = 260;

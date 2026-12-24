@@ -17,11 +17,11 @@ window.Jumper = window.Jumper || {};
   // Оформление лампочек шкалы: цвета и доли толщины полосы. Читаются с
   // запасом: из старого кэша config.js их может не быть (смешанный кэш).
   const JUMP_GAUGE_BEZEL_RATIO = Jumper.config.JUMP_GAUGE_BEZEL_RATIO || 0.28;
-  const JUMP_GAUGE_CORE_INSET_RATIO = Jumper.config.JUMP_GAUGE_CORE_INSET_RATIO || 0.26;
+  const JUMP_GAUGE_CORE_INSET_RATIO = Jumper.config.JUMP_GAUGE_CORE_INSET_RATIO || 0.3;
   const JUMP_GAUGE_GLINT_RATIO = Jumper.config.JUMP_GAUGE_GLINT_RATIO || 0.12;
   const COLOR_JUMP_LAMP_BEZEL = Jumper.config.COLOR_JUMP_LAMP_BEZEL || '#171b22';
-  const COLOR_JUMP_LAMP_ON = Jumper.config.COLOR_JUMP_LAMP_ON || '#ffd34e';
-  const COLOR_JUMP_LAMP_ON_CORE = Jumper.config.COLOR_JUMP_LAMP_ON_CORE || '#fff8e2';
+  const COLOR_JUMP_LAMP_ON = Jumper.config.COLOR_JUMP_LAMP_ON || '#ff9c1a';
+  const COLOR_JUMP_LAMP_ON_CORE = Jumper.config.COLOR_JUMP_LAMP_ON_CORE || '#fff2cf';
   const COLOR_JUMP_LAMP_OFF = Jumper.config.COLOR_JUMP_LAMP_OFF || '#39404a';
   const COLOR_JUMP_LAMP_OFF_CORE = Jumper.config.COLOR_JUMP_LAMP_OFF_CORE || '#4a515c';
   const COLOR_JUMP_LAMP_GLINT = Jumper.config.COLOR_JUMP_LAMP_GLINT || '#ffffff';
@@ -31,7 +31,7 @@ window.Jumper = window.Jumper || {};
   const JUMP_GAUGE_GLOW_ALPHAS = Jumper.config.JUMP_GAUGE_GLOW_ALPHAS || [0.07, 0.14, 0.22];
   const JUMP_GAUGE_GLOW_OUTWARD = Jumper.config.JUMP_GAUGE_GLOW_OUTWARD || 0.5;
   const JUMP_GAUGE_GLOW_FLICKER = Jumper.config.JUMP_GAUGE_GLOW_FLICKER || 0.08;
-  const COLOR_JUMP_LAMP_GLOW = Jumper.config.COLOR_JUMP_LAMP_GLOW || '#ffc247';
+  const COLOR_JUMP_LAMP_GLOW = Jumper.config.COLOR_JUMP_LAMP_GLOW || '#ffa42a';
 
   // Настройки кругов взрыва читаются с запасом: из старого кэша config.js
   // их может не быть (смешанный кэш — см. AGENTS.md).
