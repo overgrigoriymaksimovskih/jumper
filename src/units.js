@@ -48,6 +48,10 @@ window.Jumper = window.Jumper || {};
       height: size * cell - gap,
       lives,
       maxLives: lives,
+      // Что показывает счётчик: обновляется после отскока от удара.
+      shownLives: lives,
+      // Метка времени начала импульса от удара (-1 — импульса нет).
+      hitAnimAt: -1,
       flashUntil: 0,
       // Вспышка жёлтым после взрыва: пережил юнит удар — вспыхнул.
       flashYellowUntil: 0,

@@ -294,6 +294,9 @@ window.Jumper = window.Jumper || {};
       unit.lives -= amount;
       unit.damageFrame = ui.nowMs;
       unit.flashUntil = ui.nowMs + UNIT_FLASH_MS;
+      // Импульс от удара: юнит просядет и вернётся, а счётчик жизней
+      // обновится в render.js только после возврата.
+      unit.hitAnimAt = ui.nowMs;
       damaged += 1;
       if (onDamage) onDamage(unitMarker(unit));
     }

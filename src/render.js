@@ -58,11 +58,14 @@ window.Jumper = window.Jumper || {};
   const FLASH_YELLOW_ALPHA = Jumper.config.FLASH_YELLOW_ALPHA || 0.88;
   const FLASH_LIFE_MS = Jumper.config.FLASH_LIFE_MS || 260;
 
-  // Скругление углов блоков: читается с запасом из старого кэша config.js
-  // (смешанный кэш — см. AGENTS.md).
-  const BLOCK_CORNER_RADIUS = typeof Jumper.config.BLOCK_CORNER_RADIUS === 'number'
-    ? Jumper.config.BLOCK_CORNER_RADIUS
-    : 4;
+  // Импульс юнита от удара: просадка вниз (доля клетки) и длительность.
+  // Читаются с запасом из старого кэша config.js (смешанный кэш).
+  const UNIT_HIT_SHIFT_RATIO = typeof Jumper.config.UNIT_HIT_SHIFT_RATIO === 'number'
+    ? Jumper.config.UNIT_HIT_SHIFT_RATIO
+    : 0.22;
+  const UNIT_HIT_ANIM_MS = typeof Jumper.config.UNIT_HIT_ANIM_MS === 'number'
+    ? Jumper.config.UNIT_HIT_ANIM_MS
+    : 240;
 
   // Скруглённый прямоугольник в текущий путь. В старом браузере без
   // roundRect углы остаются прямыми, игра работает.
@@ -97,12 +100,10 @@ window.Jumper = window.Jumper || {};
     ctx.closePath();
   }
 
-  // Радиус скругления углов составного юнита в мировых пикселях:
-  // масштабируется вместе с клеткой.
-  function unitCornerRadius() {
-    const cell = Jumper.utils.cellSize();
-    const base = Jumper.config.BASE_CELL || 17;
-    return BLOCK_CORNER_RADIUS * (cell / base);
+  // Радиус юнита: половина его стороны — юнит рисуется кругом, как и
+  // одиночные обычные блоки.
+  function unitCornerRadius(unit) {
+    return Math.min(unit.width, unit.height) / 2;
   }
 
   // Радиус скругления обычного блока стены: половина стороны блока.
@@ -114,7 +115,17 @@ window.Jumper = window.Jumper || {};
     if (typeof Jumper.utils.blockSize === 'function') {
       return Jumper.utils.blockSize() / 2;
     }
-    return unitCornerRadius();
+    return 4 * (Jumper.utils.cellSize() / (Jumper.config.BASE_CELL || 17));
+  }
+
+  // Смещение юнита вниз за время импульса t (0..1): быстро проседает за
+  // первые 30 % и плавно возвращается за остальные 70 %. В начале и в
+  // конце смещение равно нулю.
+  function unitHitShift(t, cell) {
+    const p = t < 0.3
+      ? Math.sin((t / 0.3) * Math.PI / 2)
+      : Math.cos(((t - 0.3) / 0.7) * Math.PI / 2);
+    return UNIT_HIT_SHIFT_RATIO * cell * p;
   }
 
   // --- Хвост шарика: лента-плазма ---
@@ -1253,8 +1264,36 @@ window.Jumper = window.Jumper || {};
   function drawUnit(unit, cam) {
     const tier = UNIT_BY_SIZE.get(unit.size);
     if (!tier) return;
-    const y = unit.y + cam;
-    const radius = unitCornerRadius();
+    const cell = world.cell;
+    const radius = unitCornerRadius(unit);
+
+    // Импульс от удара: юнит проседает вниз и возвращается, а счётчик
+    // жизней держит прежнее значение и обновляется только после возврата.
+    // Если импульса нет (в том числе старый utils.js из кэша), счётчик
+    // показывает текущие жизни сразу.
+    let shownLives = unit.lives;
+    let hitShift = 0;
+    const hitAt = typeof unit.hitAnimAt === 'number' ? unit.hitAnimAt : -1;
+    if (hitAt >= 0) {
+      const age = ui.nowMs - hitAt;
+      if (age >= 0 && age < UNIT_HIT_ANIM_MS) {
+        hitShift = unitHitShift(age / UNIT_HIT_ANIM_MS, cell);
+        if (typeof unit.shownLives === 'number') shownLives = unit.shownLives;
+      } else if (age >= UNIT_HIT_ANIM_MS) {
+        // Импульс закончился: юнит вернулся на место, обновляем счётчик.
+        unit.shownLives = unit.lives;
+        unit.hitAnimAt = -1;
+        shownLives = unit.lives;
+      } else {
+        unit.shownLives = unit.lives;
+        shownLives = unit.lives;
+      }
+    } else {
+      unit.shownLives = unit.lives;
+      shownLives = unit.lives;
+    }
+
+    const y = unit.y + cam + hitShift;
 
     // Оттенок серого задаёт размер юнита: чем он крупнее, тем темнее.
     // Подложка, затенение клеток, рамка и сетка обрезаются по скруглённому
@@ -1273,7 +1312,7 @@ window.Jumper = window.Jumper || {};
       if (group.factor >= 1) continue;
       ctx.beginPath();
       for (const rect of group.rects) {
-        ctx.rect(rect.x, rect.y + cam, rect.w, rect.h);
+        ctx.rect(rect.x, rect.y + cam + hitShift, rect.w, rect.h);
       }
       ctx.fillStyle = shadeColor(tier.fill, group.factor);
       ctx.fill();
@@ -1298,7 +1337,6 @@ window.Jumper = window.Jumper || {};
 
     // Сетка клеток внутри юнита: видно, из чего он собран.
     if (unit.size > 1) {
-      const cell = world.cell;
       ctx.strokeStyle = tier.grid;
       ctx.lineWidth = UNIT_EDGE_WIDTH;
       ctx.beginPath();
@@ -1333,9 +1371,10 @@ window.Jumper = window.Jumper || {};
       ctx.globalAlpha = 1;
     }
 
-    // Число жизней: у одиночного блока его нет.
+    // Число жизней: у одиночного блока его нет. Пока идёт импульс от
+    // удара, показываем прежнее значение — счётчик обновится после возврата.
     if (unit.size <= 1) return;
-    const label = String(unit.lives);
+    const label = String(shownLives);
     const font = (size) => 'bold ' + size + 'px ' + UNIT_TEXT_FONT;
     let fontSize = Math.max(
       UNIT_TEXT_MIN_PX,
