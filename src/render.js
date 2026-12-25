@@ -1202,13 +1202,13 @@ window.Jumper = window.Jumper || {};
   // тёмной.
   //
   // Глубину стены (расстояние до ближайшей пустой клетки) считает utils.js
-  // (Jumper.utils.wallDepth), а число блоков над клеткой —
-  // Jumper.utils.wallAboveCount. Обе карты пересобираются только при
-  // изменении стены, поэтому оттенок блока — это один просмотр массива,
-  // а не обход стены каждый кадр.
+  // (Jumper.utils.wallDepth). Карта пересобирается только при изменении
+  // стены, поэтому оттенок и прозрачность блока — это один просмотр
+  // массива, а не обход стены каждый кадр.
   //
-  // Вместо затемнения вниз стена становится прозрачной: чем больше блоков
-  // над блоком, тем ниже его прозрачность, и сквозь низ кладки виден фон.
+  // Прозрачность задаёт глубина: у края (пустая клетка рядом) блок
+  // непрозрачный, чем дальше пустая клетка, тем прозрачнее, а в глубине
+  // кладки блок почти прозрачный.
   //
   // Настройки читаются с запасом: из старого кэша config.js их может не
   // быть (смешанный кэш — см. AGENTS.md).
@@ -1227,11 +1227,16 @@ window.Jumper = window.Jumper || {};
   const WALL_CORNER_COLOR = typeof Jumper.config.WALL_CORNER_COLOR === 'string'
     ? Jumper.config.WALL_CORNER_COLOR
     : '#c567e4';
-  // Минимальная прозрачность стены: столько остаётся от самого нижнего
-  // блока, у которого над ним вся колонка.
+  // Минимальная прозрачность стены: столько остаётся от блока в глубине
+  // кладки, где пустой клетки рядом нет.
   const WALL_MIN_ALPHA = typeof Jumper.config.WALL_MIN_ALPHA === 'number'
     ? Jumper.config.WALL_MIN_ALPHA
-    : 0.35;
+    : 0.1;
+  // Сколько клеток вглубь кладки прозрачность падает от полной до
+  // минимальной: на такой глубине и глубже она уже не меняется.
+  const WALL_ALPHA_FADE_CELLS = typeof Jumper.config.WALL_ALPHA_FADE_CELLS === 'number'
+    ? Jumper.config.WALL_ALPHA_FADE_CELLS
+    : 5;
   // Рамка составного юнита: отделяет юнит от обычных блоков стены —
   // те же цвета, но рамка и сетка клеток показывают, где он.
   const UNIT_WALL_EDGE = typeof Jumper.config.UNIT_WALL_EDGE === 'string'
@@ -1242,32 +1247,37 @@ window.Jumper = window.Jumper || {};
     ? Jumper.config.UNIT_WALL_GRID
     : 'rgba(255, 255, 255, 0.16)';
 
-  // Прозрачность клетки по числу блоков над ней: above — сколько блоков
-  // над клеткой в той же колонке, max — максимум по всей стене. Нормировка
-  // по максимуму даёт прозрачность на всю высоту стены: верхний блок
-  // непрозрачный, а самый глубокий — самый прозрачный.
-  function wallAlpha(above, max) {
-    if (!(max > 0)) return 1;
-    const t = Math.max(0, Math.min(1, (Number(above) || 0) / max));
+  // Прозрачность клетки по её глубине: depth — расстояние до ближайшей
+  // пустой клетки (1 — пустая клетка рядом). У края кладки блок
+  // непрозрачный, чем дальше пустая клетка, тем прозрачнее, а глубже
+  // WALL_ALPHA_FADE_CELLS клеток прозрачность уже не меняется.
+  function wallAlpha(depth) {
+    const d = Math.max(1, Number(depth) || 1);
+    const t = (d - 1) / WALL_ALPHA_FADE_CELLS;
+    if (t >= 1) return WALL_MIN_ALPHA;
     return 1 - (1 - WALL_MIN_ALPHA) * t;
   }
 
-  // Палитра прозрачности стены: индекс — число блоков над блоком, значение
+  // Палитра прозрачности стены: индекс — глубина клетки минус один, значение
   // — прозрачность. Считается один раз на текущую форму стены и кэшируется
   // по level.blocksVersion: при разрушении блока палитра пересобирается.
-  const wallPalette = { version: -1, max: -1, alphas: [] };
+  const wallPalette = { version: -1, alphas: [] };
 
-  function wallPaletteFor(max) {
-    if (wallPalette.version === level.blocksVersion && wallPalette.max === max) {
-      return wallPalette;
-    }
+  function wallPaletteFor() {
+    if (wallPalette.version === level.blocksVersion) return wallPalette;
     wallPalette.alphas.length = 0;
-    for (let i = 0; i <= max; i++) {
-      wallPalette.alphas.push(wallAlpha(i, max));
+    for (let d = 1; d <= WALL_ALPHA_FADE_CELLS + 1; d++) {
+      wallPalette.alphas.push(wallAlpha(d));
     }
     wallPalette.version = level.blocksVersion;
-    wallPalette.max = max;
     return wallPalette;
+  }
+
+  // Прозрачность клетки по глубине из палитры: глубже стены прозрачность
+  // не меняется и остаётся минимальной.
+  function wallAlphaAt(palette, depth) {
+    const a = palette.alphas[(depth || 1) - 1];
+    return a === undefined ? WALL_MIN_ALPHA : a;
   }
 
   // Одинокие блоки — оторванные от стены кусочки. Их обводят золотом:
@@ -1288,24 +1298,17 @@ window.Jumper = window.Jumper || {};
     return WALL_EDGE_COLOR;
   }
 
-  // Цвета клеток юнита: те же, что у обычных блоков стены, — по числу
-  // блоков над каждой клеткой, а на краю стены — светлый кант. Юнит
-  // состоит из тех же одиночных блоков, поэтому темнеет не целиком, а по
-  // клеткам. Кэш по версии стены: карта меняется только при изменении стены.
+  // Цвета клеток юнита: те же, что у обычных блоков стены, — по близости
+  // к краю кладки и по глубине (прозрачность). Юнит состоит из тех же
+  // одиночных блоков, поэтому прозрачный он не целиком, а по клеткам.
+  // Кэш по версии стены: карта меняется только при изменении стены.
   function unitCellColors(unit) {
     if (unit.shadeVersion === level.blocksVersion) return unit.shade;
     const cols = Jumper.utils.colsCount();
     const cell = world.cell;
     const rows = world.fieldRows;
-    // Карта «сколько блоков над блоком». Из старого кэша utils.js её
-    // может не быть — тогда все клетки юнита берут базовый цвет.
-    const above = typeof Jumper.utils.wallAboveCount === 'function'
-      ? Jumper.utils.wallAboveCount()
-      : null;
-    const maxAbove = typeof Jumper.utils.wallAboveMax === 'function'
-      ? Jumper.utils.wallAboveMax()
-      : 0;
-    // Карта глубин: по ней видно край стены (глубина 1).
+    // Карта глубин: по ней и оттенок края, и прозрачность. Из старого
+    // кэша utils.js её может не быть — тогда юнит рисуется непрозрачным.
     const depth = typeof Jumper.utils.wallDepth === 'function'
       ? Jumper.utils.wallDepth()
       : null;
@@ -1316,7 +1319,7 @@ window.Jumper = window.Jumper || {};
     const coveredMap = typeof Jumper.utils.wallCovered === 'function'
       ? Jumper.utils.wallCovered()
       : null;
-    const palette = wallPaletteFor(maxAbove);
+    const palette = wallPaletteFor();
     // Клетки одного оттенка и прозрачности собираются в группы: одна
     // заливка на группу.
     const groups = new Map();
@@ -1327,17 +1330,16 @@ window.Jumper = window.Jumper || {};
         const row = unit.row + r;
         const inside = col >= 0 && col < cols && row >= 0 && row < rows;
         const i = row * cols + col;
-        const count = inside && above ? above[i] || 0 : 0;
         const d = inside && depth ? (depth[i] || 0) : 0;
         const isEdge = d === 1;
-        // Оттенок по близости к краю, прозрачность — по числу блоков над.
+        // Оттенок по близости к краю, прозрачность — по глубине кладки.
         const color = wallCellColor(
           d,
           isEdge && cornerMap && cornerMap[i],
           isEdge && coveredMap && coveredMap[i],
           isEdge
         );
-        const alpha = palette.alphas[Math.min(count, maxAbove)];
+        const alpha = inside && depth ? wallAlphaAt(palette, d) : 1;
         const key = color + '|' + alpha;
         let group = groups.get(key);
         if (!group) {
@@ -1656,17 +1658,11 @@ window.Jumper = window.Jumper || {};
     const viewL = world.cameraX - cell;
     const viewR = world.cameraX + world.canvasW + cell;
 
-    // Карта «сколько блоков над блоком»: по ней блок становится прозрачнее.
-    // Из старого кэша utils.js её может не быть — тогда стена однотонная.
-    const above = typeof Jumper.utils.wallAboveCount === 'function'
-      ? Jumper.utils.wallAboveCount()
-      : null;
-    const maxAbove = typeof Jumper.utils.wallAboveMax === 'function'
-      ? Jumper.utils.wallAboveMax()
-      : 0;
-    // Палитра прозрачности стены: индекс — число блоков над блоком.
-    const palette = wallPaletteFor(maxAbove);
-    // Карта глубин: по ней видно край стены (глубина 1).
+    // Палитра прозрачности стены: индекс — глубина клетки.
+    const palette = wallPaletteFor();
+    // Карта глубин: по ней видно край стены (глубина 1) и прозрачность
+    // блока. Из старого кэша utils.js её может не быть — тогда стена
+    // однотонная и непрозрачная.
     const depth = typeof Jumper.utils.wallDepth === 'function'
       ? Jumper.utils.wallDepth()
       : null;
@@ -1717,7 +1713,6 @@ window.Jumper = window.Jumper || {};
       // Одинокий блок: вокруг пусто, за него дают награду. Обводка золотом.
       if (lonely[i] === 1) lonelyBlocks.push(b);
       // Оттенок — по близости к краю кладки.
-      const count = above ? above[i] || 0 : 0;
       const d = depth ? (depth[i] || 0) : 0;
       const isEdge = d === 1;
       const color = wallCellColor(
@@ -1726,8 +1721,9 @@ window.Jumper = window.Jumper || {};
         isEdge && coveredMap && coveredMap[i],
         isEdge
       );
-      // Прозрачность — по числу блоков над блоком в той же колонке.
-      const alpha = palette.alphas[Math.min(count, maxAbove)] || 1;
+      // Прозрачность — по глубине клетки: чем дальше ближайшая пустая
+      // клетка, тем прозрачнее блок.
+      const alpha = depth ? wallAlphaAt(palette, d) : 1;
       const key = color + '|' + alpha;
       let group = colorGroups.get(key);
       if (!group) {
