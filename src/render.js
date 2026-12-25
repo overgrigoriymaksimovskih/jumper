@@ -293,16 +293,18 @@ window.Jumper = window.Jumper || {};
   // от этого стоил в разы дороже остальных штрихов. Кэшированный градиент
   // вместе с трансформом отрезка даёт то же плавное затухание почти без
   // цены (замер: 8 заливок — 0.06 мс против 0.04 мс у плоской заливки).
-  const TRAIL_GRADIENTS = (() => {
+  function makeTrailGradients(palette) {
     const grads = [];
-    for (let s = 0; s + 1 < TRAIL_PALETTE.length; s++) {
+    for (let s = 0; s + 1 < palette.length; s++) {
       const g = ctx.createLinearGradient(0, 0, 1, 0);
-      g.addColorStop(0, TRAIL_PALETTE[s]);
-      g.addColorStop(1, TRAIL_PALETTE[s + 1]);
+      g.addColorStop(0, palette[s]);
+      g.addColorStop(1, palette[s + 1]);
       grads.push(g);
     }
     return grads;
-  })();
+  }
+
+  const TRAIL_GRADIENTS = makeTrailGradients(TRAIL_PALETTE);
 
   // Палитра тонкого ядра: своя, чтобы прозрачность у шарика гасла раньше,
   // чем у широкого шлейфа. Из старого кэша config.js её может не быть —
@@ -312,16 +314,7 @@ window.Jumper = window.Jumper || {};
     : TRAIL_PALETTE;
 
   // Градиенты ядра — такие же кэшированные, как у шлейфа.
-  const TRAIL_CORE_GRADIENTS = (() => {
-    const grads = [];
-    for (let s = 0; s + 1 < TRAIL_CORE_PALETTE.length; s++) {
-      const g = ctx.createLinearGradient(0, 0, 1, 0);
-      g.addColorStop(0, TRAIL_CORE_PALETTE[s]);
-      g.addColorStop(1, TRAIL_CORE_PALETTE[s + 1]);
-      grads.push(g);
-    }
-    return grads;
-  })();
+  const TRAIL_CORE_GRADIENTS = makeTrailGradients(TRAIL_CORE_PALETTE);
 
   // Палитра средней полосы: те же ступени, что у шлейфа, но сама полоса
   // ярче — иначе ореол не читается. Из старого кэша config.js её может не
@@ -335,6 +328,46 @@ window.Jumper = window.Jumper || {};
   // (не только палитра). Читается с запасом: из старого кэша config.js его
   // может не быть — тогда ореол рисуется как раньше.
   const TRAIL_MID_ALPHA = Jumper.config.TRAIL_MID_ALPHA || 1;
+
+  // --- Перекраска хвоста в жёлтый при падении ---
+  // Когда шар начинает падать, **весь хвост** (широкий шлейф, ореол и тонкое
+  // ядро) меняет палитру с сине-фиолетовой на жёлтую: будто плазма в шаре
+  // раскаляется. Палитры читаются с запасом: из старого кэша config.js их
+  // может не быть — тогда хвост остаётся сине-фиолетовым, как раньше.
+  // Палитра должна быть **той же длины**, что и базовая: иначе ступени
+  // затухания разъедутся и на стыках отрезков появятся полосы.
+  function fallPalette(name, base) {
+    const arr = Jumper.config[name];
+    if (Array.isArray(arr) && arr.length >= 4 && arr.length === base.length) return arr;
+    return null;
+  }
+  const TRAIL_FALL_PALETTE = fallPalette('TRAIL_FALL_COLORS', TRAIL_PALETTE);
+  // Жёлтая перекраска работает целиком: нет базовой палитры — нет и жёлтой.
+  const TRAIL_FALL_ENABLED = TRAIL_FALL_PALETTE !== null;
+  const TRAIL_FALL_CORE_PALETTE = TRAIL_FALL_ENABLED
+    ? (fallPalette('TRAIL_FALL_CORE_COLORS', TRAIL_CORE_PALETTE) || TRAIL_FALL_PALETTE)
+    : null;
+  const TRAIL_FALL_MID_PALETTE = TRAIL_FALL_ENABLED
+    ? (fallPalette('TRAIL_FALL_MID_COLORS', TRAIL_MID_PALETTE) || TRAIL_FALL_PALETTE)
+    : null;
+
+  // Градиенты жёлтых палитр — кэшированные, как и базовые: на кадре новых
+  // градиентов создавать нельзя (Chrome строит на каждый новый шейдер).
+  const TRAIL_FALL_GRADIENTS = TRAIL_FALL_ENABLED
+    ? makeTrailGradients(TRAIL_FALL_PALETTE) : null;
+  const TRAIL_FALL_CORE_GRADIENTS = TRAIL_FALL_ENABLED
+    ? makeTrailGradients(TRAIL_FALL_CORE_PALETTE) : null;
+
+  // Длительность перекраски: за это время хвост полностью переходит на
+  // жёлтую палитру (и так же возвращается к сине-фиолетовой, когда шар снова
+  // летит вверх). Быстро, но не мгновенно — иначе цвет менялся бы скачком.
+  const TRAIL_FALL_TRANSITION_MS = Jumper.config.TRAIL_FALL_TRANSITION_MS != null
+    ? Jumper.config.TRAIL_FALL_TRANSITION_MS : 240;
+
+  // Доля жёлтой палитры хвоста: 0 — хвост сине-фиолетовый, 1 — жёлтый.
+  let trailFallMix = 0;
+  // Метка прошлого кадра — по ней считается шаг перекраски.
+  let trailFallAt = 0;
 
   // Буферы оси хвоста: память под них выделяется один раз, каждый кадр
   // только перезаписывается — в куче не копится мусор.
@@ -2464,8 +2497,19 @@ window.Jumper = window.Jumper || {};
     const n = buildTrailSpine();
     if (n < 2) return;
 
+    // Перекраска: доля жёлтой палитры (0 — сине-фиолетовый хвост, 1 — жёлтый).
+    // Обе палитры рисуются **одной формой**: базовая гаснет, жёлтая
+    // проявляется, поэтому цвет меняется плавно, а без новых градиентов
+    // на кадре.
+    const mix = TRAIL_FALL_ENABLED ? trailFallMix : 0;
+    const fallOn = mix > 0.001;
+    const baseAlpha = fallOn ? 1 - mix : 1;
+
     // Шлейф — самая широкая часть хвоста: рисуется первой.
-    drawTrailRibbon(cam, 0, n - 1, 1, TRAIL_GRADIENTS);
+    drawTrailRibbon(cam, 0, n - 1, 1, TRAIL_GRADIENTS, baseAlpha);
+    if (fallOn) {
+      drawTrailRibbon(cam, 0, n - 1, 1, TRAIL_FALL_GRADIENTS, mix);
+    }
 
     // Ореол — **средняя** полоса: шире тонкого ядра, но уже шлейфа, поэтому
     // рисуется **поверх** шлейфа — иначе он прятался бы под ним и не был
@@ -2475,13 +2519,16 @@ window.Jumper = window.Jumper || {};
     // спрайтом**: сила запоминается и держится, пока жив след.
     const midAlpha = backBurn.img ? trailHalo : 0;
     if (TRAIL_MID_WIDTH_RATIO > 0 && midAlpha > 0.01) {
-      drawTrailHalo(cam, n, midAlpha);
+      drawTrailHalo(cam, n, midAlpha, mix);
     }
     // Ядро: тот же след, но втрое уже. Прозрачность у шарика гаснет раньше
     // (своя палитра), поэтому нить выходит из шара ближе.
     const coreScale = TRAIL_CORE_WIDTH_RATIO / TRAIL_WIDTH_RATIO;
     if (coreScale > 0.02 && coreScale < 0.98) {
-      drawTrailRibbon(cam, 0, n - 1, coreScale, TRAIL_CORE_GRADIENTS);
+      drawTrailRibbon(cam, 0, n - 1, coreScale, TRAIL_CORE_GRADIENTS, baseAlpha);
+      if (fallOn) {
+        drawTrailRibbon(cam, 0, n - 1, coreScale, TRAIL_FALL_CORE_GRADIENTS, mix);
+      }
     }
   }
 
@@ -2534,7 +2581,9 @@ window.Jumper = window.Jumper || {};
   // Ось ореола — от шара до половины следа: хвост ореола не доходит до
   // конца следа. Градиент идёт от хвоста к шару, ступени палитры
   // (TRAIL_MID_PALETTE) расставлены по расстоянию: ярче всего — у вершины.
-  function drawTrailHalo(cam, n, alpha) {
+  // mix — доля жёлтой палитры: ореол перекрашивается тем же кросс-фейдом,
+  // что и шлейф с ядром (базовая палитра гаснет, жёлтая проявляется).
+  function drawTrailHalo(cam, n, alpha, mix) {
     // Хвост ореола — половина следа.
     const farMax = trailDist[0] * TRAIL_MID_LENGTH_RATIO;
     let far = 0;
@@ -2557,7 +2606,46 @@ window.Jumper = window.Jumper || {};
     // Градиент яркости — вдоль оси ореола, от хвоста к шару. Ступени
     // палитры расставлены по расстоянию от шара: вершина (самая яркая
     // ступень) — на расстоянии peakDist, хвост — прозрачный.
-    const pal = TRAIL_MID_PALETTE;
+    const g = haloGradient(TRAIL_MID_PALETTE, far, farDist, peakDist, nearDist, n, cam);
+    // Жёлтый градиент — та же ось, та же расстановка ступеней.
+    const fallOn = mix > 0.001;
+    const gFall = fallOn
+      ? haloGradient(TRAIL_FALL_MID_PALETTE, far, farDist, peakDist, nearDist, n, cam)
+      : null;
+
+    ctx.save();
+    ctx.beginPath();
+    // Левая сторона — от хвоста к шару.
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i];
+      const w = trailCusp[p.idx] ? 0 : trailMidWidth(p, peakDist, nearDist, farDist);
+      ctx.lineTo(p.x + w * p.nx, p.y + w * p.ny + cam);
+    }
+    // Правая сторона — обратно, до хвоста.
+    for (let i = list.length - 1; i >= 0; i--) {
+      const p = list[i];
+      const w = trailCusp[p.idx] ? 0 : trailMidWidth(p, peakDist, nearDist, farDist);
+      ctx.lineTo(p.x - w * p.nx, p.y - w * p.ny + cam);
+    }
+    ctx.closePath();
+    // Две заливки одной формы: базовая палитра гаснет, жёлтая проявляется.
+    // Путь после fill() не сбрасывается — поэтому вторая заливка идёт по той
+    // же форме.
+    ctx.fillStyle = g;
+    ctx.globalAlpha = alpha * TRAIL_MID_ALPHA * (fallOn ? 1 - mix : 1);
+    ctx.fill();
+    if (fallOn) {
+      ctx.fillStyle = gFall;
+      ctx.globalAlpha = alpha * TRAIL_MID_ALPHA * mix;
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // Градиент яркости ореола: вдоль его оси, от хвоста к шару. Ступени
+  // палитры расставлены по расстоянию от шара: вершина (самая яркая ступень)
+  // — на расстоянии peakDist, хвост — прозрачный.
+  function haloGradient(pal, far, farDist, peakDist, nearDist, n, cam) {
     const last = pal.length - 1;
     const g = ctx.createLinearGradient(
       trailX[far], trailY[far] + cam,
@@ -2576,26 +2664,7 @@ window.Jumper = window.Jumper || {};
     if (posNear > 1) posNear = 1;
     g.addColorStop(posNear, pal[last]);
     g.addColorStop(1, pal[last]);
-
-    ctx.save();
-    ctx.globalAlpha = alpha * TRAIL_MID_ALPHA;
-    ctx.beginPath();
-    // Левая сторона — от хвоста к шару.
-    for (let i = 0; i < list.length; i++) {
-      const p = list[i];
-      const w = trailCusp[p.idx] ? 0 : trailMidWidth(p, peakDist, nearDist, farDist);
-      ctx.lineTo(p.x + w * p.nx, p.y + w * p.ny + cam);
-    }
-    // Правая сторона — обратно, до хвоста.
-    for (let i = list.length - 1; i >= 0; i--) {
-      const p = list[i];
-      const w = trailCusp[p.idx] ? 0 : trailMidWidth(p, peakDist, nearDist, farDist);
-      ctx.lineTo(p.x - w * p.nx, p.y - w * p.ny + cam);
-    }
-    ctx.closePath();
-    ctx.fillStyle = g;
-    ctx.fill();
-    ctx.restore();
+    return g;
   }
 
   // Полуширина ленты в точке следа. Лента берёт общий конус (trailW) и
@@ -2662,10 +2731,14 @@ window.Jumper = window.Jumper || {};
   // следа, по которым идёт лента.
   // widthScale — доля от полной ширины (1 — шлейф, 1/3 — тонкое ядро),
   // grads — свои градиенты затухания (у ядра прозрачность гаснет раньше).
-  function drawTrailRibbon(cam, from0, to0, widthScale, grads) {
+  // alphaMul — множитель прозрачности всей ленты: он же управляет
+  // перекраской (базовая палитра гаснет, жёлтая проявляется).
+  function drawTrailRibbon(cam, from0, to0, widthScale, grads, alphaMul) {
     const span = to0 - from0;
     if (span <= 0) return;
     const segs = Math.min(TRAIL_SEGMENTS, span);
+    const alpha = alphaMul == null ? 1 : alphaMul;
+    if (alpha <= 0.001) return;
 
     for (let s = 0; s < segs; s++) {
       const from = from0 + Math.floor((s * span) / segs);
@@ -2694,6 +2767,7 @@ window.Jumper = window.Jumper || {};
       ctx.translate(ax, ay + cam);
       ctx.rotate(Math.atan2(uy, ux));
       ctx.scale(len, 1);
+      ctx.globalAlpha = alpha;
 
       ctx.beginPath();
       // Точки отрезка: слева — от хвоста к шарику.
@@ -3105,6 +3179,31 @@ window.Jumper = window.Jumper || {};
     // След ещё не набрался — направление берём по скорости шара.
     if (ball.vx * ball.vx + ball.vy * ball.vy < 1) return null;
     return Math.atan2(ball.vy, ball.vx);
+  }
+
+  // Перекраска хвоста: доля жёлтой палитры (0 — сине-фиолетовая, 1 — жёлтая).
+  // Шар начал падать (ball.falling) — хвост за TRAIL_FALL_TRANSITION_MS
+  // переходит на жёлтую палитру; шар снова летит вверх — хвост так же
+  // возвращается к сине-фиолетовой. Переход линейный по времени, поэтому
+  // цвет меняется одинаково на любой частоте кадров.
+  function updateTrailFallMix() {
+    if (!TRAIL_FALL_ENABLED) {
+      trailFallMix = 0;
+      return;
+    }
+    const now = ui.nowMs;
+    // Первый кадр — шага ещё нет: иначе перекраска скакнула бы сразу.
+    let dt = 0;
+    if (trailFallAt > 0) dt = Math.max(0, Math.min(100, now - trailFallAt));
+    trailFallAt = now;
+    const target = ball.falling ? 1 : 0;
+    const dur = TRAIL_FALL_TRANSITION_MS > 0 ? TRAIL_FALL_TRANSITION_MS : 1;
+    const step = dt / dur;
+    if (target > trailFallMix) {
+      trailFallMix = Math.min(target, trailFallMix + step);
+    } else if (target < trailFallMix) {
+      trailFallMix = Math.max(target, trailFallMix - step);
+    }
   }
 
   // Силы фигур струи — считаются один раз за кадр, до хвоста и до самой
@@ -4138,6 +4237,9 @@ window.Jumper = window.Jumper || {};
     // Силы фигур струи — до хвоста: средняя полоса хвоста включается, когда
     // за шариком появился первый спрайт струи.
     updateBackBurnStrengths();
+    // Перекраска хвоста — до хвоста: доля жёлтой палитры должна быть
+    // посчитана до отрисовки лент.
+    updateTrailFallMix();
     drawTrail(cam);
     drawAbilityMarks(cam);
     drawAbilityPending(cam);
