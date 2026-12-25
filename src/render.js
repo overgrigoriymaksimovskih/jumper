@@ -1233,10 +1233,11 @@ window.Jumper = window.Jumper || {};
     ? Jumper.config.WALL_MIN_ALPHA
     : 0.1;
   // Сколько клеток вглубь кладки прозрачность падает от полной до
-  // минимальной: на такой глубине и глубже она уже не меняется.
+  // минимальной: на такой глубине и глубже она уже не меняется. Шаг
+  // по клетке манхэттенский: сбоку или сверху — 1, наискосок — 2.
   const WALL_ALPHA_FADE_CELLS = typeof Jumper.config.WALL_ALPHA_FADE_CELLS === 'number'
     ? Jumper.config.WALL_ALPHA_FADE_CELLS
-    : 5;
+    : 3;
   // Рамка составного юнита: отделяет юнит от обычных блоков стены —
   // те же цвета, но рамка и сетка клеток показывают, где он.
   const UNIT_WALL_EDGE = typeof Jumper.config.UNIT_WALL_EDGE === 'string'

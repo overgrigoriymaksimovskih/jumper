@@ -419,6 +419,13 @@ window.Jumper = window.Jumper || {};
   // поэтому низ стены — толща, а не край: блоки у земли остаются
   // глубокими (прозрачными), как и середина кладки.
   //
+  // Шаг по клетке — манхэттенский: чётко сбоку или сверху — 1 клетка,
+  // наискосок — 2 клетки.
+  //
+  // Закрытая пустота, окружённая не меньше чем двумя рядами блоков
+  // (например, техно-ящик), краем не считается: для глубины она как
+  // занятая клетка, поэтому стена вокруг неё не зажигает непрозрачность.
+  //
   // Сверху над стеной пусто, поэтому верхний ряд сразу глубины 1.
   // Бока карты пустотой не считаются: стена, дошедшая до края карты,
   // мысленно продолжается за него, поэтому край у неё не настоящий
@@ -431,6 +438,130 @@ window.Jumper = window.Jumper || {};
   // level.blocksVersion), то есть один раз на разрушение, а не каждый кадр.
 
   const depthMap = { data: null, corner: null, cols: 0, rows: 0, version: -1, max: 0 };
+
+  // Закрытые пустоты: карман считается запертым, если до открытой
+  // пустоты или неба от каждой его клетки не меньше двух рядов блоков.
+  // Открытая пустота — 0, первый ряд блоков — 1, второй ряд — 2, клетка
+  // за ними — 3. Тонкая перемычка в один ряд карман не запирает.
+  const SEALED_POCKET_MIN_DEPTH = 3;
+
+  // Помечает клетки закрытых карманов занятыми (255): так они не дают
+  // соседним блокам глубину 1 и не рисуют вокруг себя край стены.
+  // Пустая клетка — 0, занятая — 255 (на входе), результат — по месту.
+  function sealClosedPockets(dist, cols, rows) {
+    const size = cols * rows;
+    const queue = new Int32Array(size);
+
+    // Открытая пустота: пустые клетки, связанные с небом (пустые клетки
+    // верхнего ряда) по сторонам.
+    const open = new Uint8Array(size);
+    let head = 0;
+    let tail = 0;
+    for (let c = 0; c < cols; c++) {
+      if (dist[c] !== 0) continue;
+      open[c] = 1;
+      queue[tail++] = c;
+    }
+    while (head < tail) {
+      const i = queue[head++];
+      const r = (i / cols) | 0;
+      const c = i - r * cols;
+      if (c > 0 && dist[i - 1] === 0 && !open[i - 1]) {
+        open[i - 1] = 1;
+        queue[tail++] = i - 1;
+      }
+      if (c + 1 < cols && dist[i + 1] === 0 && !open[i + 1]) {
+        open[i + 1] = 1;
+        queue[tail++] = i + 1;
+      }
+      if (r > 0 && dist[i - cols] === 0 && !open[i - cols]) {
+        open[i - cols] = 1;
+        queue[tail++] = i - cols;
+      }
+      if (r + 1 < rows && dist[i + cols] === 0 && !open[i + cols]) {
+        open[i + cols] = 1;
+        queue[tail++] = i + cols;
+      }
+    }
+
+    // Толщина: расстояние в клетках до открытой пустоты (0) и до неба
+    // над верхним рядом (блоки верхнего ряда — 1). Идём по всем клеткам,
+    // занятым и пустым: чем толще слой блоков, тем больше число.
+    const thick = new Int32Array(size).fill(-1);
+    head = 0;
+    tail = 0;
+    for (let i = 0; i < size; i++) {
+      if (!open[i]) continue;
+      thick[i] = 0;
+      queue[tail++] = i;
+    }
+    for (let c = 0; c < cols; c++) {
+      if (dist[c] === 0) continue;
+      thick[c] = 1;
+      queue[tail++] = c;
+    }
+    while (head < tail) {
+      const i = queue[head++];
+      const nd = thick[i] + 1;
+      const r = (i / cols) | 0;
+      const c = i - r * cols;
+      if (c > 0 && thick[i - 1] < 0) {
+        thick[i - 1] = nd;
+        queue[tail++] = i - 1;
+      }
+      if (c + 1 < cols && thick[i + 1] < 0) {
+        thick[i + 1] = nd;
+        queue[tail++] = i + 1;
+      }
+      if (r > 0 && thick[i - cols] < 0) {
+        thick[i - cols] = nd;
+        queue[tail++] = i - cols;
+      }
+      if (r + 1 < rows && thick[i + cols] < 0) {
+        thick[i + cols] = nd;
+        queue[tail++] = i + cols;
+      }
+    }
+
+    // Карманы: компоненты пустых клеток, не связанные с небом. Если
+    // самая тонкая стенка кармана — два ряда блоков и больше, он заперт.
+    const visited = new Uint8Array(size);
+    const component = [];
+    for (let start = 0; start < size; start++) {
+      if (dist[start] !== 0 || open[start] || visited[start]) continue;
+      component.length = 0;
+      head = 0;
+      tail = 0;
+      queue[tail++] = start;
+      visited[start] = 1;
+      let minThick = thick[start];
+      while (head < tail) {
+        const i = queue[head++];
+        component.push(i);
+        if (thick[i] < minThick) minThick = thick[i];
+        const r = (i / cols) | 0;
+        const c = i - r * cols;
+        if (c > 0 && dist[i - 1] === 0 && !open[i - 1] && !visited[i - 1]) {
+          visited[i - 1] = 1;
+          queue[tail++] = i - 1;
+        }
+        if (c + 1 < cols && dist[i + 1] === 0 && !open[i + 1] && !visited[i + 1]) {
+          visited[i + 1] = 1;
+          queue[tail++] = i + 1;
+        }
+        if (r > 0 && dist[i - cols] === 0 && !open[i - cols] && !visited[i - cols]) {
+          visited[i - cols] = 1;
+          queue[tail++] = i - cols;
+        }
+        if (r + 1 < rows && dist[i + cols] === 0 && !open[i + cols] && !visited[i + cols]) {
+          visited[i + cols] = 1;
+          queue[tail++] = i + cols;
+        }
+      }
+      if (minThick < SEALED_POCKET_MIN_DEPTH) continue;
+      for (const i of component) dist[i] = 255;
+    }
+  }
 
   // Расстояние до ближайшей пустой клетки для каждой клетки стены.
   // Пустая клетка — 0, занятая — число слоёв до края.
@@ -448,21 +579,21 @@ window.Jumper = window.Jumper || {};
       dist[r * cols + c] = 255;
     }
 
+    // Закрытые пустоты (ящики, каверны в два ряда блоков) — не край.
+    sealClosedPockets(dist, cols, rows);
+
     // Прямой проход: сверху вниз, слева направо. Учитываются только
     // направления вверх и влево: шаг вниз запрещён, поэтому пустые
     // клетки под стеной (земля) глубину не увеличивают. Над стеной
-    // пусто, поэтому верхний ряд сразу глубины 1.
+    // пусто, поэтому верхний ряд сразу глубины 1. Диагоналей нет:
+    // наискосок — это два шага (вверх и вбок), а не один.
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
         const i = r * cols + c;
         if (dist[i] === 0) continue;
         let d = dist[i];
         if (c > 0) d = Math.min(d, dist[i - 1] + 1);
-        if (r > 0) {
-          d = Math.min(d, dist[i - cols] + 1);
-          if (c > 0) d = Math.min(d, dist[i - cols - 1] + 1);
-          if (c + 1 < cols) d = Math.min(d, dist[i - cols + 1] + 1);
-        }
+        if (r > 0) d = Math.min(d, dist[i - cols] + 1);
         if (r === 0) d = 1;
         dist[i] = d;
       }
