@@ -445,18 +445,48 @@ window.Jumper = window.Jumper || {};
   // за ними — 3. Тонкая перемычка в один ряд карман не запирает.
   const SEALED_POCKET_MIN_DEPTH = 3;
 
+  // Рабочие буферы поиска карманов: переиспользуются между пересчётами,
+  // чтобы разрушения не аллоцировали массивы на каждом кадре (GC).
+  //   open — открытая пустота (1), посещённые компоненты (2);
+  //   near — клетки не дальше двух шагов от открытой пустоты или неба;
+  //   queue — очередь BFS; comp — клетки текущего кармана.
+  const pocketScratch = {
+    size: 0,
+    open: null,
+    near: null,
+    queue: null,
+    comp: null,
+  };
+
+  function pocketBuffers(size) {
+    if (pocketScratch.size !== size) {
+      pocketScratch.size = size;
+      pocketScratch.open = new Uint8Array(size);
+      pocketScratch.near = new Uint8Array(size);
+      pocketScratch.queue = new Int32Array(size);
+      pocketScratch.comp = new Int32Array(size);
+    } else {
+      pocketScratch.open.fill(0);
+      pocketScratch.near.fill(0);
+    }
+    return pocketScratch;
+  }
+
   // Помечает клетки закрытых карманов занятыми (255): так они не дают
   // соседним блокам глубину 1 и не рисуют вокруг себя край стены.
   // Пустая клетка — 0, занятая — 255 (на входе), результат — по месту.
   function sealClosedPockets(dist, cols, rows) {
     const size = cols * rows;
-    const queue = new Int32Array(size);
+    const buf = pocketBuffers(size);
+    const open = buf.open;
+    const near = buf.near;
+    const queue = buf.queue;
+    const comp = buf.comp;
+    let head = 0;
+    let tail = 0;
 
     // Открытая пустота: пустые клетки, связанные с небом (пустые клетки
     // верхнего ряда) по сторонам.
-    const open = new Uint8Array(size);
-    let head = 0;
-    let tail = 0;
     for (let c = 0; c < cols; c++) {
       if (dist[c] !== 0) continue;
       open[c] = 1;
@@ -484,82 +514,84 @@ window.Jumper = window.Jumper || {};
       }
     }
 
-    // Толщина: расстояние в клетках до открытой пустоты (0) и до неба
-    // над верхним рядом (блоки верхнего ряда — 1). Идём по всем клеткам,
-    // занятым и пустым: чем толще слой блоков, тем больше число.
-    const thick = new Int32Array(size).fill(-1);
+    // Ближние клетки: толщина меньше трёх шагов до открытой пустоты (0)
+    // или до неба над верхним рядом (блоки верхнего ряда — 1). В near
+    // лежит толщина + 1: 1 — открытая пустота, 2 — первый ряд, 3 — второй.
+    // Дальше второго ряда не идём: всё, что не попало в near, заперто
+    // минимум двумя рядами блоков.
     head = 0;
     tail = 0;
     for (let i = 0; i < size; i++) {
       if (!open[i]) continue;
-      thick[i] = 0;
+      near[i] = 1;
       queue[tail++] = i;
     }
     for (let c = 0; c < cols; c++) {
       if (dist[c] === 0) continue;
-      thick[c] = 1;
+      near[c] = 2;
       queue[tail++] = c;
     }
     while (head < tail) {
       const i = queue[head++];
-      const nd = thick[i] + 1;
+      const level = near[i];
+      if (level >= SEALED_POCKET_MIN_DEPTH) continue;
+      const next = level + 1;
       const r = (i / cols) | 0;
       const c = i - r * cols;
-      if (c > 0 && thick[i - 1] < 0) {
-        thick[i - 1] = nd;
+      if (c > 0 && !near[i - 1]) {
+        near[i - 1] = next;
         queue[tail++] = i - 1;
       }
-      if (c + 1 < cols && thick[i + 1] < 0) {
-        thick[i + 1] = nd;
+      if (c + 1 < cols && !near[i + 1]) {
+        near[i + 1] = next;
         queue[tail++] = i + 1;
       }
-      if (r > 0 && thick[i - cols] < 0) {
-        thick[i - cols] = nd;
+      if (r > 0 && !near[i - cols]) {
+        near[i - cols] = next;
         queue[tail++] = i - cols;
       }
-      if (r + 1 < rows && thick[i + cols] < 0) {
-        thick[i + cols] = nd;
+      if (r + 1 < rows && !near[i + cols]) {
+        near[i + cols] = next;
         queue[tail++] = i + cols;
       }
     }
 
-    // Карманы: компоненты пустых клеток, не связанные с небом. Если
-    // самая тонкая стенка кармана — два ряда блоков и больше, он заперт.
-    const visited = new Uint8Array(size);
-    const component = [];
+    // Карманы: компоненты пустых клеток, не связанные с небом. Если в
+    // компоненте нет ни одной ближней клетки (толщина у всех ≥ 3), он
+    // заперт минимум двумя рядами блоков — считаем его занятым.
     for (let start = 0; start < size; start++) {
-      if (dist[start] !== 0 || open[start] || visited[start]) continue;
-      component.length = 0;
+      if (dist[start] !== 0 || open[start]) continue;
       head = 0;
       tail = 0;
       queue[tail++] = start;
-      visited[start] = 1;
-      let minThick = thick[start];
+      open[start] = 2;
+      let count = 0;
+      let sealed = true;
       while (head < tail) {
         const i = queue[head++];
-        component.push(i);
-        if (thick[i] < minThick) minThick = thick[i];
+        comp[count++] = i;
+        if (near[i]) sealed = false;
         const r = (i / cols) | 0;
         const c = i - r * cols;
-        if (c > 0 && dist[i - 1] === 0 && !open[i - 1] && !visited[i - 1]) {
-          visited[i - 1] = 1;
+        if (c > 0 && dist[i - 1] === 0 && !open[i - 1]) {
+          open[i - 1] = 2;
           queue[tail++] = i - 1;
         }
-        if (c + 1 < cols && dist[i + 1] === 0 && !open[i + 1] && !visited[i + 1]) {
-          visited[i + 1] = 1;
+        if (c + 1 < cols && dist[i + 1] === 0 && !open[i + 1]) {
+          open[i + 1] = 2;
           queue[tail++] = i + 1;
         }
-        if (r > 0 && dist[i - cols] === 0 && !open[i - cols] && !visited[i - cols]) {
-          visited[i - cols] = 1;
+        if (r > 0 && dist[i - cols] === 0 && !open[i - cols]) {
+          open[i - cols] = 2;
           queue[tail++] = i - cols;
         }
-        if (r + 1 < rows && dist[i + cols] === 0 && !open[i + cols] && !visited[i + cols]) {
-          visited[i + cols] = 1;
+        if (r + 1 < rows && dist[i + cols] === 0 && !open[i + cols]) {
+          open[i + cols] = 2;
           queue[tail++] = i + cols;
         }
       }
-      if (minThick < SEALED_POCKET_MIN_DEPTH) continue;
-      for (const i of component) dist[i] = 255;
+      if (!sealed) continue;
+      for (let k = 0; k < count; k++) dist[comp[k]] = 255;
     }
   }
 

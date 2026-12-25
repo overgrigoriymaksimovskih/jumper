@@ -54,8 +54,8 @@ window.Jumper = window.Jumper || {};
 
   // Вспышка жёлтым после взрыва: блоки, что остались вокруг воронки, и
   // те, что выдержали удар (с прочностью), коротко подсвечиваются и гаснут.
-  const FLASH_YELLOW_COLOR = Jumper.config.FLASH_YELLOW_COLOR || '#ffcc1f';
-  const FLASH_YELLOW_ALPHA = Jumper.config.FLASH_YELLOW_ALPHA || 0.88;
+  const FLASH_YELLOW_COLOR = Jumper.config.FLASH_YELLOW_COLOR || '#ffe600';
+  const FLASH_YELLOW_ALPHA = Jumper.config.FLASH_YELLOW_ALPHA || 0.95;
   const FLASH_LIFE_MS = Jumper.config.FLASH_LIFE_MS || 260;
 
   // Импульс юнита от удара: просадка вниз (доля клетки) и длительность.
@@ -1196,7 +1196,7 @@ window.Jumper = window.Jumper || {};
   // ЦВЕТ СТЕНЫ
   // ============================================================
   //
-  // Стена однотонно фиолетовая. Оттенок клетки задаёт её близость к краю
+  // Стена синяя (база — #00baff). Оттенок клетки задаёт её близость к краю
   // кладки: открытый край, полоса под крышей, угловой блок, а вся толща
   // стены — базовым цветом. Четыре ступени одного тона, от светлой к
   // тёмной.
@@ -1214,19 +1214,24 @@ window.Jumper = window.Jumper || {};
   // быть (смешанный кэш — см. AGENTS.md).
   const WALL_BASE_COLOR = typeof Jumper.config.WALL_BASE_COLOR === 'string'
     ? Jumper.config.WALL_BASE_COLOR
-    : '#bd50dd';
+    : '#00baff';
   // Открытый край стены: клетка, у которой сбоку или снизу пусто.
   const WALL_EDGE_COLOR = typeof Jumper.config.WALL_EDGE_COLOR === 'string'
     ? Jumper.config.WALL_EDGE_COLOR
-    : '#e9a3f7';
+    : '#a3e7ff';
   // Полоса под крышей: край стены, над которым в той же колонке есть кубики.
   const WALL_COVERED_COLOR = typeof Jumper.config.WALL_COVERED_COLOR === 'string'
     ? Jumper.config.WALL_COVERED_COLOR
-    : '#d47cf0';
+    : '#66d6ff';
   // Угловой блок: сходятся три блока, и он граничит с обоими.
   const WALL_CORNER_COLOR = typeof Jumper.config.WALL_CORNER_COLOR === 'string'
     ? Jumper.config.WALL_CORNER_COLOR
-    : '#c567e4';
+    : '#33c9ff';
+  // Верхняя половина блоков самого светлого тона (открытый край, над ними
+  // нет блоков) дополнительно красится этим цветом.
+  const WALL_TOP_HALF_COLOR = typeof Jumper.config.WALL_TOP_HALF_COLOR === 'string'
+    ? Jumper.config.WALL_TOP_HALF_COLOR
+    : '#ffe8b6';
   // Минимальная прозрачность стены: столько остаётся от блока в глубине
   // кладки, где пустой клетки рядом нет.
   const WALL_MIN_ALPHA = typeof Jumper.config.WALL_MIN_ALPHA === 'number'
@@ -1436,6 +1441,21 @@ window.Jumper = window.Jumper || {};
       }
       ctx.globalAlpha = group.alpha;
       ctx.fillStyle = group.color;
+      ctx.fill();
+    }
+    // Верхняя половина клеток самого светлого тона (над ними нет блоков)
+    // дополнительно красится тёплым цветом WALL_TOP_HALF_COLOR. Юнит уже
+    // обрезан по скруглённому контуру, поэтому половина клетки — просто
+    // верхняя половина её прямоугольника.
+    for (const group of shade.groups) {
+      if (group.color !== WALL_EDGE_COLOR) continue;
+      ctx.beginPath();
+      for (const rect of group.rects) {
+        const ry = unit.y + hitShift + (rect.y - unit.y) * heightRatio;
+        ctx.rect(rect.x, ry + cam, rect.w, rect.h * heightRatio / 2);
+      }
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = WALL_TOP_HALF_COLOR;
       ctx.fill();
     }
     ctx.globalAlpha = 1;
@@ -1749,6 +1769,29 @@ window.Jumper = window.Jumper || {};
       ctx.globalAlpha = group.alpha;
       ctx.fillStyle = group.color;
       ctx.fill();
+      // Верхняя половина блоков самого светлого тона (открытый край — над
+      // ними нет блоков) дополнительно красится в WALL_TOP_HALF_COLOR.
+      // Половина берётся по форме серии: сначала обрезаем по верхней
+      // половине клеток, потом заливаем ту же фигуру — скругления
+      // сохраняются.
+      if (group.color === WALL_EDGE_COLOR) {
+        ctx.save();
+        ctx.beginPath();
+        for (const b of group.blocks) {
+          blockPart(b, cell, cols, topY, single, radius);
+          ctx.rect(b.x, b.y + cam, partW, b.height / 2);
+        }
+        ctx.clip();
+        ctx.beginPath();
+        for (const b of group.blocks) {
+          blockPart(b, cell, cols, topY, single, radius);
+          addStripRect(b.x, b.y + cam, partW, b.height, partL, partR);
+        }
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = WALL_TOP_HALF_COLOR;
+        ctx.fill();
+        ctx.restore();
+      }
     }
     ctx.globalAlpha = 1;
 
