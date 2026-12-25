@@ -58,11 +58,15 @@ window.Jumper = window.Jumper || {};
   const FLASH_YELLOW_ALPHA = Jumper.config.FLASH_YELLOW_ALPHA || 0.95;
   const FLASH_LIFE_MS = Jumper.config.FLASH_LIFE_MS || 260;
 
-  // Импульс юнита от удара: просадка вниз (доля клетки) и длительность.
-  // Читаются с запасом из старого кэша config.js (смешанный кэш).
-  const UNIT_HIT_SHIFT_RATIO = typeof Jumper.config.UNIT_HIT_SHIFT_RATIO === 'number'
-    ? Jumper.config.UNIT_HIT_SHIFT_RATIO
-    : 0.45;
+  // Импульс юнита от удара: сдвиг вниз в промежутках между блоками и
+  // длительность. Читаются с запасом из старого кэша config.js
+  // (смешанный кэш).
+  const UNIT_HIT_SHIFT_GAPS = typeof Jumper.config.UNIT_HIT_SHIFT_GAPS === 'number'
+    ? Jumper.config.UNIT_HIT_SHIFT_GAPS
+    : 2;
+  const BLOCK_HIT_SHIFT_GAPS = typeof Jumper.config.BLOCK_HIT_SHIFT_GAPS === 'number'
+    ? Jumper.config.BLOCK_HIT_SHIFT_GAPS
+    : 1;
   const UNIT_HIT_ANIM_MS = typeof Jumper.config.UNIT_HIT_ANIM_MS === 'number'
     ? Jumper.config.UNIT_HIT_ANIM_MS
     : 340;
@@ -119,14 +123,101 @@ window.Jumper = window.Jumper || {};
     return 4 * (Jumper.utils.cellSize() / (Jumper.config.BASE_CELL || 17));
   }
 
-  // Смещение юнита вниз за время импульса t (0..1): быстро проседает за
-  // первые 30 % и плавно возвращается за остальные 70 %. В начале и в
-  // конце смещение равно нулю.
-  function unitHitShift(t, cell) {
-    const p = t < 0.3
+  // Промежуток между блоками в мировых пикселях: на него сдвигаются блоки
+  // прямо под ударенным юнитом. Из старого кэша utils.js функции blockGap
+  // может не быть — тогда берём UNIT_GAP_PX.
+  function hitGapPx() {
+    if (typeof Jumper.utils.blockGap === 'function') {
+      const gap = Jumper.utils.blockGap();
+      if (gap > 0) return gap;
+    }
+    return typeof Jumper.config.UNIT_GAP_PX === 'number'
+      ? Jumper.config.UNIT_GAP_PX
+      : 2;
+  }
+
+  // Импульс удара за время t (0..1): быстро вниз за первые 30 % и плавно
+  // обратно за остальные 70 %. В начале и в конце импульс равен нулю.
+  function hitImpulse(t) {
+    return t < 0.3
       ? Math.sin((t / 0.3) * Math.PI / 2)
       : Math.cos(((t - 0.3) / 0.7) * Math.PI / 2);
-    return UNIT_HIT_SHIFT_RATIO * cell * p;
+  }
+
+  // Сдвиг юнита вниз за время импульса t (0..1): на UNIT_HIT_SHIFT_GAPS
+  // промежутков. Высота юнита не меняется — он сдвигается целиком.
+  function unitHitShift(t) {
+    return UNIT_HIT_SHIFT_GAPS * hitGapPx() * hitImpulse(t);
+  }
+
+  // Активные импульсы кадра. Блоки прямо под ударенным юнитом сдвигаются
+  // на BLOCK_HIT_SHIFT_GAPS промежутков: вместе с юнитом на два промежутка
+  // они остаются вплотную к нему и не наезжают друг на друга. Карты
+  // пересобираются каждый кадр; null — активных импульсов нет.
+  let hitPushedCells = null;
+  let hitPushedUnits = null;
+
+  function hitImpulseAt(hitAnimAt) {
+    if (typeof hitAnimAt !== 'number' || hitAnimAt < 0) return 0;
+    const age = ui.nowMs - hitAnimAt;
+    if (age < 0 || age >= UNIT_HIT_ANIM_MS) return 0;
+    return hitImpulse(age / UNIT_HIT_ANIM_MS);
+  }
+
+  function prepareHitAnim() {
+    hitPushedCells = null;
+    hitPushedUnits = null;
+    const ghosts = fx.unitGhosts || [];
+    const active = [];
+    for (const unit of level.units) {
+      const p = hitImpulseAt(unit.hitAnimAt);
+      if (p > 0) active.push({ unit, p });
+    }
+    for (const ghost of ghosts) {
+      const p = hitImpulseAt(ghost.hitAnimAt);
+      if (p > 0) active.push({ unit: ghost, p });
+    }
+    if (active.length === 0) return;
+
+    const cols = Jumper.utils.colsCount();
+    const gap = hitGapPx();
+    const cells = new Map();
+    for (const entry of active) {
+      const u = entry.unit;
+      const shift = BLOCK_HIT_SHIFT_GAPS * gap * entry.p;
+      const row = u.row + u.size;
+      for (let c = u.col; c < u.col + u.size; c++) {
+        if (c < 0 || c >= cols) continue;
+        cells.set(row * cols + c, shift);
+      }
+    }
+    if (cells.size === 0) return;
+    hitPushedCells = cells;
+
+    // Составной юнит прямо под ударенным сдвигается как его «блок»:
+    // клетки такого юнита рисуются вместе с ним, а не в drawBlocks.
+    const pushedUnits = new Map();
+    const markUnit = (u) => {
+      let best = 0;
+      for (let c = u.col; c < u.col + u.size; c++) {
+        if (c < 0 || c >= cols) continue;
+        const shift = cells.get(u.row * cols + c);
+        if (shift > best) best = shift;
+      }
+      if (best > 0) pushedUnits.set(u, best);
+    };
+    for (const unit of level.units) markUnit(unit);
+    for (const ghost of ghosts) markUnit(ghost);
+    if (pushedUnits.size > 0) hitPushedUnits = pushedUnits;
+  }
+
+  // Сдвиг обычного блока под активным юнитом; 0 — блок не под ним.
+  function blockPushShift(b, cell, topY, cols) {
+    if (!hitPushedCells) return 0;
+    const c = Math.round(b.x / cell);
+    const r = Math.round((b.y - topY) / cell);
+    const shift = hitPushedCells.get(r * cols + c);
+    return shift || 0;
   }
 
   // --- Хвост шарика: лента-плазма ---
@@ -158,7 +249,7 @@ window.Jumper = window.Jumper || {};
   // Средняя полоса хвоста — **ореол**: между тонким ядром (0.24) и широким
   // шлейфом (0.72). Рисуется **поверх** шлейфа, под ядром. Включается, когда
   // сила струи перевалит порог TRAIL_HALO_MIN_STRENGTH — то есть **позже по
-  // времени падения**.
+  // времени падения**, и появляется сразу с половинной прозрачностью.
   // Это доля радиуса шарика в **самом широком месте** ореола (у вершины).
   const TRAIL_MID_WIDTH_RATIO = Jumper.config.TRAIL_MID_WIDTH_RATIO || 0.64;
   // Бока ореола остаются узкими (прежние 0.48): шире боков — только короткий
@@ -333,26 +424,30 @@ window.Jumper = window.Jumper || {};
   // на пике прыжка. Сдвиг небольшой: горизонт лишь слегка идёт за шариком.
   const SKY_HORIZON_RISE_SHIFT = 40;
 
-  // Звёзды на тёмном небе: маленькие точки, разбросанные по тёмной части
-  // неба. Чем выше шарик, тем ярче звёзды, а у самой земли они видны, но
-  // еле заметны.
-  const SKY_STAR_COUNT = 90;
-  const SKY_STAR_SIZE_MIN = 1;
-  const SKY_STAR_SIZE_MAX = 2;
+  // Звёзды на тёмном небе: четырёхконечные «искры», разбросанные по тёмной
+  // части неба. Чем выше шарик, тем ярче звёзды, а у самой земли они видны,
+  // но еле заметны.
+  const SKY_STAR_COUNT = 70;
+  // Радиус луча «искры» в экранных пикселях.
+  const SKY_STAR_SIZE_MIN = 2;
+  const SKY_STAR_SIZE_MAX = 6;
   // Яркость звёзд у земли и на пике прыжка.
   const SKY_STAR_ALPHA_MIN = 0.35;
   const SKY_STAR_ALPHA_MAX = 1;
-  // Какая доля тёмного прямоугольника занята звёздами: только тёмная
-  // верхняя часть неба, а не всё поле до горизонта.
+  // Какая доля высоты экрана занята звёздами: только тёмная верхняя
+  // часть неба, а не всё поле до горизонта.
   const SKY_STAR_FIELD_RATIO = 0.55;
   // Во сколько раз нижние звёзды слабее верхних: небо темнеет к верху,
   // там им и место.
   const SKY_STAR_BOTTOM_FACTOR = 0.25;
+  // Насколько силуэт «искры» сжат к центру: 0 — ромб с прямыми сторонами,
+  // 1 — самые острые лучи (стороны уходят в центр).
+  const SKY_STAR_PINCH = 1;
 
   // Звёзды неба: позиции заданы один раз случайно и больше не меняются,
-  // поэтому звёзды не мерцают от кадра к кадру. Координаты — доли тёмного
-  // прямоугольника, поэтому при смене размера окна они остаются на своих
-  // местах.
+  // поэтому звёзды не мерцают от кадра к кадру и не ездят за камерой.
+  // Координаты — доли экрана, поэтому при смене размера окна они остаются
+  // на своих местах.
   const skyStars = (() => {
     const stars = [];
     let seed = 0x5eed1a;
@@ -363,16 +458,18 @@ window.Jumper = window.Jumper || {};
     for (let i = 0; i < SKY_STAR_COUNT; i++) {
       stars.push({
         x: rnd(),
-        y: rnd(),
+        y: rnd() * SKY_STAR_FIELD_RATIO,
         size: SKY_STAR_SIZE_MIN + rnd() * (SKY_STAR_SIZE_MAX - SKY_STAR_SIZE_MIN),
         alpha: 0.5 + rnd() * 0.5,
+        // Случайный поворот: лучи «искры» смотрят в разные стороны.
+        rot: rnd() * Math.PI * 2,
       });
     }
     return stars;
   })();
 
   // Земля в режиме Liquid Glass: фиолетовая заливка под горизонтом.
-  const COLOR_GROUND_LIQUID = '#56115c';
+  const COLOR_GROUND_LIQUID = '#7e2ea8';
   // Чёрная подложка земли: лежит под заливкой и проступает сквозь неё,
   // когда заливка становится прозрачнее.
   const COLOR_GROUND_DARK = '#000000';
@@ -383,6 +480,18 @@ window.Jumper = window.Jumper || {};
   // прозрачная.
   const GROUND_LIQUID_ALPHA_TOP = 0.5;
   const GROUND_LIQUID_ALPHA_BOTTOM = 0.12;
+
+  // Горизонтальные фиолетовые полосы на земле: они идут по всей ширине
+  // кадра и читаются как пол. Расстояние между ними растёт к нижнему краю
+  // экрана (перспектива: у горизонта полосы идут чаще), а прозрачность
+  // гаснет вместе с землёй и у самого горизонта.
+  const GROUND_STRIPE_COLOR = '#d9a8ff';
+  const GROUND_STRIPE_COUNT = 9;
+  // Во сколько раз каждая следующая полоса дальше от зрителя: чем больше
+  // шаг, тем сильнее полосы разбегаются к низу экрана.
+  const GROUND_STRIPE_STEP = 1.25;
+  const GROUND_STRIPE_ALPHA = 0.85;
+  const GROUND_STRIPE_WIDTH = 2;
 
   // Свечение от горизонта: свет, который горизонт отдаёт на землю, — это
   // **мелкая лестница ступенек** под линией горизонта, а её **зеркальная
@@ -487,21 +596,50 @@ window.Jumper = window.Jumper || {};
   // Рисует звёзды на тёмном небе. Яркость — по высоте шарика: чем выше
   // шарик, тем ярче звёзды, а у земли они видны, но еле заметны. Верхние
   // звёзды ярче нижних: небо темнеет к верху, там им и место.
+  // Позиции звёзд — доли экрана: они стоят на своих местах и не ездят
+  // ни за камерой, ни за горизонтом (двигается только яркость).
   function drawSkyStars(x, y, w, h, bright) {
     const alpha = SKY_STAR_ALPHA_MIN + (SKY_STAR_ALPHA_MAX - SKY_STAR_ALPHA_MIN) * bright;
     if (alpha <= 0) return;
-    // Звёзды живут в верхней, самой тёмной части тёмного прямоугольника.
-    const fieldH = h * SKY_STAR_FIELD_RATIO;
+    const screenH = world.canvasH;
     ctx.fillStyle = '#ffffff';
     for (let i = 0; i < skyStars.length; i++) {
       const s = skyStars[i];
-      const size = Math.max(1, Math.round(s.size));
+      const px = x + s.x * w;
+      const py = y + s.y * screenH;
+      // Ниже горизонта звёзд нет: там земля.
+      if (py > h) continue;
       // Верхние звёзды — самые яркие, нижние гаснут.
       const vertical = 1 - s.y * (1 - SKY_STAR_BOTTOM_FACTOR);
       ctx.globalAlpha = Math.min(1, alpha * vertical * s.alpha);
-      ctx.fillRect(Math.round(x + s.x * w), Math.round(y + s.y * fieldH), size, size);
+      drawSpark(px, py, s.size, s.rot);
     }
     ctx.globalAlpha = 1;
+  }
+
+  // Четырёхконечная «искра»: четыре острых луча и вогнутые стороны между
+  // ними. Стороны — квадратичные кривые: их контрольная точка сведена к
+  // центру, поэтому силуэт втягивается внутрь и лучи получаются острыми
+  // (SKY_STAR_PINCH = 1 — самые острые, 0 — ромб с прямыми сторонами).
+  // Вращение — случайное: у каждой звёзды свой наклон лучей.
+  function drawSpark(cx, cy, r, rot) {
+    const cos = Math.cos(rot);
+    const sin = Math.sin(rot);
+    // Точка в локальных координатах → на экран (локальные оси повёрнуты).
+    const px = (ux, uy) => cx + (ux * cos - uy * sin) * r;
+    const py = (ux, uy) => cy + (ux * sin + uy * cos) * r;
+    // Контрольные точки сторон: середина стороны, сведённая к центру.
+    const k = 1 - SKY_STAR_PINCH;
+    const c1 = 0.5 * k;
+    const c2 = 0.5 * k;
+    ctx.beginPath();
+    ctx.moveTo(px(0, -1), py(0, -1));
+    ctx.quadraticCurveTo(px(c1, -c2), py(c1, -c2), px(1, 0), py(1, 0));
+    ctx.quadraticCurveTo(px(c1, c2), py(c1, c2), px(0, 1), py(0, 1));
+    ctx.quadraticCurveTo(px(-c1, c2), py(-c1, c2), px(-1, 0), py(-1, 0));
+    ctx.quadraticCurveTo(px(-c1, -c2), py(-c1, -c2), px(0, -1), py(0, -1));
+    ctx.closePath();
+    ctx.fill();
   }
 
   function drawHorizonSky(cam) {
@@ -562,7 +700,6 @@ window.Jumper = window.Jumper || {};
     // прозрачнее, и сквозь них проступает тёмное небо; пока шарик у земли,
     // полосы непрозрачные и подложку не видно. Постоянная отрисовка убирает
     // мигание фона при отскоке.
-    const darkBottom = Math.min(bottomY, starts[SKY_DARK_BANDS]);
     ctx.fillStyle = COLOR_SKY_DARK;
     ctx.fillRect(0, 0, world.screenW, bottomY);
 
@@ -598,9 +735,11 @@ window.Jumper = window.Jumper || {};
 
     // Звёзды — поверх полос градиента: их видно всегда, и у самой земли
     // тоже, где тёмное небо ещё не проступило. Яркость зависит от высоты
-    // шарика, а верхние звёзды всегда ярче нижних.
-    if (darkBottom > 0) {
-      drawSkyStars(0, 0, world.screenW, darkBottom, rise);
+    // шарика, а верхние звёзды всегда ярче нижних. Позиции звёзд — доли
+    // экрана: они неподвижны, двигается только яркость. Ниже горизонта
+    // звёзд нет — там земля.
+    if (bottomY > 0) {
+      drawSkyStars(0, 0, world.screenW, bottomY, rise);
     }
     ctx.globalAlpha = 1;
   }
@@ -640,6 +779,37 @@ window.Jumper = window.Jumper || {};
     g.addColorStop(1, hexToRgba(COLOR_GROUND_LIQUID, GROUND_LIQUID_ALPHA_BOTTOM * dark));
     ctx.fillStyle = g;
     ctx.fillRect(camX, groundTop, viewW, viewH - groundTop);
+
+    // Горизонтальные полосы на земле: они лежат поверх заливки, поэтому
+    // гаснут вместе с ней (земля потемнела — значит, и полосы бледнее).
+    drawGroundStripes(camX, groundTop, viewW, viewH, dark);
+  }
+
+  // Горизонтальные фиолетовые полосы на земле (режим Liquid Glass). Они
+  // идут по всей ширине кадра и читаются как пол: у горизонта полосы идут
+  // чаще, у нижнего края экрана разбегаются (перспектива). Расстояние от
+  // горизонта падает как 1/глубина — так же, как у линий сетки, которые
+  // сходятся к горизонту.
+  function drawGroundStripes(camX, groundTop, viewW, viewH, dark) {
+    const height = viewH - groundTop;
+    if (height <= 0) return;
+    ctx.save();
+    ctx.fillStyle = GROUND_STRIPE_COLOR;
+    for (let i = 0; i < GROUND_STRIPE_COUNT; i++) {
+      // Глубина полосы: чем дальше от зрителя, тем ближе к горизонту.
+      const depth = Math.pow(GROUND_STRIPE_STEP, GROUND_STRIPE_COUNT - 1 - i);
+      const y = groundTop + height / depth;
+      if (y > viewH) continue;
+      // У горизонта полосы бледнее: там они идут чаще, и без этого
+      // превращались бы в сплошную полосу.
+      const near = i / Math.max(1, GROUND_STRIPE_COUNT - 1);
+      const alpha = GROUND_STRIPE_ALPHA * dark * (0.35 + 0.65 * near);
+      if (alpha <= 0.01) continue;
+      ctx.globalAlpha = alpha;
+      ctx.fillRect(camX, y, viewW, GROUND_STRIPE_WIDTH);
+    }
+    ctx.globalAlpha = 1;
+    ctx.restore();
   }
 
   // Положение полос шкалы высоты на экране (в мировых координатах): верх и
@@ -1227,11 +1397,16 @@ window.Jumper = window.Jumper || {};
   const WALL_CORNER_COLOR = typeof Jumper.config.WALL_CORNER_COLOR === 'string'
     ? Jumper.config.WALL_CORNER_COLOR
     : '#33c9ff';
+  // Тон самых верхних блоков стены: над ними пусто, поэтому верх стены
+  // красится в свой цвет, а не в тон открытого края.
+  const WALL_TOP_COLOR = typeof Jumper.config.WALL_TOP_COLOR === 'string'
+    ? Jumper.config.WALL_TOP_COLOR
+    : '#be5af3';
   // Верхняя половина блоков самого светлого тона (открытый край, над ними
   // нет блоков) дополнительно красится этим цветом.
   const WALL_TOP_HALF_COLOR = typeof Jumper.config.WALL_TOP_HALF_COLOR === 'string'
     ? Jumper.config.WALL_TOP_HALF_COLOR
-    : '#ffe8b6';
+    : '#ff8223';
   // Минимальная прозрачность стены: столько остаётся от блока в глубине
   // кладки, где пустой клетки рядом нет.
   const WALL_MIN_ALPHA = typeof Jumper.config.WALL_MIN_ALPHA === 'number'
@@ -1297,11 +1472,22 @@ window.Jumper = window.Jumper || {};
 
   // Оттенок клетки по близости к краю кладки: открытый край, полоса под
   // крышей, угловой блок, а всё остальное — базовый цвет.
-  function wallCellColor(depth, corner, covered, isEdge) {
+  // isTop — клетка на самом верху стены (над ней пусто): у неё свой тон.
+  function wallCellColor(depth, corner, covered, isEdge, isTop) {
     if (!isEdge) return WALL_BASE_COLOR;
     if (corner) return WALL_CORNER_COLOR;
+    if (isTop) return WALL_TOP_COLOR;
     if (covered) return WALL_COVERED_COLOR;
     return WALL_EDGE_COLOR;
+  }
+
+  // Карта «сколько блоков над блоком»: по ней видно самые верхние блоки
+  // стены — те, над которыми в той же колонке пусто. Из старого кэша
+  // utils.js её может не быть — тогда верх стены красится как обычный
+  // открытый край.
+  function wallAboveMap() {
+    if (typeof Jumper.utils.wallAboveCount !== 'function') return null;
+    return Jumper.utils.wallAboveCount();
   }
 
   // Цвета клеток юнита: те же, что у обычных блоков стены, — по близости
@@ -1325,6 +1511,9 @@ window.Jumper = window.Jumper || {};
     const coveredMap = typeof Jumper.utils.wallCovered === 'function'
       ? Jumper.utils.wallCovered()
       : null;
+    // Карта «сколько блоков над блоком»: по ней видно самые верхние
+    // клетки юнита — над ними в этой колонке пусто.
+    const aboveMap = wallAboveMap();
     const palette = wallPaletteFor();
     // Клетки одного оттенка и прозрачности собираются в группы: одна
     // заливка на группу.
@@ -1338,12 +1527,15 @@ window.Jumper = window.Jumper || {};
         const i = row * cols + col;
         const d = inside && depth ? (depth[i] || 0) : 0;
         const isEdge = d === 1;
+        // Самая верхняя клетка юнита: над ней в этой колонке пусто.
+        const isTop = !!(inside && aboveMap && aboveMap[i] === 0);
         // Оттенок по близости к краю, прозрачность — по глубине кладки.
         const color = wallCellColor(
           d,
           isEdge && cornerMap && cornerMap[i],
           isEdge && coveredMap && coveredMap[i],
-          isEdge
+          isEdge,
+          isTop
         );
         const alpha = inside && depth ? wallAlphaAt(palette, d) : 1;
         const key = color + '|' + alpha;
@@ -1384,17 +1576,17 @@ window.Jumper = window.Jumper || {};
     const cell = world.cell;
     const radius = unitCornerRadius(unit);
 
-    // Импульс от удара: юнит проседает вниз и возвращается, а счётчик
-    // жизней держит прежнее значение и обновляется только после возврата.
-    // Если импульса нет (в том числе старый utils.js из кэша), счётчик
-    // показывает текущие жизни сразу.
+    // Импульс от удара: юнит сдвигается вниз целиком и возвращается, а
+    // счётчик жизней держит прежнее значение и обновляется только после
+    // возврата. Если импульса нет (в том числе старый utils.js из кэша),
+    // счётчик показывает текущие жизни сразу.
     let shownLives = unit.lives;
-    let hitShift = 0;
+    let ownShift = 0;
     const hitAt = typeof unit.hitAnimAt === 'number' ? unit.hitAnimAt : -1;
     if (hitAt >= 0) {
       const age = ui.nowMs - hitAt;
       if (age >= 0 && age < UNIT_HIT_ANIM_MS) {
-        hitShift = unitHitShift(age / UNIT_HIT_ANIM_MS, cell);
+        ownShift = unitHitShift(age / UNIT_HIT_ANIM_MS);
         if (typeof unit.shownLives === 'number') shownLives = unit.shownLives;
       } else if (age >= UNIT_HIT_ANIM_MS) {
         // Импульс закончился: юнит вернулся на место, обновляем счётчик.
@@ -1410,11 +1602,12 @@ window.Jumper = window.Jumper || {};
       shownLives = unit.lives;
     }
 
-    // Импульс: верх юнита уходит вниз, а высота уменьшается на то же
-    // смещение — нижний край остаётся на месте и не наезжает на блок под
-    // юнитом.
-    const height = unit.height - hitShift;
-    const heightRatio = unit.height > 0 ? height / unit.height : 1;
+    // Сдвиг от удара: сам юнит опускается на два промежутка, а если под
+    // ним ударили соседа сверху — на один (как блок под ним). Высота при
+    // этом не меняется: юнит сдвигается целиком, без сжатия.
+    const pushedShift = hitPushedUnits ? (hitPushedUnits.get(unit) || 0) : 0;
+    const hitShift = Math.max(ownShift, pushedShift);
+    const height = unit.height;
     const y = unit.y + cam + hitShift;
 
     // Оттенок юнита — как у стены: по близости к краю кладки и по
@@ -1436,23 +1629,21 @@ window.Jumper = window.Jumper || {};
     for (const group of shade.groups) {
       ctx.beginPath();
       for (const rect of group.rects) {
-        const ry = unit.y + hitShift + (rect.y - unit.y) * heightRatio;
-        ctx.rect(rect.x, ry + cam, rect.w, rect.h * heightRatio);
+        ctx.rect(rect.x, rect.y + hitShift + cam, rect.w, rect.h);
       }
       ctx.globalAlpha = group.alpha;
       ctx.fillStyle = group.color;
       ctx.fill();
     }
     // Верхняя половина клеток самого светлого тона (над ними нет блоков)
-    // дополнительно красится тёплым цветом WALL_TOP_HALF_COLOR. Юнит уже
-    // обрезан по скруглённому контуру, поэтому половина клетки — просто
-    // верхняя половина её прямоугольника.
+    // и самых верхних клеток юнита дополнительно красится тёплым цветом
+    // WALL_TOP_HALF_COLOR. Юнит уже обрезан по скруглённому контуру,
+    // поэтому половина клетки — просто верхняя половина её прямоугольника.
     for (const group of shade.groups) {
-      if (group.color !== WALL_EDGE_COLOR) continue;
+      if (group.color !== WALL_EDGE_COLOR && group.color !== WALL_TOP_COLOR) continue;
       ctx.beginPath();
       for (const rect of group.rects) {
-        const ry = unit.y + hitShift + (rect.y - unit.y) * heightRatio;
-        ctx.rect(rect.x, ry + cam, rect.w, rect.h * heightRatio / 2);
+        ctx.rect(rect.x, rect.y + hitShift + cam, rect.w, rect.h / 2);
       }
       ctx.globalAlpha = 1;
       ctx.fillStyle = WALL_TOP_HALF_COLOR;
@@ -1485,8 +1676,8 @@ window.Jumper = window.Jumper || {};
       for (let k = 1; k < unit.size; k++) {
         ctx.moveTo(unit.x + k * cell, y);
         ctx.lineTo(unit.x + k * cell, y + height);
-        ctx.moveTo(unit.x, y + k * cell * heightRatio);
-        ctx.lineTo(unit.x + unit.width, y + k * cell * heightRatio);
+        ctx.moveTo(unit.x, y + k * cell);
+        ctx.lineTo(unit.x + unit.width, y + k * cell);
       }
       ctx.stroke();
     }
@@ -1694,6 +1885,10 @@ window.Jumper = window.Jumper || {};
     const coveredMap = typeof Jumper.utils.wallCovered === 'function'
       ? Jumper.utils.wallCovered()
       : null;
+    // Карта «сколько блоков над блоком»: по ней видно самые верхние
+    // блоки стены — те, над которыми в той же колонке пусто. У них свой
+    // тон (см. wallCellColor).
+    const aboveMap = wallAboveMap();
     // Карта одиноких блоков: пересчитывается только при изменении стены.
     const lonely = Jumper.utils.lonelyMap();
     // Карта одиночных клеток: обычные блоки 1×1 по сетке. По ней
@@ -1736,11 +1931,14 @@ window.Jumper = window.Jumper || {};
       // Оттенок — по близости к краю кладки.
       const d = depth ? (depth[i] || 0) : 0;
       const isEdge = d === 1;
+      // Самый верх стены: над блоком в этой колонке пусто.
+      const isTop = !!(aboveMap && aboveMap[i] === 0);
       const color = wallCellColor(
         d,
         isEdge && cornerMap && cornerMap[i],
         isEdge && coveredMap && coveredMap[i],
-        isEdge
+        isEdge,
+        isTop
       );
       // Прозрачность — по глубине клетки: чем дальше ближайшая пустая
       // клетка, тем прозрачнее блок.
@@ -1764,28 +1962,32 @@ window.Jumper = window.Jumper || {};
       ctx.beginPath();
       for (const b of group.blocks) {
         blockPart(b, cell, cols, topY, single, radius);
-        addStripRect(b.x, b.y + cam, partW, b.height, partL, partR);
+        const shift = blockPushShift(b, cell, topY, cols);
+        addStripRect(b.x, b.y + cam + shift, partW, b.height, partL, partR);
       }
       ctx.globalAlpha = group.alpha;
       ctx.fillStyle = group.color;
       ctx.fill();
       // Верхняя половина блоков самого светлого тона (открытый край — над
-      // ними нет блоков) дополнительно красится в WALL_TOP_HALF_COLOR.
+      // ними нет блоков) и самых верхних блоков стены дополнительно
+      // красится в WALL_TOP_HALF_COLOR.
       // Половина берётся по форме серии: сначала обрезаем по верхней
       // половине клеток, потом заливаем ту же фигуру — скругления
       // сохраняются.
-      if (group.color === WALL_EDGE_COLOR) {
+      if (group.color === WALL_EDGE_COLOR || group.color === WALL_TOP_COLOR) {
         ctx.save();
         ctx.beginPath();
         for (const b of group.blocks) {
           blockPart(b, cell, cols, topY, single, radius);
-          ctx.rect(b.x, b.y + cam, partW, b.height / 2);
+          const shift = blockPushShift(b, cell, topY, cols);
+          ctx.rect(b.x, b.y + cam + shift, partW, b.height / 2);
         }
         ctx.clip();
         ctx.beginPath();
         for (const b of group.blocks) {
           blockPart(b, cell, cols, topY, single, radius);
-          addStripRect(b.x, b.y + cam, partW, b.height, partL, partR);
+          const shift = blockPushShift(b, cell, topY, cols);
+          addStripRect(b.x, b.y + cam + shift, partW, b.height, partL, partR);
         }
         ctx.globalAlpha = 1;
         ctx.fillStyle = WALL_TOP_HALF_COLOR;
@@ -1804,7 +2006,8 @@ window.Jumper = window.Jumper || {};
       ctx.beginPath();
       for (const b of list) {
         blockPart(b, cell, cols, topY, single, radius);
-        addStripRect(b.x, b.y + cam, partW, b.height, partL, partR);
+        const shift = blockPushShift(b, cell, topY, cols);
+        addStripRect(b.x, b.y + cam + shift, partW, b.height, partL, partR);
       }
       ctx.fillStyle = durableColor(hp);
       ctx.fill();
@@ -1819,9 +2022,10 @@ window.Jumper = window.Jumper || {};
       ctx.beginPath();
       for (const b of lonelyBlocks) {
         if (!lonelyEdge(b, cell, cols, topY, single, radius, viewL)) continue;
+        const shift = blockPushShift(b, cell, topY, cols);
         addStripRect(
           edgeX + 0.5,
-          b.y + cam + 0.5,
+          b.y + cam + 0.5 + shift,
           edgeW - 1,
           b.height - 1,
           edgeL,
@@ -1839,7 +2043,8 @@ window.Jumper = window.Jumper || {};
         if (b.appearAt && now < b.appearAt) continue;
         if (!infectedSet.has(b)) continue;
         blockPart(b, cell, cols, topY, single, radius);
-        addStripRect(b.x, b.y + cam, partW, b.height, partL, partR);
+        const shift = blockPushShift(b, cell, topY, cols);
+        addStripRect(b.x, b.y + cam + shift, partW, b.height, partL, partR);
       }
       ctx.fillStyle = COLOR_INFECTED;
       ctx.fill();
@@ -1891,7 +2096,8 @@ window.Jumper = window.Jumper || {};
       ctx.beginPath();
       for (const b of list) {
         blockPart(b, cell, cols, topY, single, radius);
-        addStripRect(b.x, b.y + cam, partW, b.height, partL, partR);
+        const shift = blockPushShift(b, cell, topY, cols);
+        addStripRect(b.x, b.y + cam + shift, partW, b.height, partL, partR);
       }
       ctx.fill();
     }
@@ -2264,8 +2470,9 @@ window.Jumper = window.Jumper || {};
     // Ореол — **средняя** полоса: шире тонкого ядра, но уже шлейфа, поэтому
     // рисуется **поверх** шлейфа — иначе он прятался бы под ним и не был
     // виден. Включается **позже по времени падения**: когда сила струи
-    // перевалит порог, и дальше **не гаснет вместе со спрайтом**: сила
-    // запоминается и держится, пока жив след.
+    // перевалит порог, появляется сразу с половинной прозрачностью, за
+    // TRAIL_HALO_DELAY_MS набирает текущую, и дальше **не гаснет вместе со
+    // спрайтом**: сила запоминается и держится, пока жив след.
     const midAlpha = backBurn.img ? trailHalo : 0;
     if (TRAIL_MID_WIDTH_RATIO > 0 && midAlpha > 0.01) {
       drawTrailHalo(cam, n, midAlpha);
@@ -2760,26 +2967,29 @@ window.Jumper = window.Jumper || {};
   const backBurnSmall = { img: null, loading: false, failed: false, strength: 0 };
   // Ореол хвоста (средняя полоса): включается **позже по времени падения** —
   // когда сила большой фигуры струи перевалит порог TRAIL_HALO_MIN_STRENGTH.
-  // Дальше **не гаснет вместе со спрайтами** — держит набранную силу и
-  // постепенно затухает сам. Обнуляется, когда след кончился.
+  // Появляется сразу с половинной прозрачностью и за TRAIL_HALO_DELAY_MS
+  // набирает текущую. Дальше **не гаснет вместе со спрайтами** — держит
+  // набранную силу и постепенно затухает сам. Обнуляется, когда след кончился.
   let trailHalo = 0;
   let trailHaloAt = 0;
-  // История силы ореола: ореол отстаёт от струи на TRAIL_HALO_DELAY_MS —
-  // показывает ту силу, что была на задержку раньше. Поэтому появляется
-  // он позже, чем разгорелась струя. Два массива — без объектов на кадр.
-  const trailHaloTimes = [];
-  const trailHaloValues = [];
+  // Сколько миллисекунд ореол уже разгоняется от половины к полной силе.
+  let trailHaloRamp = 0;
+  let trailHaloActive = false;
   // Затухание ореола: доля силы через секунду после исчезновения спрайтов.
   const TRAIL_HALO_FADE = Jumper.config.TRAIL_HALO_FADE || 0.03;
   // Порог по силе струи: ниже него ореол не включается вовсе — так он
   // появляется позже по времени падения. Сила ореола считается от порога:
   // 0 на пороге, 1 при полной струе.
   const TRAIL_HALO_MIN_STRENGTH = Jumper.config.TRAIL_HALO_MIN_STRENGTH || 0.45;
-  // Задержка ореола (мс): столько ореол отстаёт от струи. Читается с
-  // запасом: из старого кэша config.js её может не быть (смешанный кэш).
+  // Разгон ореола (мс): за столько ореол набирает текущую прозрачность от
+  // половинной. Читается с запасом: из старого кэша config.js его может не быть.
   const TRAIL_HALO_DELAY_MS = Jumper.config.TRAIL_HALO_DELAY_MS != null
     ? Jumper.config.TRAIL_HALO_DELAY_MS
-    : 1000;
+    : 50;
+  // Стартовая доля прозрачности ореола при появлении (1/2). Тоже с запасом.
+  const TRAIL_HALO_START_FACTOR = Jumper.config.TRAIL_HALO_START_FACTOR != null
+    ? Jumper.config.TRAIL_HALO_START_FACTOR
+    : 0.5;
   // Где у ореола самая широкая точка: **абсолютное расстояние от центра
   // шара** (в радиусах шара), а не доля пути по следу — иначе на длинном
   // реальном следе вершина уезжала далеко от шара. Там же самый яркий
@@ -2916,10 +3126,10 @@ window.Jumper = window.Jumper || {};
     // Ореол хвоста: включается **позже по времени падения** — когда сила
     // большой фигуры струи перевалит порог. Ниже порога ореола нет вовсе,
     // поэтому он не мигает в начале падения. Сила ореола считается от
-    // порога (0 на пороге, 1 при полной струе) и показывается с задержкой
-    // TRAIL_HALO_DELAY_MS — то есть ореол появляется позже, чем разгорелась
-    // струя. После исчезновения спрайтов — постепенное затухание по
-    // времени, а не пропадание разом.
+    // порога (0 на пороге, 1 при полной струе) и **появляется без
+    // задержки** — сразу с половинной прозрачностью, а за
+    // TRAIL_HALO_DELAY_MS набирает текущую. После исчезновения спрайтов —
+    // постепенное затухание по времени, а не пропадание разом.
     // След кончился — ореол сбрасывается, и в следующем падении включится
     // заново.
     const now = ui.nowMs;
@@ -2927,8 +3137,8 @@ window.Jumper = window.Jumper || {};
     trailHaloAt = now;
     if (ui.trailCount === 0) {
       trailHalo = 0;
-      trailHaloTimes.length = 0;
-      trailHaloValues.length = 0;
+      trailHaloRamp = 0;
+      trailHaloActive = false;
     } else {
       // Сырая сила ореола: по силе струи, от порога.
       let rawTarget = 0;
@@ -2937,23 +3147,27 @@ window.Jumper = window.Jumper || {};
           / (1 - TRAIL_HALO_MIN_STRENGTH);
         if (rawTarget > 1) rawTarget = 1;
       }
-      // Ореол отстаёт от струи на TRAIL_HALO_DELAY_MS: показывается та
-      // сила, что была на задержку раньше, поэтому ореол появляется
-      // позже, чем разгорелась струя. История — по кадрам; из неё берётся
-      // самое старое значение, что ещё не «свежее» задержки.
-      trailHaloTimes.push(now);
-      trailHaloValues.push(rawTarget);
-      const wanted = now - TRAIL_HALO_DELAY_MS;
-      // Старое отбрасываем, но одно значение «до задержки» оставляем:
-      // без него задержанной силы не будет.
-      while (trailHaloTimes.length > 1 && trailHaloTimes[1] <= wanted) {
-        trailHaloTimes.shift();
-        trailHaloValues.shift();
-      }
-      const haloTarget = trailHaloTimes[0] <= wanted ? trailHaloValues[0] : 0;
-      if (haloTarget > trailHalo) {
-        trailHalo = haloTarget;
+      if (rawTarget > 0) {
+        // Разгон начинается с первого кадра появления ореола (в нём ещё 0):
+        // стартовая доля — половина, к TRAIL_HALO_DELAY_MS — полная.
+        if (!trailHaloActive) {
+          trailHaloActive = true;
+          trailHaloRamp = 0;
+        } else {
+          trailHaloRamp += dt;
+        }
+        const ramp = TRAIL_HALO_DELAY_MS > 0
+          ? Math.min(1, trailHaloRamp / TRAIL_HALO_DELAY_MS)
+          : 1;
+        const factor = TRAIL_HALO_START_FACTOR
+          + (1 - TRAIL_HALO_START_FACTOR) * ramp;
+        const target = rawTarget * factor;
+        if (target >= trailHalo) trailHalo = target;
+        else trailHalo *= Math.pow(TRAIL_HALO_FADE, dt / 1000);
       } else {
+        // Струя пропала — разгон сбрасывается, ореол плавно гаснет.
+        trailHaloRamp = 0;
+        trailHaloActive = false;
         trailHalo *= Math.pow(TRAIL_HALO_FADE, dt / 1000);
       }
     }
@@ -3909,6 +4123,7 @@ window.Jumper = window.Jumper || {};
     drawGroundGrid(cam, camX);
     drawMapEdges(camX);
     drawIslands(cam);
+    prepareHitAnim();
     drawUnits(cam);
     drawBlocks(cam);
     drawUnitGhosts(cam);
