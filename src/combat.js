@@ -66,15 +66,23 @@ window.Jumper = window.Jumper || {};
       return dx * dx + dy * dy <= 1;
     };
 
+    const now = ui.nowMs;
     for (const b of level.blocks) {
       // Клетка составного юнита подсвечивается вместе с юнитом.
       if (b.unit) {
-        if (inside(b.x + b.width / 2, b.y + b.height / 2)) flashTarget(b.unit);
+        // Юнит с запасом жизней вспыхивает, только если удар снял ему
+        // жизни: край зоны без урона его не подсвечивает.
+        if (b.unit.damageFrame === now
+          && inside(b.x + b.width / 2, b.y + b.height / 2)) flashTarget(b.unit);
         continue;
       }
+      // Прочный блок с энергией — тоже только если ему нанесён урон.
+      const hp = b.hp === undefined ? 1 : b.hp;
+      if (hp > 1 && b.damageFrame !== now) continue;
       if (inside(b.x + b.width / 2, b.y + b.height / 2)) flashTarget(b);
     }
     for (const unit of level.units) {
+      if (unit.damageFrame !== now) continue;
       if (inside(unit.x + unit.width / 2, unit.y + unit.height / 2)) flashTarget(unit);
     }
   }

@@ -24,6 +24,12 @@ window.Jumper = window.Jumper || {};
   } = Jumper.config;
   const { world, level, fx, ui, ball } = Jumper.state;
 
+  // Длительность импульса от удара: читается с запасом из старого кэша
+  // config.js (смешанный кэш — см. AGENTS.md).
+  const UNIT_HIT_ANIM_MS = typeof Jumper.config.UNIT_HIT_ANIM_MS === 'number'
+    ? Jumper.config.UNIT_HIT_ANIM_MS
+    : 340;
+
   // Размер клетки сетки блоков: он считается от физики прыжков при
   // построении мира и дальше не меняется.
   const cellSize = () => world.cell;
@@ -253,6 +259,36 @@ window.Jumper = window.Jumper || {};
     };
   }
 
+  // «Призрак» юнита для добивающего удара: распад и удаление клеток
+  // срабатывают сразу (механика не меняется), но на экране старый юнит
+  // ещё проигрывает импульс со старым счётчиком, а дети появляются после
+  // его возврата (см. appearAt ниже и render.js).
+  function spawnUnitGhost(unit, now) {
+    if (!fx.unitGhosts) fx.unitGhosts = [];
+    fx.unitGhosts.push({
+      id: unit.id,
+      col: unit.col,
+      row: unit.row,
+      size: unit.size,
+      x: unit.x,
+      y: unit.y,
+      width: unit.width,
+      height: unit.height,
+      lives: unit.lives,
+      maxLives: unit.maxLives,
+      shownLives: unit.lives,
+      hitAnimAt: now,
+      flashUntil: now + UNIT_FLASH_MS,
+      flashYellowUntil: unit.flashYellowUntil || 0,
+      shadeVersion: -1,
+      shade: null,
+    });
+    // Старый render.js из кэша призраков не рисует и не чистит — не копим их.
+    if (fx.unitGhosts.length > 64) {
+      fx.unitGhosts.splice(0, fx.unitGhosts.length - 64);
+    }
+  }
+
   // Применяет урон попавшим юнитам. Урон идёт по юниту: сколько клеток
   // накрыл удар, столько жизней снимается. Юнит, у которого жизни
   // кончились, распадается на детей — его клетки заменяются клетками
@@ -266,6 +302,8 @@ window.Jumper = window.Jumper || {};
     let destroyed = 0;
     let damaged = 0;
     let changed = false;
+    // Дети распавшихся юнитов показываются после импульса родителя.
+    const appearAt = ui.nowMs + UNIT_HIT_ANIM_MS;
 
     // Юниты, которые распадаются на детей.
     const split = [];
@@ -288,6 +326,9 @@ window.Jumper = window.Jumper || {};
 
       const amount = hit.cells * dmg;
       if (amount >= unit.lives) {
+        // Добивающий удар тоже проигрывает импульс: старый юнит остаётся
+        // на экране «призраком», а дети появляются после его возврата.
+        spawnUnitGhost(unit, ui.nowMs);
         split.push(unit);
         continue;
       }
@@ -340,6 +381,7 @@ window.Jumper = window.Jumper || {};
       const composite = [];
       const singles = [];
       for (const child of children) {
+        child.appearAt = appearAt;
         if (child.size > 1) composite.push(child);
         else singles.push(child);
       }
@@ -359,6 +401,7 @@ window.Jumper = window.Jumper || {};
           hp: 1,
           maxHp: 1,
           flashYellowUntil: 0,
+          appearAt,
         });
       }
     }

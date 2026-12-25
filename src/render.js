@@ -1265,6 +1265,9 @@ window.Jumper = window.Jumper || {};
   function drawUnit(unit, cam) {
     const tier = UNIT_BY_SIZE.get(unit.size);
     if (!tier) return;
+    // Дети разрушенного юнита появляются после того, как отыграет импульс
+    // родителя. Из старого utils.js поля нет — рисуем сразу.
+    if (unit.appearAt && ui.nowMs < unit.appearAt) return;
     const cell = world.cell;
     const radius = unitCornerRadius(unit);
 
@@ -1294,6 +1297,11 @@ window.Jumper = window.Jumper || {};
       shownLives = unit.lives;
     }
 
+    // Импульс: верх юнита уходит вниз, а высота уменьшается на то же
+    // смещение — нижний край остаётся на месте и не наезжает на блок под
+    // юнитом.
+    const height = unit.height - hitShift;
+    const heightRatio = unit.height > 0 ? height / unit.height : 1;
     const y = unit.y + cam + hitShift;
 
     // Оттенок серого задаёт размер юнита: чем он крупнее, тем темнее.
@@ -1302,10 +1310,10 @@ window.Jumper = window.Jumper || {};
     const shade = unitShade(unit);
     ctx.save();
     ctx.beginPath();
-    addBlockRect(unit.x, y, unit.width, unit.height, radius);
+    addBlockRect(unit.x, y, unit.width, height, radius);
     ctx.clip();
     ctx.fillStyle = shadeColor(tier.fill, 1);
-    ctx.fillRect(unit.x, y, unit.width, unit.height);
+    ctx.fillRect(unit.x, y, unit.width, height);
 
     // Поверх подложки — клетки юнита со своим оттенком по глубине:
     // так затенение видно внутри юнита, а не только на его краю.
@@ -1313,7 +1321,8 @@ window.Jumper = window.Jumper || {};
       if (group.factor >= 1) continue;
       ctx.beginPath();
       for (const rect of group.rects) {
-        ctx.rect(rect.x, rect.y + cam + hitShift, rect.w, rect.h);
+        const ry = unit.y + hitShift + (rect.y - unit.y) * heightRatio;
+        ctx.rect(rect.x, ry + cam, rect.w, rect.h * heightRatio);
       }
       ctx.fillStyle = shadeColor(tier.fill, group.factor);
       ctx.fill();
@@ -1330,7 +1339,7 @@ window.Jumper = window.Jumper || {};
         unit.x + inset,
         y + inset,
         unit.width - UNIT_EDGE_WIDTH,
-        unit.height - UNIT_EDGE_WIDTH,
+        height - UNIT_EDGE_WIDTH,
         Math.max(0, radius - inset)
       );
       ctx.stroke();
@@ -1343,9 +1352,9 @@ window.Jumper = window.Jumper || {};
       ctx.beginPath();
       for (let k = 1; k < unit.size; k++) {
         ctx.moveTo(unit.x + k * cell, y);
-        ctx.lineTo(unit.x + k * cell, y + unit.height);
-        ctx.moveTo(unit.x, y + k * cell);
-        ctx.lineTo(unit.x + unit.width, y + k * cell);
+        ctx.lineTo(unit.x + k * cell, y + height);
+        ctx.moveTo(unit.x, y + k * cell * heightRatio);
+        ctx.lineTo(unit.x + unit.width, y + k * cell * heightRatio);
       }
       ctx.stroke();
     }
@@ -1354,7 +1363,7 @@ window.Jumper = window.Jumper || {};
     // Вспышка после удара.
     if (unit.flashUntil > ui.nowMs) {
       ctx.beginPath();
-      addBlockRect(unit.x, y, unit.width, unit.height, radius);
+      addBlockRect(unit.x, y, unit.width, height, radius);
       ctx.fillStyle = UNIT_FLASH_COLOR;
       ctx.fill();
     }
@@ -1366,7 +1375,7 @@ window.Jumper = window.Jumper || {};
       const t = (unit.flashYellowUntil - ui.nowMs) / FLASH_LIFE_MS;
       ctx.globalAlpha = FLASH_YELLOW_ALPHA * Math.max(0, Math.min(1, t));
       ctx.beginPath();
-      addBlockRect(unit.x, y, unit.width, unit.height, radius);
+      addBlockRect(unit.x, y, unit.width, height, radius);
       ctx.fillStyle = FLASH_YELLOW_COLOR;
       ctx.fill();
       ctx.globalAlpha = 1;
@@ -1400,7 +1409,7 @@ window.Jumper = window.Jumper || {};
     }
 
     const cx = unit.x + unit.width / 2;
-    const cy = y + unit.height / 2;
+    const cy = y + height / 2;
     // Точное центрирование: цифра встаёт по центру блока, а не по
     // базовой линии шрифта. Замер берём у самой надписи — по её чернилам.
     const ascent = metrics.actualBoundingBoxAscent || fontSize * 0.72;
@@ -1434,6 +1443,28 @@ window.Jumper = window.Jumper || {};
     for (const unit of level.units) {
       if (unit.x + unit.width < viewL || unit.x > viewR) continue;
       drawUnit(unit, cam);
+    }
+  }
+
+  // «Призрак» юнита, разрушенного добивающим ударом: механика распада уже
+  // сработала, а на экране старый юнит ещё проигрывает импульс со старым
+  // счётчиком. После возврата призрак исчезает и появляются его дети.
+  // Список создаёт utils.js; из старого кэша его может не быть.
+  function drawUnitGhosts(cam) {
+    const list = fx.unitGhosts;
+    if (!list || list.length === 0) return;
+    const cell = Jumper.utils.cellSize();
+    const viewL = world.cameraX - cell;
+    const viewR = world.cameraX + world.canvasW + cell;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const ghost = list[i];
+      const age = ui.nowMs - ghost.hitAnimAt;
+      if (age < 0 || age >= UNIT_HIT_ANIM_MS) {
+        list.splice(i, 1);
+        continue;
+      }
+      if (ghost.x + ghost.width < viewL || ghost.x > viewR) continue;
+      drawUnit(ghost, cam);
     }
   }
 
@@ -1539,6 +1570,7 @@ window.Jumper = window.Jumper || {};
     const cols = Jumper.utils.colsCount();
     const topY = world.groundTopY;
     const radius = stripCornerRadius();
+    const now = ui.nowMs;
 
     for (let i = 0; i < durableGroups.length; i++) durableGroups[i].length = 0;
     for (let i = 0; i < depthGroups.length; i++) depthGroups[i].length = 0;
@@ -1555,6 +1587,8 @@ window.Jumper = window.Jumper || {};
       if (b.x + b.width < viewL || b.x > viewR) continue;
       // Клетки составных юнитов рисуются вместе с юнитом, а не отдельно.
       if (b.unit) continue;
+      // Дети разрушенного юнита появляются после импульса родителя.
+      if (b.appearAt && now < b.appearAt) continue;
       if (infectedSet && infectedSet.has(b)) continue;
       const hp = b.hp === undefined ? 1 : b.hp;
       if (hp > 1) {
@@ -1672,6 +1706,7 @@ window.Jumper = window.Jumper || {};
       for (const b of level.blocks) {
         if (b.x + b.width < viewL || b.x > viewR) continue;
         if (b.unit) continue;
+        if (b.appearAt && now < b.appearAt) continue;
         if (!infectedSet.has(b)) continue;
         blockPart(b, cell, cols, topY, single, radius);
         addStripRect(b.x, b.y + cam, partW, b.height, partL, partR);
@@ -1710,6 +1745,7 @@ window.Jumper = window.Jumper || {};
 
     for (const b of level.blocks) {
       if (b.unit) continue;
+      if (b.appearAt && now < b.appearAt) continue;
       if (!(b.flashYellowUntil > now)) continue;
       if (b.x + b.width < viewL || b.x > viewR) continue;
       const t = (b.flashYellowUntil - now) / FLASH_LIFE_MS;
@@ -3745,6 +3781,7 @@ window.Jumper = window.Jumper || {};
     drawIslands(cam);
     drawUnits(cam);
     drawBlocks(cam);
+    drawUnitGhosts(cam);
     drawBoxes(cam);
     Jumper.boxes.bomb.drawBomb(cam);
     drawParticles(cam);

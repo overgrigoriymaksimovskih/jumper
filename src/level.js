@@ -323,6 +323,8 @@ window.Jumper = window.Jumper || {};
     Jumper.boxes.resetOpenedStats();
     level.blocksVersion += 1;
     fx.particles = [];
+    // «Призраки» добитых юнитов не должны пережить перестройку карты.
+    if (fx.unitGhosts) fx.unitGhosts.length = 0;
     // Перестроенная карта сбрасывает и фитиль бомбы.
     fx.bomb = null;
     fx.lastStrike = null;
