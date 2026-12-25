@@ -97,11 +97,24 @@ window.Jumper = window.Jumper || {};
     ctx.closePath();
   }
 
-  // Радиус скругления в мировых пикселях: масштабируется вместе с клеткой.
-  function blockCornerRadius() {
+  // Радиус скругления углов составного юнита в мировых пикселях:
+  // масштабируется вместе с клеткой.
+  function unitCornerRadius() {
     const cell = Jumper.utils.cellSize();
     const base = Jumper.config.BASE_CELL || 17;
     return BLOCK_CORNER_RADIUS * (cell / base);
+  }
+
+  // Радиус скругления обычного блока стены: половина стороны блока.
+  // Одиночный блок 1×1 становится кругом, серия — капсулой с полукруглыми
+  // концами. Размер блока сам масштабируется с клеткой, поэтому и радиус
+  // тоже. Из старого кэша utils.js функции blockSize может не быть —
+  // тогда остаётся прежний мягкий радиус.
+  function stripCornerRadius() {
+    if (typeof Jumper.utils.blockSize === 'function') {
+      return Jumper.utils.blockSize() / 2;
+    }
+    return unitCornerRadius();
   }
 
   // --- Хвост шарика: лента-плазма ---
@@ -1241,7 +1254,7 @@ window.Jumper = window.Jumper || {};
     const tier = UNIT_BY_SIZE.get(unit.size);
     if (!tier) return;
     const y = unit.y + cam;
-    const radius = blockCornerRadius();
+    const radius = unitCornerRadius();
 
     // Оттенок серого задаёт размер юнита: чем он крупнее, тем темнее.
     // Подложка, затенение клеток, рамка и сетка обрезаются по скруглённому
@@ -1485,7 +1498,7 @@ window.Jumper = window.Jumper || {};
       : null;
     const cols = Jumper.utils.colsCount();
     const topY = world.groundTopY;
-    const radius = blockCornerRadius();
+    const radius = stripCornerRadius();
 
     for (let i = 0; i < durableGroups.length; i++) durableGroups[i].length = 0;
     for (let i = 0; i < depthGroups.length; i++) depthGroups[i].length = 0;
@@ -1647,7 +1660,7 @@ window.Jumper = window.Jumper || {};
     const cell = Jumper.utils.cellSize();
     const viewL = world.cameraX - cell;
     const viewR = world.cameraX + world.canvasW + cell;
-    const radius = blockCornerRadius();
+    const radius = stripCornerRadius();
     const cols = Jumper.utils.colsCount();
     const topY = world.groundTopY;
     // Карта одиночных клеток: по ней вспышка повторяет форму серии.
