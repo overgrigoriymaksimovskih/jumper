@@ -1194,115 +1194,57 @@ window.Jumper = window.Jumper || {};
   }
 
   // ============================================================
-  // ПОЛОСКИ СТЕНЫ: ЦВЕТ ПО РЯДУ
+  // ЦВЕТ СТЕНЫ: ТЕМНЕЕ К НИЗУ
   // ============================================================
   //
-  // Стена красится горизонтальными полосами — теми же цветами, что и полосы
-  // неба в режиме Liquid Glass, но в обратном порядке: самый верхний ряд
-  // стены — коралловый (как нижняя полоса неба у горизонта), самый нижний —
-  // тёмный индиго (как верх неба). Стена читается как отражение неба.
+  // Все блоки стены — базового цвета (маджента). Чем больше блоков
+  // стоит над блоком, тем темнее его цвет: от базового до самого
+  // тёмного — трети базового (из #ff00cc получается #550044).
   //
-  // Полоски дискретные: палитра короче поля, поэтому соседние ряды иногда
-  // делят один цвет.
+  // Сколько блоков над блоком, берётся из карты стены
+  // (Jumper.utils.wallAboveCount()): она пересчитывается при каждом
+  // изменении стены, поэтому выбитый блок сразу меняет цвет блоков под
+  // ним — над ними блоков стало меньше.
 
-  // Палитра полос стены: палитра неба в обратном порядке.
-  const WALL_BAND_COLORS = SKY_COLORS.slice().reverse();
-
-  // Место клетки в стене: по нему выбирается оттенок полосы.
-  const BAND_KIND_EDGE = 0;      // край под открытым небом
-  const BAND_KIND_COVERED = 1;   // край под крышей
-  const BAND_KIND_CORNER = 2;    // диагональный угол стены
-  const BAND_KIND_INNER = 3;     // середина стены
-  const BAND_KINDS = 4;
-
-  // Оттенки полос: из старого кэша config.js их может не быть — тогда
+  // Цвета стены: из старого кэша config.js их может не быть — тогда
   // берём те же значения отсюда (смешанный кэш, см. AGENTS.md).
-  const WALL_BAND_EDGE_LIGHT = typeof Jumper.config.WALL_BAND_EDGE_LIGHT === 'number'
-    ? Jumper.config.WALL_BAND_EDGE_LIGHT
-    : 0.18;
-  const WALL_BAND_EDGE_COVERED = typeof Jumper.config.WALL_BAND_EDGE_COVERED === 'number'
-    ? Jumper.config.WALL_BAND_EDGE_COVERED
-    : 0.06;
-  const WALL_BAND_CORNER_FACTOR = typeof Jumper.config.WALL_BAND_CORNER_FACTOR === 'number'
-    ? Jumper.config.WALL_BAND_CORNER_FACTOR
-    : 0.88;
-  const WALL_BAND_INNER_FACTOR = typeof Jumper.config.WALL_BAND_INNER_FACTOR === 'number'
-    ? Jumper.config.WALL_BAND_INNER_FACTOR
-    : 0.92;
+  const WALL_BASE_COLOR = typeof Jumper.config.WALL_BASE_COLOR === 'string'
+    ? Jumper.config.WALL_BASE_COLOR
+    : '#ff00cc';
+  const WALL_DARKEST_FACTOR = typeof Jumper.config.WALL_DARKEST_FACTOR === 'number'
+    ? Jumper.config.WALL_DARKEST_FACTOR
+    : 1 / 3;
   // Рамка составного юнита: полупрозрачный белый — читается и на
-  // светлой коралловой полосе, и на тёмной индиго.
-  const UNIT_BAND_EDGE = typeof Jumper.config.UNIT_BAND_EDGE === 'string'
-    ? Jumper.config.UNIT_BAND_EDGE
-    : 'rgba(255, 255, 255, 0.4)';
+  // светлой мадженте, и на тёмной.
+  const UNIT_WALL_EDGE = typeof Jumper.config.UNIT_WALL_EDGE === 'string'
+    ? Jumper.config.UNIT_WALL_EDGE
+    : 'rgba(255, 255, 255, 0.45)';
 
-  // Цвет полосы по ряду: row — ряд сверху (0 — полоска поверх стены),
-  // rows — число рядов поля. Верх — коралловый, низ — тёмный индиго.
-  function wallBandColor(row, rows) {
-    const total = Math.max(1, Math.trunc(Number(rows)) || 1);
-    const r = Math.max(0, Math.min(total - 1, Math.trunc(Number(row)) || 0));
-    const t = total > 1 ? r / (total - 1) : 0;
-    const idx = Math.round(t * (WALL_BAND_COLORS.length - 1));
-    return WALL_BAND_COLORS[idx];
+  // Оттенок блока по числу блоков над ним: 0 над ним — базовый цвет,
+  // max над ним — самый тёмный.
+  function wallShadeFactor(above, max) {
+    if (!(max > 0)) return 1;
+    const t = Math.max(0, Math.min(1, (Number(above) || 0) / max));
+    return 1 - (1 - WALL_DARKEST_FACTOR) * t;
   }
 
-  // Смешение цвета с белым: amount — доля белого в результате. Светлее
-  // умножением не сделать: на тёмной полосе разница не видна.
-  function mixWhite(color, amount) {
-    const k = Math.max(0, Math.min(1, Number(amount) || 0));
-    const raw = String(color).trim().slice(1);
-    const num = parseInt(raw.length === 3
-      ? raw[0] + raw[0] + raw[1] + raw[1] + raw[2] + raw[2]
-      : raw, 16);
-    if (!Number.isFinite(num)) return color;
-    const r = (num >> 16) & 255;
-    const g = (num >> 8) & 255;
-    const b = num & 255;
-    return 'rgb('
-      + Math.round(r + (255 - r) * k) + ','
-      + Math.round(g + (255 - g) * k) + ','
-      + Math.round(b + (255 - b) * k) + ')';
-  }
+  // Цвета стены по числу блоков над блоком. Их немного — по одному на
+  // каждую высоту стены, — поэтому считаются один раз на версию стены.
+  const wallShadeColors = [];
+  let wallShadeVersion = -1;
+  let wallShadeMax = -1;
 
-  // Цвет клетки стены: цвет полосы ряда и оттенок по месту клетки. Край
-  // под открытым небом светлее, край под крышей — почти как полоса, угол и
-  // середина стены — темнее.
-  function bandCellColor(base, kind) {
-    if (kind === BAND_KIND_EDGE) return mixWhite(base, WALL_BAND_EDGE_LIGHT);
-    if (kind === BAND_KIND_COVERED) return mixWhite(base, WALL_BAND_EDGE_COVERED);
-    if (kind === BAND_KIND_CORNER) return shadeColor(base, WALL_BAND_CORNER_FACTOR);
-    return shadeColor(base, WALL_BAND_INNER_FACTOR);
-  }
-
-  // Цвета полос стены: по ряду и по месту клетки. Пересчитываются только
-  // при смене высоты поля (уровень).
-  const bandColorTable = [];
-  let bandColorRows = -1;
-
-  function bandColorsForRows(rows) {
-    if (bandColorRows === rows) return bandColorTable;
-    bandColorTable.length = 0;
-    for (let r = 0; r < rows; r++) {
-      const base = wallBandColor(r, rows);
-      bandColorTable.push([
-        bandCellColor(base, BAND_KIND_EDGE),
-        bandCellColor(base, BAND_KIND_COVERED),
-        bandCellColor(base, BAND_KIND_CORNER),
-        bandCellColor(base, BAND_KIND_INNER),
-      ]);
+  function wallColors(max) {
+    if (wallShadeVersion === level.blocksVersion && wallShadeMax === max) {
+      return wallShadeColors;
     }
-    bandColorRows = rows;
-    return bandColorTable;
-  }
-
-  // Корзины блоков по полосам: ряд × место клетки. Массивы переиспользуются
-  // между кадрами.
-  const bandBuckets = [];
-
-  function bandBucketsForRows(rows) {
-    const need = rows * BAND_KINDS;
-    while (bandBuckets.length < need) bandBuckets.push([]);
-    for (let i = 0; i < need; i++) bandBuckets[i].length = 0;
-    return need;
+    wallShadeColors.length = 0;
+    for (let i = 0; i <= max; i++) {
+      wallShadeColors.push(shadeColor(WALL_BASE_COLOR, wallShadeFactor(i, max)));
+    }
+    wallShadeVersion = level.blocksVersion;
+    wallShadeMax = max;
+    return wallShadeColors;
   }
 
   // Группы прочных блоков по текущей прочности: массивы переиспользуются,
@@ -1314,24 +1256,29 @@ window.Jumper = window.Jumper || {};
   // игрок видит, что осталось дочистить, и целится в них сам.
   const lonelyBlocks = [];
 
+  // Обычные блоки по цвету: карта «цвет → блоки». Она переиспользуется
+  // между кадрами, чтобы не создавать её заново.
+  const colorGroups = new Map();
+
   // Цвета клеток юнита. Юнит состоит из тех же одиночных блоков, поэтому
-  // красится он по клеткам: каждая клетка берёт цвет полосы своего ряда и
-  // оттенок по своему месту в стене — как обычный блок стены. Кэш по версии
-  // стены: карта глубин и высота поля меняются только при изменении стены.
+  // красится он по клеткам: каждая клетка берёт цвет по числу блоков над
+  // ней — как обычный блок стены. Кэш по версии стены: карта «сколько
+  // блоков над блоком» меняется только при изменении стены.
   function unitCellColors(unit) {
     if (unit.shadeVersion === level.blocksVersion) return unit.shade;
-    const depth = Jumper.utils.wallDepth();
-    const corner = Jumper.utils.wallDepthCorner();
-    // Маска накрытых клеток: над блоком в той же колонке есть кубики.
-    // Из старого кэша utils.js её может не быть — тогда край под крышей
-    // красится как открытый (смешанный кэш, см. AGENTS.md).
-    const covered = typeof Jumper.utils.wallCovered === 'function'
-      ? Jumper.utils.wallCovered()
-      : null;
     const cols = Jumper.utils.colsCount();
     const cell = world.cell;
     const rows = world.fieldRows;
-    const bandColors = bandColorsForRows(rows);
+    // Карта «сколько блоков над блоком». Из старого кэша utils.js её может
+    // не быть — тогда все клетки берут базовый цвет (смешанный кэш, см.
+    // AGENTS.md).
+    const above = typeof Jumper.utils.wallAboveCount === 'function'
+      ? Jumper.utils.wallAboveCount()
+      : null;
+    const maxAbove = typeof Jumper.utils.wallAboveMax === 'function'
+      ? Jumper.utils.wallAboveMax()
+      : 0;
+    const colors = wallColors(maxAbove);
     // Клетки одного цвета собираются в группы: одна заливка на цвет.
     const groups = new Map();
     let base = null;
@@ -1341,15 +1288,8 @@ window.Jumper = window.Jumper || {};
         const row = unit.row + r;
         const inside = col >= 0 && col < cols && row >= 0 && row < rows;
         const i = row * cols + col;
-        const d = inside ? depth[i] || 1 : 1;
-        // Место клетки в стене: край под открытым небом, край под крышей,
-        // диагональный угол или середина стены.
-        let kind = BAND_KIND_INNER;
-        if (d === 1) {
-          if (corner[i]) kind = BAND_KIND_CORNER;
-          else kind = covered && covered[i] ? BAND_KIND_COVERED : BAND_KIND_EDGE;
-        }
-        const color = bandColors[inside ? row : 0][kind];
+        const count = inside && above ? above[i] || 0 : 0;
+        const color = colors[Math.min(count, maxAbove)];
         let group = groups.get(color);
         if (!group) {
           group = { color, rects: [] };
@@ -1418,9 +1358,9 @@ window.Jumper = window.Jumper || {};
     const heightRatio = unit.height > 0 ? height / unit.height : 1;
     const y = unit.y + cam + hitShift;
 
-    // Цвет юнита задают полосы стены: клетки берут цвет своей полосы, а
-    // подложка, рамка и сетка обрезаются по скруглённому контуру, поэтому
-    // углы юнита тоже скруглены.
+    // Цвет юнита задаёт правило стены: клетка берёт цвет по числу блоков
+    // над ней, а подложка, рамка и сетка обрезаются по скруглённому
+    // контуру, поэтому углы юнита тоже скруглены.
     const shade = unitCellColors(unit);
     ctx.save();
     ctx.beginPath();
@@ -1429,8 +1369,8 @@ window.Jumper = window.Jumper || {};
     ctx.fillStyle = shade.base;
     ctx.fillRect(unit.x, y, unit.width, height);
 
-    // Поверх подложки — клетки юнита своим цветом полосы: так видно, из
-    // чего юнит собран и в какие полосы стены он попал.
+    // Поверх подложки — клетки юнита своим цветом: так видно, из чего
+    // юнит собран и как он вписан в стену.
     for (const group of shade.groups) {
       ctx.beginPath();
       for (const rect of group.rects) {
@@ -1445,7 +1385,7 @@ window.Jumper = window.Jumper || {};
     // так же, как в основной игре. Толщина одна для всех размеров.
     if (unit.size > 1) {
       ctx.lineWidth = UNIT_EDGE_WIDTH;
-      ctx.strokeStyle = UNIT_BAND_EDGE;
+      ctx.strokeStyle = UNIT_WALL_EDGE;
       const inset = UNIT_EDGE_WIDTH / 2;
       ctx.beginPath();
       addBlockRect(
@@ -1660,15 +1600,14 @@ window.Jumper = window.Jumper || {};
     const viewL = world.cameraX - cell;
     const viewR = world.cameraX + world.canvasW + cell;
 
-    // Карта глубин стены: по ней блок узнаёт, насколько он «внутри»
-    // стены. Пересчитывается только при изменении стены.
-    const depth = Jumper.utils.wallDepth();
-    // Маска угловых блоков: сходятся три блока — тот, что граничит с
-    // обоими, рисуется своим цветом.
-    const corner = Jumper.utils.wallDepthCorner();
-    // Маска накрытых клеток: над блоком в той же колонке есть кубики.
-    // Такие блоки светлой полосы рисуются средним тоном.
-    const covered = Jumper.utils.wallCovered();
+    // Карта «сколько блоков над блоком»: по ней блок темнеет. Она же
+    // пересчитывается только при изменении стены.
+    const above = typeof Jumper.utils.wallAboveCount === 'function'
+      ? Jumper.utils.wallAboveCount()
+      : null;
+    const maxAbove = typeof Jumper.utils.wallAboveMax === 'function'
+      ? Jumper.utils.wallAboveMax()
+      : 0;
     // Карта одиноких блоков: пересчитывается только при изменении стены.
     const lonely = Jumper.utils.lonelyMap();
     // Карта одиночных клеток: обычные блоки 1×1 по сетке. По ней
@@ -1683,18 +1622,18 @@ window.Jumper = window.Jumper || {};
     const radius = stripCornerRadius();
     const now = ui.nowMs;
 
-    // Полоски стены: у каждого ряда свой цвет, у каждого места клетки в
-    // стене — свой оттенок.
-    const rows = world.fieldRows;
-    const bandColors = bandColorsForRows(rows);
-    bandBucketsForRows(rows);
+    // Цвета стены: по одному на каждую высоту, чем больше блоков над
+    // блоком, тем темнее.
+    const colors = wallColors(maxAbove);
 
     for (let i = 0; i < durableGroups.length; i++) durableGroups[i].length = 0;
     lonelyBlocks.length = 0;
+    colorGroups.clear();
 
-    // Обычные блоки складываются в группы по полосам: ряд стены и место
-    // клетки в ней. Прочные блоки складываются в группы по своей прочности.
-    // Прочный блок, сбитый до единицы, рисуется как обычный.
+    // Обычные блоки складываются в группы по цвету: чем больше блоков
+    // над блоком, тем темнее его цвет. Прочные блоки складываются в группы
+    // по своей прочности. Прочный блок, сбитый до единицы, рисуется как
+    // обычный.
     for (const b of level.blocks) {
       if (b.x + b.width < viewL || b.x > viewR) continue;
       // Клетки составных юнитов рисуются вместе с юнитом, а не отдельно.
@@ -1713,32 +1652,26 @@ window.Jumper = window.Jumper || {};
       const i = r * cols + c;
       // Одинокий блок: вокруг пусто, за него дают награду. Обводка золотом.
       if (lonely[i] === 1) lonelyBlocks.push(b);
-      const d = depth[i] || 1;
-      // Место клетки в стене: край под открытым небом, край под крышей,
-      // диагональный угол или середина стены.
-      let kind = BAND_KIND_INNER;
-      if (d === 1) {
-        if (corner[i]) kind = BAND_KIND_CORNER;
-        else kind = covered[i] ? BAND_KIND_COVERED : BAND_KIND_EDGE;
+      // Сколько блоков над этим блоком: столько и темнее его цвет.
+      const count = above ? above[i] || 0 : 0;
+      const color = colors[Math.min(count, maxAbove)];
+      let list = colorGroups.get(color);
+      if (!list) {
+        list = [];
+        colorGroups.set(color, list);
       }
-      const row = r < 0 ? 0 : (r >= rows ? rows - 1 : r);
-      bandBuckets[row * BAND_KINDS + kind].push(b);
+      list.push(b);
     }
 
-    // Полоски стены: одна заливка на «ряд × место клетки».
-    for (let r = 0; r < rows; r++) {
-      for (let kind = 0; kind < BAND_KINDS; kind++) {
-        const list = bandBuckets[r * BAND_KINDS + kind];
-        if (list.length === 0) continue;
-
-        ctx.beginPath();
-        for (const b of list) {
-          blockPart(b, cell, cols, topY, single, radius);
-          addStripRect(b.x, b.y + cam, partW, b.height, partL, partR);
-        }
-        ctx.fillStyle = bandColors[r][kind];
-        ctx.fill();
+    // Стена: одна заливка на цвет.
+    for (const [color, list] of colorGroups) {
+      ctx.beginPath();
+      for (const b of list) {
+        blockPart(b, cell, cols, topY, single, radius);
+        addStripRect(b.x, b.y + cam, partW, b.height, partL, partR);
       }
+      ctx.fillStyle = color;
+      ctx.fill();
     }
 
     // Прочные блоки: у каждой прочности свой цвет.

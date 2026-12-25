@@ -612,6 +612,66 @@ window.Jumper = window.Jumper || {};
   }
 
   // ============================================================
+  // СКОЛЬКО БЛОКОВ НАД БЛОКОМ
+  // ============================================================
+  //
+  // Для каждой занятой клетки стены считается, сколько блоков стоит над
+  // ней в той же колонке. По этому числу блок темнеет: чем больше над
+  // ним блоков, тем темнее цвет.
+  //
+  // Блок считается по месту в колонке, поэтому стена с дырой меняет
+  // цвет: выбитый блок убирает один кубик из счётчика, и блоки под ним
+  // становятся светлее.
+  //
+  // Карта пересчитывается при изменении стены (счётчик
+  // level.blocksVersion) — так же, как карта глубин.
+
+  const aboveState = { data: null, cols: 0, rows: 0, version: -1, max: 0 };
+
+  // Сколько занятых клеток над каждой занятой клеткой.
+  function computeAbove(occupied, cols, rows) {
+    const count = new Uint8Array(cols * rows);
+    const filled = new Uint8Array(cols);
+    let max = 0;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const i = r * cols + c;
+        if (!occupied[i]) continue;
+        const n = filled[c];
+        count[i] = n;
+        if (n > max) max = n;
+        filled[c] = n + 1;
+      }
+    }
+    return { data: count, max };
+  }
+
+  // Карта «сколько блоков над блоком»: пересчитывается при изменении стены.
+  function wallAboveCount() {
+    const cols = colsCount();
+    const rows = world.fieldRows;
+    if (!aboveState.data
+      || aboveState.cols !== cols
+      || aboveState.rows !== rows
+      || aboveState.version !== level.blocksVersion) {
+      const computed = computeAbove(occupiedMap(), cols, rows);
+      aboveState.data = computed.data;
+      aboveState.max = computed.max;
+      aboveState.cols = cols;
+      aboveState.rows = rows;
+      aboveState.version = level.blocksVersion;
+    }
+    return aboveState.data;
+  }
+
+  // Самая глубокая точка стены: столько блоков стоит над самым нижним
+  // блоком. По ней цвет стены приводится к самому тёмному.
+  function wallAboveMax() {
+    wallAboveCount();
+    return aboveState.max;
+  }
+
+  // ============================================================
   // ОХОТНИК: КАРТА ЗАНЯТОСТИ И ОДИНОКИЕ ГРУППЫ
   // ============================================================
   //
@@ -854,5 +914,5 @@ window.Jumper = window.Jumper || {};
     return ui.trail[(ui.trailHead + ui.trailCount - 1) % ui.trail.length];
   }
 
-  Jumper.utils = { cellSize, blockSize, blockGap, bonusRadius, colsCount, flightDirection, cameraMapMargin, cameraHeadroom, cameraXBounds, removeBlocks, wallDepth, wallDepthCorner, wallDepthRamp, wallCovered, occupiedMap, lonelyMap, plainSingleMap, lonelyMultiplier, pushTrailPoint, trimTrail, lastTrailPoint };
+  Jumper.utils = { cellSize, blockSize, blockGap, bonusRadius, colsCount, flightDirection, cameraMapMargin, cameraHeadroom, cameraXBounds, removeBlocks, wallDepth, wallDepthCorner, wallDepthRamp, wallCovered, wallAboveCount, wallAboveMax, occupiedMap, lonelyMap, plainSingleMap, lonelyMultiplier, pushTrailPoint, trimTrail, lastTrailPoint };
 })();
