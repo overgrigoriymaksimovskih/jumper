@@ -16,6 +16,11 @@ window.Jumper = window.Jumper || {};
   // config.js их может не быть (смешанный кэш — см. AGENTS.md).
   const BLAST_LIFE_MS = Jumper.config.BLAST_LIFE_MS || 700;
   const COLOR_BLAST = Jumper.config.COLOR_BLAST || '#ffffff';
+  // Базовый цвет стены: искры от удара по юниту летят его цветом. Из
+  // старого кэша config.js его может не быть — тогда берём цвет юнита.
+  const WALL_BASE_COLOR = typeof Jumper.config.WALL_BASE_COLOR === 'string'
+    ? Jumper.config.WALL_BASE_COLOR
+    : null;
   // Вспышка жёлтым: сколько живёт подсветка и насколько широк её край.
   const FLASH_LIFE_MS = Jumper.config.FLASH_LIFE_MS || 260;
   const FLASH_MARGIN_CELLS = Jumper.config.FLASH_MARGIN_CELLS || 1;
@@ -101,9 +106,9 @@ window.Jumper = window.Jumper || {};
     const cx = b.x + b.width / 2;
     const cy = b.y + b.height / 2;
     // Цвет искр — цвет блока после удара, то есть по оставшейся прочности.
-    // У составного юнита свой цвет: он не меняется от удара.
+    // У составного юнита цвет стены: он не меняется от удара.
     const color = b.unit
-      ? Jumper.units.tierFor(b.unit.size).fill
+      ? (WALL_BASE_COLOR || Jumper.units.tierFor(b.unit.size).fill)
       : durableColor(b.hp === undefined ? 1 : b.hp);
     for (let i = 0; i < DURABLE_SPARK_COUNT; i++) {
       const angle = Math.random() * Math.PI * 2;

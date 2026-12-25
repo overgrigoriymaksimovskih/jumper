@@ -565,6 +565,67 @@ window.Jumper = window.Jumper || {};
   }
 
   // ============================================================
+  // ЧИСЛО БЛОКОВ НАД БЛОКОМ
+  // ============================================================
+  //
+  // Для каждой занятой клетки поля считается, сколько занятых клеток
+  // выше неё в той же колонке. По этому числу блок темнеет: чем больше
+  // блоков над блоком, тем темнее он выглядит.
+  //
+  // Считается по карте занятости, поэтому клетки составных юнитов тоже
+  // в счёт: юнит лежит на стене и давит на всё, что под ним.
+  //
+  // Карта пересчитывается при изменении стены (счётчик
+  // level.blocksVersion), то есть один раз на разрушение, а не каждый
+  // кадр.
+
+  const aboveState = { data: null, cols: 0, rows: 0, version: -1, max: 0 };
+
+  // Сколько занятых клеток выше каждой занятой клетки.
+  function computeAbove(occupied, cols, rows) {
+    const counts = new Uint16Array(cols * rows);
+    // Счётчик занятых клеток в каждой колонке: идёт сверху вниз.
+    const filled = new Uint16Array(cols);
+    let max = 0;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const i = r * cols + c;
+        if (!occupied[i]) continue;
+        const above = filled[c];
+        counts[i] = above;
+        if (above > max) max = above;
+        filled[c] = above + 1;
+      }
+    }
+    return { counts, max };
+  }
+
+  // Карта «сколько блоков над блоком»: пересчитывается при изменении стены.
+  function wallAboveCount() {
+    const cols = colsCount();
+    const rows = world.fieldRows;
+    if (!aboveState.data
+      || aboveState.cols !== cols
+      || aboveState.rows !== rows
+      || aboveState.version !== level.blocksVersion) {
+      const computed = computeAbove(occupiedMap(), cols, rows);
+      aboveState.data = computed.counts;
+      aboveState.max = computed.max;
+      aboveState.cols = cols;
+      aboveState.rows = rows;
+      aboveState.version = level.blocksVersion;
+    }
+    return aboveState.data;
+  }
+
+  // Максимум по карте: по нему считается нормировка оттенков, поэтому
+  // самый глубокий блок стены всегда самый тёмный.
+  function wallAboveMax() {
+    wallAboveCount();
+    return aboveState.max;
+  }
+
+  // ============================================================
   // КАРТА НАКРЫТЫХ КЛЕТОК
   // ============================================================
   //
@@ -854,5 +915,5 @@ window.Jumper = window.Jumper || {};
     return ui.trail[(ui.trailHead + ui.trailCount - 1) % ui.trail.length];
   }
 
-  Jumper.utils = { cellSize, blockSize, blockGap, bonusRadius, colsCount, flightDirection, cameraMapMargin, cameraHeadroom, cameraXBounds, removeBlocks, wallDepth, wallDepthCorner, wallDepthRamp, wallCovered, occupiedMap, lonelyMap, plainSingleMap, lonelyMultiplier, pushTrailPoint, trimTrail, lastTrailPoint };
+  Jumper.utils = { cellSize, blockSize, blockGap, bonusRadius, colsCount, flightDirection, cameraMapMargin, cameraHeadroom, cameraXBounds, removeBlocks, wallDepth, wallDepthCorner, wallDepthRamp, wallCovered, wallAboveCount, wallAboveMax, occupiedMap, lonelyMap, plainSingleMap, lonelyMultiplier, pushTrailPoint, trimTrail, lastTrailPoint };
 })();

@@ -1,7 +1,7 @@
 window.Jumper = window.Jumper || {};
 
 (() => {
-  const { MAX_JUMPS, DURABLE_HP_MAX, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_COLOR_FILL, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_WARN_MS, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_LEVEL_MAX, UPGRADE_LEVEL_MAX, ABILITY_MARK_WARN_MS, ABILITY_MARK_RADIUS_RATIO, COLOR_PURPLE, COLOR_PURPLE_RING_BG, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, COLOR_INFECTED, COLOR_BG, COLOR_MAP_EDGE, COLOR_MAP_EDGE_LINE, COLOR_STRIPE, STRIPE_PARALLAX, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, TRAIL_SEGMENTS, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_ABILITY_MARK, COLOR_ABILITY_MARK_STROKE, COLOR_ABILITY_MARK_BOLT, COLOR_ABILITY_LIGHTNING, COLOR_ABILITY_LIGHTNING_GLOW, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_HEART, COLOR_ISLAND, COLOR_ISLAND_EDGE, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, UNIT_BY_SIZE, UNIT_FLASH_COLOR, UNIT_EDGE_WIDTH, UNIT_TEXT_HALO, UNIT_TEXT_FONT, UNIT_TEXT_RATIO, UNIT_TEXT_MIN_PX, UNIT_TEXT_MAX_PX, UNIT_TEXT_MAX_WIDTH_RATIO, UNIT_TEXT_HALO_WIDTH, UNIT_TEXT_GRADIENT, BLOCK_DEPTH_MAX, COLOR_DEPTH_LIGHT, COLOR_DEPTH_COVERED, blockDepthColor, blockCornerColor, unitDepthFactor, unitCornerFactor, shadeColor, durableColor, COLOR_LONELY_EDGE, COLOR_SCORE_LABEL, COLOR_SCORE_LABEL_SHADOW, LONELY_EDGE_WIDTH, LABEL_RISE_PX, LABEL_FONT_SIZE } = Jumper.config;
+  const { MAX_JUMPS, DURABLE_HP_MAX, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_COLOR_FILL, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_WARN_MS, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_LEVEL_MAX, UPGRADE_LEVEL_MAX, ABILITY_MARK_WARN_MS, ABILITY_MARK_RADIUS_RATIO, COLOR_PURPLE, COLOR_PURPLE_RING_BG, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, COLOR_INFECTED, COLOR_BG, COLOR_MAP_EDGE, COLOR_MAP_EDGE_LINE, COLOR_STRIPE, STRIPE_PARALLAX, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, TRAIL_SEGMENTS, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_ABILITY_MARK, COLOR_ABILITY_MARK_STROKE, COLOR_ABILITY_MARK_BOLT, COLOR_ABILITY_LIGHTNING, COLOR_ABILITY_LIGHTNING_GLOW, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_HEART, COLOR_ISLAND, COLOR_ISLAND_EDGE, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, UNIT_BY_SIZE, UNIT_FLASH_COLOR, UNIT_EDGE_WIDTH, UNIT_TEXT_HALO, UNIT_TEXT_FONT, UNIT_TEXT_RATIO, UNIT_TEXT_MIN_PX, UNIT_TEXT_MAX_PX, UNIT_TEXT_MAX_WIDTH_RATIO, UNIT_TEXT_HALO_WIDTH, UNIT_TEXT_GRADIENT, shadeColor, durableColor, COLOR_LONELY_EDGE, COLOR_SCORE_LABEL, COLOR_SCORE_LABEL_SHADOW, LONELY_EDGE_WIDTH, LABEL_RISE_PX, LABEL_FONT_SIZE } = Jumper.config;
   const { world, level, fx, ui, ball, bonuses } = Jumper.state;
   const { ctx } = Jumper;
 
@@ -1192,56 +1192,106 @@ window.Jumper = window.Jumper || {};
   const durableGroups = [];
   for (let i = 0; i < DURABLE_HP_MAX - 1; i++) durableGroups.push([]);
 
-  // Группы обычных блоков по глубине в стене: край стены светлый,
-  // середина («куча») темнее. Массивы переиспользуются между кадрами.
-  const depthGroups = [];
-  for (let i = 0; i < BLOCK_DEPTH_MAX; i++) depthGroups.push([]);
+  // ============================================================
+  // ЦВЕТ СТЕНЫ
+  // ============================================================
+  //
+  // Стена однотонно фиолетовая: базовый цвет WALL_BASE_COLOR. Чем больше
+  // блоков над блоком в его колонке, тем темнее сам блок: верх стены —
+  // базовый цвет, низ — самый тёмный. Так стена читается как объём, а
+  // верхний край видно даже в сумерках.
+  //
+  // Число блоков над блоком считает utils.js (Jumper.utils.wallAboveCount):
+  // карта пересобирается только при изменении стены, поэтому оттенок
+  // блока — это один просмотр массива, а не обход стены каждый кадр.
+  //
+  // Настройки читаются с запасом: из старого кэша config.js их может не
+  // быть (смешанный кэш — см. AGENTS.md).
+  const WALL_BASE_COLOR = typeof Jumper.config.WALL_BASE_COLOR === 'string'
+    ? Jumper.config.WALL_BASE_COLOR
+    : '#bd50dd';
+  const WALL_DARKEST_FACTOR = typeof Jumper.config.WALL_DARKEST_FACTOR === 'number'
+    ? Jumper.config.WALL_DARKEST_FACTOR
+    : 0.42;
+  // Рамка составного юнита: отделяет юнит от обычных блоков стены —
+  // те же цвета, но рамка и сетка клеток показывают, где он.
+  const UNIT_WALL_EDGE = typeof Jumper.config.UNIT_WALL_EDGE === 'string'
+    ? Jumper.config.UNIT_WALL_EDGE
+    : 'rgba(255, 255, 255, 0.45)';
+  // Сетка клеток внутри юнита: по ней видно, из чего он собран.
+  const UNIT_WALL_GRID = typeof Jumper.config.UNIT_WALL_GRID === 'string'
+    ? Jumper.config.UNIT_WALL_GRID
+    : 'rgba(255, 255, 255, 0.16)';
 
-  // Светлая полоса края стены: блоки под открытым небом — светлые,
-  // блоки под крышей (над ними есть кубики) — среднего тона.
-  const lightBlocks = [];
-  const coveredBlocks = [];
+  // Доля от базового цвета для блока: above — сколько блоков над ним в
+  // той же колонке, max — максимум по всей стене. Нормировка по максимуму
+  // даёт лестницу на всю высоту стены: верхний блок всегда базового цвета,
+  // а самый глубокий — всегда самый тёмный.
+  function wallShadeFactor(above, max) {
+    if (!(max > 0)) return 1;
+    const t = Math.max(0, Math.min(1, (Number(above) || 0) / max));
+    return 1 - (1 - WALL_DARKEST_FACTOR) * t;
+  }
 
-  // Угловые блоки — те, что упираются в диагональный край стены.
-  // У них свой цвет: диагональный край читается ровной линией.
-  const cornerBlocks = [];
+  // Палитра стены: индекс — число блоков над блоком, значение — цвет.
+  // Считается один раз на текущую форму стены и кэшируется по
+  // level.blocksVersion: при разрушении блока палитра пересобирается.
+  const wallPalette = { version: -1, max: -1, colors: [] };
+
+  function wallColors(max) {
+    if (wallPalette.version === level.blocksVersion && wallPalette.max === max) {
+      return wallPalette.colors;
+    }
+    wallPalette.colors.length = 0;
+    for (let i = 0; i <= max; i++) {
+      wallPalette.colors.push(shadeColor(WALL_BASE_COLOR, wallShadeFactor(i, max)));
+    }
+    wallPalette.version = level.blocksVersion;
+    wallPalette.max = max;
+    return wallPalette.colors;
+  }
 
   // Одинокие блоки — оторванные от стены кусочки. Их обводят золотом:
   // игрок видит, что осталось дочистить, и целится в них сам.
   const lonelyBlocks = [];
 
-  // Затенение юнита по глубине в стене. Юнит состоит из тех же
-  // одиночных блоков, поэтому темнеет не целиком, а по клеткам:
-  // каждая клетка получает свой оттенок по своей глубине, как обычный
-  // блок стены. Кэш по версии стены: карта глубин меняется только
-  // при изменении стены.
-  function unitShade(unit) {
+  // Обычные блоки стены группируются по цвету: блоки одного оттенка
+  // рисуются одной заливкой. Карта переиспользуется между кадрами.
+  const colorGroups = new Map();
+
+  // Цвета клеток юнита: те же, что у обычных блоков стены, — по числу
+  // блоков над каждой клеткой. Юнит состоит из тех же одиночных блоков,
+  // поэтому темнеет не целиком, а по клеткам. Кэш по версии стены: карта
+  // меняется только при изменении стены.
+  function unitCellColors(unit) {
     if (unit.shadeVersion === level.blocksVersion) return unit.shade;
-    const depth = Jumper.utils.wallDepth();
-    const corner = Jumper.utils.wallDepthCorner();
     const cols = Jumper.utils.colsCount();
-    const ramp = Jumper.utils.wallDepthRamp();
     const cell = world.cell;
+    const rows = world.fieldRows;
+    // Карта «сколько блоков над блоком». Из старого кэша utils.js её
+    // может не быть — тогда все клетки юнита берут базовый цвет.
+    const above = typeof Jumper.utils.wallAboveCount === 'function'
+      ? Jumper.utils.wallAboveCount()
+      : null;
+    const maxAbove = typeof Jumper.utils.wallAboveMax === 'function'
+      ? Jumper.utils.wallAboveMax()
+      : 0;
+    const colors = wallColors(maxAbove);
     // Клетки одного оттенка собираются в группы: одна заливка на оттенок.
     const groups = new Map();
-    let sum = 0;
+    let base = null;
     for (let r = 0; r < unit.size; r++) {
       for (let c = 0; c < unit.size; c++) {
         const col = unit.col + c;
         const row = unit.row + r;
-        const inside = col >= 0 && col < cols && row >= 0 && row < world.fieldRows;
+        const inside = col >= 0 && col < cols && row >= 0 && row < rows;
         const i = row * cols + col;
-        const d = inside ? depth[i] || 1 : 1;
-        // Угловая клетка (диагональный край стены) — среднего тона.
-        const factor = inside && corner[i] && d === 1
-          ? unitCornerFactor(ramp)
-          : unitDepthFactor(d, ramp);
-        sum += factor;
-        const key = Math.round(factor * 1000);
-        let group = groups.get(key);
+        const count = inside && above ? above[i] || 0 : 0;
+        const color = colors[Math.min(count, maxAbove)] || colors[0];
+        let group = groups.get(color);
         if (!group) {
-          group = { factor, rects: [] };
-          groups.set(key, group);
+          group = { color, rects: [] };
+          groups.set(color, group);
         }
         group.rects.push({
           x: unit.x + c * cell,
@@ -1250,11 +1300,13 @@ window.Jumper = window.Jumper || {};
           w: Math.min(cell, unit.width - c * cell),
           h: Math.min(cell, unit.height - r * cell),
         });
+        // Подложка юнита — цвет его нижней клетки: она видна в зазорах
+        // между клетками, если вдруг остались.
+        if (r === unit.size - 1 && c === unit.size - 1) base = color;
       }
     }
-    // Светлые оттенки идут первыми: тёмные ложатся поверх них.
-    const list = [...groups.values()].sort((a, b) => b.factor - a.factor);
-    const shade = { groups: list, factor: sum / (unit.size * unit.size) };
+    const list = [...groups.values()];
+    const shade = { groups: list, base: base || WALL_BASE_COLOR };
     unit.shadeVersion = level.blocksVersion;
     unit.shade = shade;
     return shade;
@@ -1263,8 +1315,8 @@ window.Jumper = window.Jumper || {};
   // Рисует один юнит: скруглённая заливка с затенением клеток, рамка,
   // сетка клеток и число жизней.
   function drawUnit(unit, cam) {
-    const tier = UNIT_BY_SIZE.get(unit.size);
-    if (!tier) return;
+    // Юнита неизвестного размера нет в таблице юнитов — рисовать нечего.
+    if (!UNIT_BY_SIZE.get(unit.size)) return;
     // Дети разрушенного юнита появляются после того, как отыграет импульс
     // родителя. Из старого utils.js поля нет — рисуем сразу.
     if (unit.appearAt && ui.nowMs < unit.appearAt) return;
@@ -1304,27 +1356,27 @@ window.Jumper = window.Jumper || {};
     const heightRatio = unit.height > 0 ? height / unit.height : 1;
     const y = unit.y + cam + hitShift;
 
-    // Оттенок серого задаёт размер юнита: чем он крупнее, тем темнее.
+    // Оттенок юнита — как у стены: клетки темнеют по числу блоков над
+    // ними. Размер юнита показывают рамка, сетка клеток и число жизней.
     // Подложка, затенение клеток, рамка и сетка обрезаются по скруглённому
     // контуру, поэтому углы юнита тоже скруглены.
-    const shade = unitShade(unit);
+    const shade = unitCellColors(unit);
     ctx.save();
     ctx.beginPath();
     addBlockRect(unit.x, y, unit.width, height, radius);
     ctx.clip();
-    ctx.fillStyle = shadeColor(tier.fill, 1);
+    ctx.fillStyle = shade.base;
     ctx.fillRect(unit.x, y, unit.width, height);
 
-    // Поверх подложки — клетки юнита со своим оттенком по глубине:
-    // так затенение видно внутри юнита, а не только на его краю.
+    // Поверх подложки — клетки юнита со своим оттенком: так затенение
+    // видно внутри юнита, а не только на его краю.
     for (const group of shade.groups) {
-      if (group.factor >= 1) continue;
       ctx.beginPath();
       for (const rect of group.rects) {
         const ry = unit.y + hitShift + (rect.y - unit.y) * heightRatio;
         ctx.rect(rect.x, ry + cam, rect.w, rect.h * heightRatio);
       }
-      ctx.fillStyle = shadeColor(tier.fill, group.factor);
+      ctx.fillStyle = group.color;
       ctx.fill();
     }
 
@@ -1332,7 +1384,7 @@ window.Jumper = window.Jumper || {};
     // так же, как в основной игре. Толщина одна для всех размеров.
     if (unit.size > 1) {
       ctx.lineWidth = UNIT_EDGE_WIDTH;
-      ctx.strokeStyle = shadeColor(tier.edge, shade.factor);
+      ctx.strokeStyle = UNIT_WALL_EDGE;
       const inset = UNIT_EDGE_WIDTH / 2;
       ctx.beginPath();
       addBlockRect(
@@ -1347,7 +1399,7 @@ window.Jumper = window.Jumper || {};
 
     // Сетка клеток внутри юнита: видно, из чего он собран.
     if (unit.size > 1) {
-      ctx.strokeStyle = tier.grid;
+      ctx.strokeStyle = UNIT_WALL_GRID;
       ctx.lineWidth = UNIT_EDGE_WIDTH;
       ctx.beginPath();
       for (let k = 1; k < unit.size; k++) {
@@ -1547,17 +1599,16 @@ window.Jumper = window.Jumper || {};
     const viewL = world.cameraX - cell;
     const viewR = world.cameraX + world.canvasW + cell;
 
-    // Карта глубин стены: по ней блок узнаёт, насколько он «внутри»
-    // стены. Пересчитывается только при изменении стены.
-    const depth = Jumper.utils.wallDepth();
-    // Маска угловых блоков: сходятся три блока — тот, что граничит с
-    // обоими, рисуется своим цветом.
-    const corner = Jumper.utils.wallDepthCorner();
-    // Маска накрытых клеток: над блоком в той же колонке есть кубики.
-    // Такие блоки светлой полосы рисуются средним тоном.
-    const covered = Jumper.utils.wallCovered();
-    // Ширина градиента: короткий переход от края к тёмному центру.
-    const ramp = Jumper.utils.wallDepthRamp();
+    // Карта «сколько блоков над блоком»: по ней блок темнеет. Из старого
+    // кэша utils.js её может не быть — тогда стена однотонная.
+    const above = typeof Jumper.utils.wallAboveCount === 'function'
+      ? Jumper.utils.wallAboveCount()
+      : null;
+    const maxAbove = typeof Jumper.utils.wallAboveMax === 'function'
+      ? Jumper.utils.wallAboveMax()
+      : 0;
+    // Палитра оттенков стены: индекс — число блоков над блоком.
+    const colors = wallColors(maxAbove);
     // Карта одиноких блоков: пересчитывается только при изменении стены.
     const lonely = Jumper.utils.lonelyMap();
     // Карта одиночных клеток: обычные блоки 1×1 по сетке. По ней
@@ -1573,16 +1624,13 @@ window.Jumper = window.Jumper || {};
     const now = ui.nowMs;
 
     for (let i = 0; i < durableGroups.length; i++) durableGroups[i].length = 0;
-    for (let i = 0; i < depthGroups.length; i++) depthGroups[i].length = 0;
-    lightBlocks.length = 0;
-    coveredBlocks.length = 0;
-    cornerBlocks.length = 0;
     lonelyBlocks.length = 0;
+    colorGroups.clear();
 
-    // Обычные блоки складываются в группы по глубине: блок на периметре
-    // стены остаётся базового цвета, блок в глубине темнее.
-    // Прочные блоки складываются в группы по своей прочности.
-    // Прочный блок, сбитый до единицы, рисуется как обычный серый.
+    // Обычные блоки складываются в группы по оттенку: чем больше блоков
+    // над блоком, тем темнее его цвет.
+    // Прочные блоки складываются в группы по своей прочности: прочный
+    // блок, сбитый до единицы, рисуется как обычный блок стены.
     for (const b of level.blocks) {
       if (b.x + b.width < viewL || b.x > viewR) continue;
       // Клетки составных юнитов рисуются вместе с юнитом, а не отдельно.
@@ -1601,67 +1649,26 @@ window.Jumper = window.Jumper || {};
       const i = r * cols + c;
       // Одинокий блок: вокруг пусто, за него дают награду. Обводка золотом.
       if (lonely[i] === 1) lonelyBlocks.push(b);
-      const d = depth[i] || 1;
-      // Угловой блок: свой цвет, чтобы диагональный край стены
-      // читался ровным, а не ступенкой.
-      if (d === 1 && corner[i]) {
-        cornerBlocks.push(b);
-        continue;
+      // Оттенок стены: по числу блоков над блоком в той же колонке.
+      const count = above ? above[i] || 0 : 0;
+      const color = colors[Math.min(count, maxAbove)] || colors[0];
+      let list = colorGroups.get(color);
+      if (!list) {
+        list = [];
+        colorGroups.set(color, list);
       }
-      // Светлая полоса края: над блоком пусто — он светлый, а если сверху
-      // есть кубики — среднего тона.
-      if (d === 1) {
-        if (covered[i]) coveredBlocks.push(b);
-        else lightBlocks.push(b);
-        continue;
-      }
-      depthGroups[Math.min(depthGroups.length - 1, d - 1)].push(b);
+      list.push(b);
     }
 
-    // Угловые блоки: свой цвет диагонального края стены.
-    if (cornerBlocks.length > 0) {
-      ctx.beginPath();
-      for (const b of cornerBlocks) {
-        blockPart(b, cell, cols, topY, single, radius);
-        addStripRect(b.x, b.y + cam, partW, b.height, partL, partR);
-      }
-      ctx.fillStyle = blockCornerColor();
-      ctx.fill();
-    }
-
-    // Светлая полоса края стены: блоки под открытым небом.
-    if (lightBlocks.length > 0) {
-      ctx.beginPath();
-      for (const b of lightBlocks) {
-        blockPart(b, cell, cols, topY, single, radius);
-        addStripRect(b.x, b.y + cam, partW, b.height, partL, partR);
-      }
-      ctx.fillStyle = COLOR_DEPTH_LIGHT;
-      ctx.fill();
-    }
-
-    // Светлая полоса под крышей: над блоком в той же колонке есть кубики.
-    if (coveredBlocks.length > 0) {
-      ctx.beginPath();
-      for (const b of coveredBlocks) {
-        blockPart(b, cell, cols, topY, single, radius);
-        addStripRect(b.x, b.y + cam, partW, b.height, partL, partR);
-      }
-      ctx.fillStyle = COLOR_DEPTH_COVERED;
-      ctx.fill();
-    }
-
-    // Остальные блоки: у каждой глубины свой оттенок.
-    for (let i = 0; i < depthGroups.length; i++) {
-      const list = depthGroups[i];
+    // Стена: блоки одного оттенка рисуются одной заливкой.
+    for (const [color, list] of colorGroups) {
       if (list.length === 0) continue;
-
       ctx.beginPath();
       for (const b of list) {
         blockPart(b, cell, cols, topY, single, radius);
         addStripRect(b.x, b.y + cam, partW, b.height, partL, partR);
       }
-      ctx.fillStyle = blockDepthColor(i + 1, ramp);
+      ctx.fillStyle = color;
       ctx.fill();
     }
 
