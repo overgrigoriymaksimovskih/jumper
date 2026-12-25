@@ -62,10 +62,10 @@ window.Jumper = window.Jumper || {};
   // Читаются с запасом из старого кэша config.js (смешанный кэш).
   const UNIT_HIT_SHIFT_RATIO = typeof Jumper.config.UNIT_HIT_SHIFT_RATIO === 'number'
     ? Jumper.config.UNIT_HIT_SHIFT_RATIO
-    : 0.22;
+    : 0.45;
   const UNIT_HIT_ANIM_MS = typeof Jumper.config.UNIT_HIT_ANIM_MS === 'number'
     ? Jumper.config.UNIT_HIT_ANIM_MS
-    : 240;
+    : 340;
 
   // Скруглённый прямоугольник в текущий путь. В старом браузере без
   // roundRect углы остаются прямыми, игра работает.
@@ -100,10 +100,11 @@ window.Jumper = window.Jumper || {};
     ctx.closePath();
   }
 
-  // Радиус юнита: половина его стороны — юнит рисуется кругом, как и
-  // одиночные обычные блоки.
+  // Радиус юнита — скругление как у обычных блоков стены: половина
+  // стороны единичного блока. Юнит остаётся квадратом с мягкими углами,
+  // а не кругом.
   function unitCornerRadius(unit) {
-    return Math.min(unit.width, unit.height) / 2;
+    return Math.min(stripCornerRadius(), Math.min(unit.width, unit.height) / 2);
   }
 
   // Радиус скругления обычного блока стены: половина стороны блока.
