@@ -266,7 +266,14 @@ window.Jumper = window.Jumper || {};
   // Через неё цвета взрывов и струи берутся из палитры хвоста: так они
   // всегда с ним совпадают и не расходятся при правке хвоста.
   function trailRgb(index) {
-    const m = String(TRAIL_PALETTE[index] || '').match(
+    return rgbOf(TRAIL_PALETTE, index);
+  }
+
+  // RGB-цвет ступени **произвольной** палитры: 'rgba(64, 52, 255, 0)' →
+  // 'rgb(64, 52, 255)'. Нужна, чтобы тонировки брались из той же палитры,
+  // что и сам хвост (в том числе жёлтой).
+  function rgbOf(palette, index) {
+    const m = String((palette || [])[index] || '').match(
       /rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)/);
     return m ? `rgb(${m[1]}, ${m[2]}, ${m[3]})` : '#ffffff';
   }
@@ -286,6 +293,25 @@ window.Jumper = window.Jumper || {};
     if (Array.isArray(cfg) && cfg.length >= 2) return cfg;
     return [trailRgb(0), trailRgb(8)];
   })();
+
+  // Тонировка струи **в жёлтом** — по жёлтой палитре хвоста: конец струи
+  // (дальше от шара) — насыщенное золото, у шара — светлое золото. Без неё
+  // (старый кэш config.js) струя остаётся сине-фиолетовой.
+  const BACK_BURN_FALL_TINT = (() => {
+    const cfg = Jumper.config.BACK_BURN_FALL_TINT_COLORS;
+    if (Array.isArray(cfg) && cfg.length >= 2) return cfg;
+    const fall = Jumper.config.TRAIL_FALL_COLORS;
+    if (Array.isArray(fall) && fall.length >= 4) {
+      return [rgbOf(fall, 0), rgbOf(fall, 6)];
+    }
+    return null;
+  })();
+
+  // Плотность жёлтой струи: число проходов спрайта при запекании тонировки.
+  // В базовой версии пламя полупрозрачное (30–46 %), и на тёмном небе даже
+  // чистый золотой цвет читался тусклым оранжевым — лишние проходы режимом
+  // 'lighter' делают жёлтое пламя плотнее. Читается с запасом (старый кэш).
+  const BACK_BURN_FALL_DENSITY = Jumper.config.BACK_BURN_FALL_DENSITY || 1;
 
   // Градиенты затухания ленты — по одному на стык ступеней. Создаются
   // один раз при загрузке: на каждом кадре новый градиент создавать
@@ -3035,10 +3061,12 @@ window.Jumper = window.Jumper || {};
   }
 
   // Струя воздуха за шариком: спрайт src/models/back_burn.svg.
-  const backBurn = { img: null, loading: false, failed: false, strength: 0 };
+  // imgFall — та же картинка, но тонированная в жёлтый: при падении струя
+  // перекрашивается кросс-фейдом из базовой версии в жёлтую.
+  const backBurn = { img: null, imgFall: null, loading: false, failed: false, strength: 0 };
   // Маленькая фигура струи — отдельный спрайт: она появляется быстрее
   // большой, поэтому у неё свой кадр и своя сила.
-  const backBurnSmall = { img: null, loading: false, failed: false, strength: 0 };
+  const backBurnSmall = { img: null, imgFall: null, loading: false, failed: false, strength: 0 };
   // Ореол хвоста (средняя полоса): включается **позже по времени падения** —
   // когда сила большой фигуры струи перевалит порог TRAIL_HALO_MIN_STRENGTH.
   // Появляется сразу с половинной прозрачностью и за TRAIL_HALO_DELAY_MS
@@ -3102,7 +3130,10 @@ window.Jumper = window.Jumper || {};
   // белого спрайта через source-atop, поэтому собственная прозрачность
   // каждого кадра (30–46 %) сохраняется. Тонировка делается один раз
   // при загрузке файла — на кадре ничего лишнего не создаётся.
-  function tintSprite(img, colors) {
+  // density — число проходов спрайта: каждый лишний проход кладётся
+  // режимом 'lighter' и делает полупрозрачное пламя плотнее и ярче.
+  // Так жёлтая струя горит, а базовая остаётся полупрозрачной.
+  function tintSprite(img, colors, density) {
     if (!img || !colors || colors.length < 2) return null;
     const w = img.width;
     const h = img.height;
@@ -3113,6 +3144,25 @@ window.Jumper = window.Jumper || {};
       c.height = h;
       const g = c.getContext('2d');
       g.drawImage(img, 0, 0, w, h);
+      // Плотность: лишние проходы спрайта режимом 'lighter' — пламя
+      // становится плотнее (белое поверх белого копит непрозрачность).
+      // Дробная часть даёт неполный проход: так плотность можно задавать
+      // точно (3.4 → три полных прохода и ещё 0.4).
+      const dens = Math.max(1, density || 1);
+      const full = Math.floor(dens);
+      const frac = dens - full;
+      if (full > 1 || frac > 0.001) {
+        g.globalCompositeOperation = 'lighter';
+        for (let p = 1; p < full; p++) {
+          g.drawImage(img, 0, 0, w, h);
+        }
+        if (frac > 0.001) {
+          g.globalAlpha = frac;
+          g.drawImage(img, 0, 0, w, h);
+          g.globalAlpha = 1;
+        }
+        g.globalCompositeOperation = 'source-over';
+      }
       g.globalCompositeOperation = 'source-atop';
       // Градиент по клетке: в каждой строке спрайта своя полоса, поэтому
       // цвет идёт от конца струи к шару одинаково в любой клетке.
@@ -3143,8 +3193,17 @@ window.Jumper = window.Jumper || {};
   }
 
   // Тонировка спрайта струи: палитра хвоста (конфиг или палитра ленты).
-  function backBurnTint(img) {
-    return tintSprite(img, BACK_BURN_TINT);
+  // Спрайт тонируется **дважды**: базовой палитрой (img) и жёлтой (imgFall) —
+  // на кадре обе версии смешиваются кросс-фейдом, поэтому перекраска струи
+  // идёт так же, как перекраска хвоста. Без жёлтой палитры (старый кэш
+  // config.js) imgFall остаётся пустым — струя просто не перекрашивается.
+  function backBurnTintFor(state) {
+    return (img) => {
+      state.imgFall = BACK_BURN_FALL_TINT
+        ? tintSprite(img, BACK_BURN_FALL_TINT, BACK_BURN_FALL_DENSITY)
+        : null;
+      return tintSprite(img, BACK_BURN_TINT);
+    };
   }
 
   // Загружает спрайт струи. Файла может не быть (старый кэш) — тогда струи
@@ -3152,7 +3211,7 @@ window.Jumper = window.Jumper || {};
   function loadBackBurnSvg() {
     const url = Jumper.config.BACK_BURN_SVG_URL;
     if (!url) return;
-    loadSvgImage(backBurn, url, backBurnTint);
+    loadSvgImage(backBurn, url, backBurnTintFor(backBurn));
   }
 
   // Загружает спрайт маленькой фигуры струи. Файла может не быть (старый
@@ -3160,7 +3219,7 @@ window.Jumper = window.Jumper || {};
   function loadBackBurnSmallSvg() {
     const url = Jumper.config.BACK_BURN_SMALL_SVG_URL;
     if (!url) return;
-    loadSvgImage(backBurnSmall, url, backBurnTint);
+    loadSvgImage(backBurnSmall, url, backBurnTintFor(backBurnSmall));
   }
 
   // Угол красного хвоста: направление, в котором шар шёл последним.
@@ -3299,6 +3358,11 @@ window.Jumper = window.Jumper || {};
     // минус 90°.
     ctx.rotate(angle - Math.PI / 2);
 
+    // Доля жёлтой палитры струи — та же, что у хвоста: при падении струя
+    // перекрашивается в жёлтый так же, как хвост. Если жёлтой палитры нет
+    // (старый кэш config.js), trailFallMix всегда 0 — струя не перекрашивается.
+    const mix = trailFallMix;
+
     // Большая фигура: прозрачность своя у каждой фигуры спрайта, здесь —
     // общий множитель и сила струи (она нарастает и гаснет плавно).
     if (backBurn.img && backBurn.strength > 0.01) {
@@ -3309,10 +3373,8 @@ window.Jumper = window.Jumper || {};
       const cell = grid.cell;
       const alpha = Jumper.config.BACK_BURN_ALPHA != null
         ? Jumper.config.BACK_BURN_ALPHA : 1;
-      ctx.globalAlpha = alpha * backBurn.strength;
-      ctx.drawImage(backBurn.img,
-        (frame % grid.cols) * cell, Math.floor(frame / grid.cols) * cell, cell, cell,
-        dx, dy, cell * k, cell * k);
+      drawBurnFrame(backBurn.img, backBurn.imgFall, grid, frame, cell,
+        dx, dy, k, alpha * backBurn.strength, mix);
     }
 
     // Маленькая фигура: свой спрайт и свой кадр — она появляется быстрее
@@ -3325,12 +3387,29 @@ window.Jumper = window.Jumper || {};
       const cell = grid.cell;
       const alpha = Jumper.config.BACK_BURN_SMALL_ALPHA != null
         ? Jumper.config.BACK_BURN_SMALL_ALPHA : 1;
-      ctx.globalAlpha = alpha * backBurnSmall.strength;
-      ctx.drawImage(backBurnSmall.img,
-        (frame % grid.cols) * cell, Math.floor(frame / grid.cols) * cell, cell, cell,
-        dx, dy, cell * k, cell * k);
+      drawBurnFrame(backBurnSmall.img, backBurnSmall.imgFall, grid, frame, cell,
+        dx, dy, k, alpha * backBurnSmall.strength, mix);
     }
     ctx.restore();
+  }
+
+  // Рисует кадр струи: базовая (сине-фиолетовая) версия и **жёлтая** —
+  // кросс-фейдом по доле mix. Жёлтая версия запечена в картинку при загрузке
+  // (см. backBurnTintFor), поэтому на кадре только два вызова drawImage.
+  // Если жёлтой версии нет (старый кэш) — струя рисуется как обычно.
+  function drawBurnFrame(img, imgFall, grid, frame, cell, dx, dy, k, alpha, mix) {
+    const m = imgFall ? mix : 0;
+    const sx = (frame % grid.cols) * cell;
+    const sy = Math.floor(frame / grid.cols) * cell;
+    const w = cell * k;
+    if (m < 0.999) {
+      ctx.globalAlpha = alpha * (1 - m);
+      ctx.drawImage(img, sx, sy, cell, cell, dx, dy, w, w);
+    }
+    if (m > 0.001 && imgFall) {
+      ctx.globalAlpha = alpha * m;
+      ctx.drawImage(imgFall, sx, sy, cell, cell, dx, dy, w, w);
+    }
   }
 
   // Рисует шарик молнии: маленький шар с молнией внутри.
