@@ -1213,6 +1213,11 @@ window.Jumper = window.Jumper || {};
   const WALL_DARKEST_FACTOR = typeof Jumper.config.WALL_DARKEST_FACTOR === 'number'
     ? Jumper.config.WALL_DARKEST_FACTOR
     : 0.42;
+  // Цвет края стены: настоящий край (клетка, у которой сбоку или снизу
+  // пусто) светлее основной лестницы — кант отделяет кладку от фона.
+  const WALL_EDGE_COLOR = typeof Jumper.config.WALL_EDGE_COLOR === 'string'
+    ? Jumper.config.WALL_EDGE_COLOR
+    : '#d98ff0';
   // Рамка составного юнита: отделяет юнит от обычных блоков стены —
   // те же цвета, но рамка и сетка клеток показывают, где он.
   const UNIT_WALL_EDGE = typeof Jumper.config.UNIT_WALL_EDGE === 'string'
@@ -1236,19 +1241,21 @@ window.Jumper = window.Jumper || {};
   // Палитра стены: индекс — число блоков над блоком, значение — цвет.
   // Считается один раз на текущую форму стены и кэшируется по
   // level.blocksVersion: при разрушении блока палитра пересобирается.
-  const wallPalette = { version: -1, max: -1, colors: [] };
+  // Отдельно хранится цвет края (светлый кант по краю стены).
+  const wallPalette = { version: -1, max: -1, colors: [], edge: '' };
 
-  function wallColors(max) {
+  function wallPaletteFor(max) {
     if (wallPalette.version === level.blocksVersion && wallPalette.max === max) {
-      return wallPalette.colors;
+      return wallPalette;
     }
     wallPalette.colors.length = 0;
     for (let i = 0; i <= max; i++) {
       wallPalette.colors.push(shadeColor(WALL_BASE_COLOR, wallShadeFactor(i, max)));
     }
+    wallPalette.edge = WALL_EDGE_COLOR;
     wallPalette.version = level.blocksVersion;
     wallPalette.max = max;
-    return wallPalette.colors;
+    return wallPalette;
   }
 
   // Одинокие блоки — оторванные от стены кусочки. Их обводят золотом:
@@ -1260,9 +1267,9 @@ window.Jumper = window.Jumper || {};
   const colorGroups = new Map();
 
   // Цвета клеток юнита: те же, что у обычных блоков стены, — по числу
-  // блоков над каждой клеткой. Юнит состоит из тех же одиночных блоков,
-  // поэтому темнеет не целиком, а по клеткам. Кэш по версии стены: карта
-  // меняется только при изменении стены.
+  // блоков над каждой клеткой, а на краю стены — светлый кант. Юнит
+  // состоит из тех же одиночных блоков, поэтому темнеет не целиком, а по
+  // клеткам. Кэш по версии стены: карта меняется только при изменении стены.
   function unitCellColors(unit) {
     if (unit.shadeVersion === level.blocksVersion) return unit.shade;
     const cols = Jumper.utils.colsCount();
@@ -1276,7 +1283,12 @@ window.Jumper = window.Jumper || {};
     const maxAbove = typeof Jumper.utils.wallAboveMax === 'function'
       ? Jumper.utils.wallAboveMax()
       : 0;
-    const colors = wallColors(maxAbove);
+    // Карта глубин: по ней видно край стены (глубина 1).
+    const depth = typeof Jumper.utils.wallDepth === 'function'
+      ? Jumper.utils.wallDepth()
+      : null;
+    const palette = wallPaletteFor(maxAbove);
+    const colors = palette.colors;
     // Клетки одного оттенка собираются в группы: одна заливка на оттенок.
     const groups = new Map();
     let base = null;
@@ -1287,7 +1299,11 @@ window.Jumper = window.Jumper || {};
         const inside = col >= 0 && col < cols && row >= 0 && row < rows;
         const i = row * cols + col;
         const count = inside && above ? above[i] || 0 : 0;
-        const color = colors[Math.min(count, maxAbove)] || colors[0];
+        // Край стены — светлый кант, остальное — по числу блоков над.
+        const isEdge = inside && depth && (depth[i] || 0) === 1;
+        const color = isEdge
+          ? palette.edge
+          : (colors[Math.min(count, maxAbove)] || colors[0]);
         let group = groups.get(color);
         if (!group) {
           group = { color, rects: [] };
@@ -1607,8 +1623,14 @@ window.Jumper = window.Jumper || {};
     const maxAbove = typeof Jumper.utils.wallAboveMax === 'function'
       ? Jumper.utils.wallAboveMax()
       : 0;
-    // Палитра оттенков стены: индекс — число блоков над блоком.
-    const colors = wallColors(maxAbove);
+    // Палитра оттенков стены: индекс — число блоков над блоком, плюс
+    // светлый кант края.
+    const palette = wallPaletteFor(maxAbove);
+    const colors = palette.colors;
+    // Карта глубин: по ней видно край стены (глубина 1) — он светлее.
+    const depth = typeof Jumper.utils.wallDepth === 'function'
+      ? Jumper.utils.wallDepth()
+      : null;
     // Карта одиноких блоков: пересчитывается только при изменении стены.
     const lonely = Jumper.utils.lonelyMap();
     // Карта одиночных клеток: обычные блоки 1×1 по сетке. По ней
@@ -1649,9 +1671,13 @@ window.Jumper = window.Jumper || {};
       const i = r * cols + c;
       // Одинокий блок: вокруг пусто, за него дают награду. Обводка золотом.
       if (lonely[i] === 1) lonelyBlocks.push(b);
-      // Оттенок стены: по числу блоков над блоком в той же колонке.
+      // Оттенок стены: край — светлый кант, остальное — по числу блоков
+      // над блоком в той же колонке.
       const count = above ? above[i] || 0 : 0;
-      const color = colors[Math.min(count, maxAbove)] || colors[0];
+      const isEdge = depth && (depth[i] || 0) === 1;
+      const color = isEdge
+        ? palette.edge
+        : (colors[Math.min(count, maxAbove)] || colors[0]);
       let list = colorGroups.get(color);
       if (!list) {
         list = [];
