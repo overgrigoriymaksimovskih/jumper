@@ -500,7 +500,7 @@ window.Jumper = window.Jumper || {};
   // там им и место.
   const SKY_STAR_BOTTOM_FACTOR = 0.25;
   // Насколько силуэт «искры» состоит из двух частей — горизонтальной и
-  // вертикальной: толщина каждой части в центре (доля от размера звезды).
+  // вертикальной: толщина каждой части (доля от её длины).
   // Части — ромбы с острыми концами, поэтому звезда читается как крест из
   // двух тонких лучей.
   const SKY_STAR_ARM_RATIO = 0.34;
@@ -510,6 +510,14 @@ window.Jumper = window.Jumper || {};
   // прыжков (POWER_REF_HEIGHT): на пике одного прыжка горизонтальная часть
   // вытягивается примерно в полтора раза, а на пике цепочки — втрое.
   const SKY_STAR_STRETCH = 2;
+  // Насколько крупнее верхние звёзды: чем выше звезда на небе, тем больше
+  // и вертикальная, и горизонтальная часть. Рост линейный по высоте
+  // звезды: самые верхние растут на эти доли, а нижние (нижний край
+  // звёздного поля) не меняются совсем.
+  // Вертикальная часть растёт сильнее горизонтальной: верхние звёзды
+  // вытягиваются вверх, а не раздуваются в кресты.
+  const SKY_STAR_VERTICAL_GROW = 0.9;
+  const SKY_STAR_HORIZONTAL_GROW = 0.35;
 
   // Звёзды неба: позиции заданы один раз случайно и больше не меняются,
   // поэтому звёзды не мерцают от кадра к кадру и не ездят за камерой.
@@ -695,33 +703,40 @@ window.Jumper = window.Jumper || {};
       if (py > h) continue;
       // Верхние звёзды — самые яркие, нижние гаснут.
       const vertical = 1 - s.y * (1 - SKY_STAR_BOTTOM_FACTOR);
+      // Насколько звезда крупнее: чем выше она на небе, тем длиннее обе её
+      // части. Нижний край звёздного поля не меняется совсем.
+      const height = 1 - Math.min(1, s.y / SKY_STAR_FIELD_RATIO);
+      const growV = 1 + SKY_STAR_VERTICAL_GROW * height;
+      const growH = 1 + SKY_STAR_HORIZONTAL_GROW * height;
       ctx.globalAlpha = Math.min(1, alpha * vertical * s.alpha);
-      drawSpark(px, py, s.size, stretch);
+      drawSpark(px, py, s.size, stretch, growV, growH);
     }
     ctx.globalAlpha = 1;
   }
 
   // Звезда неба — крест из двух частей: горизонтальной и вертикальной.
-  // Каждая часть — ромб с острыми концами: у горизонтальной полуразмах
-  // `r * stretch` (растягивается с высотой шарика), у вертикальной — `r`;
-  // толщина обеих в центре — `r * SKY_STAR_ARM_RATIO`. Обе части идут
-  // в один контур и заливаются одной заливкой, поэтому звезда читается
-  // как единый крест.
-  function drawSpark(cx, cy, r, stretch) {
-    const arm = r * SKY_STAR_ARM_RATIO;
-    const half = r * stretch;
+  // Каждая часть — ромб с острыми концами. Полуразмах вертикальной части —
+  // `r * growV` (рост от высоты звезды на небе), горизонтальной —
+  // `r * stretch * growH` (рост от высоты звезды плюс растяжение от
+  // высоты шарика). Толщина каждой части — доля её длины
+  // (`SKY_STAR_ARM_RATIO`), поэтому звезда сохраняет пропорции.
+  function drawSpark(cx, cy, r, stretch, growV, growH) {
+    const rv = r * growV;
+    const rh = r * stretch * growH;
+    const tv = rv * SKY_STAR_ARM_RATIO;
+    const th = r * growH * SKY_STAR_ARM_RATIO;
     ctx.beginPath();
     // Горизонтальная часть: ромб с острыми концами по горизонтали.
-    ctx.moveTo(cx - half, cy);
-    ctx.lineTo(cx, cy - arm);
-    ctx.lineTo(cx + half, cy);
-    ctx.lineTo(cx, cy + arm);
+    ctx.moveTo(cx - rh, cy);
+    ctx.lineTo(cx, cy - th);
+    ctx.lineTo(cx + rh, cy);
+    ctx.lineTo(cx, cy + th);
     ctx.closePath();
     // Вертикальная часть: такой же ромб, но повёрнутый на 90°.
-    ctx.moveTo(cx, cy - r);
-    ctx.lineTo(cx + arm, cy);
-    ctx.lineTo(cx, cy + r);
-    ctx.lineTo(cx - arm, cy);
+    ctx.moveTo(cx, cy - rv);
+    ctx.lineTo(cx + tv, cy);
+    ctx.lineTo(cx, cy + rv);
+    ctx.lineTo(cx - tv, cy);
     ctx.closePath();
     ctx.fill();
   }
