@@ -489,12 +489,12 @@ window.Jumper = window.Jumper || {};
   const SKY_STAR_COUNT = 70;
   // Радиус луча «искры» в экранных пикселях: звёзды мелкие, у горизонта
   // — почти пыль, наверху — заметные искры.
-  const SKY_STAR_SIZE_MIN = 1.4;
-  const SKY_STAR_SIZE_MAX = 4;
+  const SKY_STAR_SIZE_MIN = 1.2;
+  const SKY_STAR_SIZE_MAX = 2.6;
   // Во сколько раз мельче самые нижние звёзды поля: у горизонта звёзды
   // должны быть почти пылью. Размер растёт к верху поля, поэтому
   // верхние звёзды — самые крупные.
-  const SKY_STAR_SIZE_BOTTOM_FACTOR = 0.5;
+  const SKY_STAR_SIZE_BOTTOM_FACTOR = 0.45;
   // Яркость звёзд у земли и на пике прыжка.
   const SKY_STAR_ALPHA_MIN = 0.35;
   const SKY_STAR_ALPHA_MAX = 1;
@@ -1557,7 +1557,7 @@ window.Jumper = window.Jumper || {};
   // плёнка. Шаг тот же, что и у прозрачности.
   const WALL_DEEP_DARKEN = typeof Jumper.config.WALL_DEEP_DARKEN === 'number'
     ? Jumper.config.WALL_DEEP_DARKEN
-    : 0.32;
+    : 0.12;
   // Рамка составного юнита: отделяет юнит от обычных блоков стены —
   // те же цвета, но рамка и сетка клеток показывают, где он.
   const UNIT_WALL_EDGE = typeof Jumper.config.UNIT_WALL_EDGE === 'string'
