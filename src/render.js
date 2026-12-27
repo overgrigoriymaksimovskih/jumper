@@ -1695,9 +1695,9 @@ window.Jumper = window.Jumper || {};
   // --- Бесшовная стена ------------------------------------------------
   // Стена рисуется одним силуэтом, как земля в Worms: клетки сливаются
   // без зазоров и швов, скруглены только внешние углы силуэта. Цвет —
-  // плавный градиент по глубине клетки: край светлый, толща тёмная.
-  // Отдельные тона (верх, рёбра, углы) сведены в один непрерывный тон,
-  // чтобы не было резких переходов между соседними клетками.
+  // плоские слои по глубине клетки: край светлый, толща тёмная. Слои не
+  // пересекаются (у каждого тона свой путь), а их стыки скруглены дугой,
+  // поэтому в толще не остаётся прямых углов.
 
   // Занятость клеток стены. Если utils.js из старого кэша без wallDepth —
   // карта собирается локально по блокам.
@@ -1723,28 +1723,37 @@ window.Jumper = window.Jumper || {};
     return fallbackOcc.data;
   }
 
-  // Цвет и прозрачность клетки стены для плавного поля. Цвет зависит
-  // только от глубины (и от того, самый ли блок верхний — у верха тёплый
-  // коралловый тон). Между клетками цвет интерполируется билинейно.
-  const WALL_FIELD_TOP_COLOR = WALL_TOP_EDGE_COLOR;
-  const WALL_FIELD_PAD = 2;
-  const wallField = {
-    version: -1, cols: 0, rows: 0, pad: WALL_FIELD_PAD,
-    canvas: null, ctx: null, width: 0, height: 0, image: null,
-    data: null, queue: null,
-  };
+  // --- Цвет стены по классам -------------------------------------------
+  // У каждой клетки стены свой класс цвета: полоса глубины (1..4) и
+  // признак «верхняя клетка колонки» (коралловый верх стены). Классы не
+  // пересекаются: стена рисуется отдельным путём на каждый тон, поэтому
+  // цвета не смешиваются, а прозрачность у каждого тона своя.
 
-  // Палитра поля по глубине: цвет и прозрачность зависят только от глубины
+  // Смещение номера класса: верхние клетки идут после обычных.
+  const WALL_CLASS_TOP = 8;
+  // Плоская стена — запасной вариант, когда из старого кэша utils.js нет
+  // карты глубин: весь силуэт одного тона, без слоёв.
+  const WALL_CLASS_FLAT = 5;
+  const WALL_CLASS_COUNT = 12;
+  // Радиус скругления стыка между тонами: доля от стороны клетки. Стык —
+  // место, где цвет соседних клеток разный: одиночный «язык» другого тона
+  // срезается дугой, а соседний слой заполняет срез. Прямого угла в толще
+  // не остаётся.
+  const WALL_SEAM_RADIUS_RATIO = typeof Jumper.config.WALL_SEAM_RADIUS_RATIO === 'number'
+    ? Jumper.config.WALL_SEAM_RADIUS_RATIO
+    : 0.3;
+
+  // Палитра стены по глубине: цвет и прозрачность зависят только от глубины
   // (и от того, верхняя ли клетка колонки). Строится один раз, чтобы на
-  // каждом разрушении не собирать Map со строковыми ключами на каждую клетку.
-  const wallFieldPalette = {
+  // каждом разрушении не собирать палитру заново.
+  const wallPalette = {
     built: false, maxDepth: 0,
     r: null, g: null, b: null, a: null,
     topR: 255, topG: 149, topB: 141,
   };
 
-  function ensureWallFieldPalette() {
-    const p = wallFieldPalette;
+  function ensureWallPalette() {
+    const p = wallPalette;
     if (p.built) return p;
     const maxDepth = Math.max(1, Math.floor(WALL_ALPHA_FADE_CELLS) + 1);
     p.maxDepth = maxDepth;
@@ -1752,7 +1761,7 @@ window.Jumper = window.Jumper || {};
     p.g = new Uint8Array(maxDepth + 1);
     p.b = new Uint8Array(maxDepth + 1);
     p.a = new Uint8Array(maxDepth + 1);
-    const top = colorChannels(WALL_FIELD_TOP_COLOR) || [255, 149, 141];
+    const top = colorChannels(WALL_TOP_EDGE_COLOR) || [255, 149, 141];
     p.topR = top[0];
     p.topG = top[1];
     p.topB = top[2];
@@ -1768,165 +1777,392 @@ window.Jumper = window.Jumper || {};
     return p;
   }
 
-  // Пересобирает поле цвета стены, если изменилась форма стены.
-  // Холст размером cols×rows (с запасом по краям): один пиксель — одна
-  // клетка. При выводе он растягивается без сглаживания, поэтому каждая
-  // клетка цвета плоская — без градиентов и размытых переходов.
-  function wallFieldFor(depth, aboveMap, cols, rows, cell, topY) {
-    if (wallField.version === level.blocksVersion
-      && wallField.cols === cols
-      && wallField.rows === rows) {
-      return wallField;
+  // Стили цветовых классов стены: свой цвет и своя прозрачность у каждого
+  // тона. Классы не пересекаются, поэтому тона не смешиваются.
+  const wallClassStylesCache = { styles: null };
+
+  function wallClassStyles() {
+    if (wallClassStylesCache.styles) return wallClassStylesCache.styles;
+    const palette = ensureWallPalette();
+    const base = colorChannels(WALL_BASE_COLOR) || [0, 186, 255];
+    const styles = [];
+    for (let cls = 1; cls <= WALL_CLASS_COUNT; cls++) {
+      const top = cls > WALL_CLASS_TOP;
+      let band = top ? cls - WALL_CLASS_TOP : cls;
+      if (band > palette.maxDepth) band = palette.maxDepth;
+      let rgb;
+      if (top) rgb = [palette.topR, palette.topG, palette.topB];
+      else if (cls === WALL_CLASS_FLAT) rgb = base;
+      else rgb = [palette.r[band], palette.g[band], palette.b[band]];
+      styles[cls] = {
+        color: 'rgb(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ')',
+        alpha: cls === WALL_CLASS_FLAT ? 1 : palette.a[band] / 255,
+      };
     }
-    const pad = WALL_FIELD_PAD;
-    const W = cols + pad * 2;
-    const H = rows + pad * 2;
-    if (!wallField.canvas) {
-      wallField.canvas = document.createElement('canvas');
-      wallField.width = 0;
-      wallField.height = 0;
+    wallClassStylesCache.styles = styles;
+    return styles;
+  }
+
+  // Карта классов цвета стены: пересчитывается при изменении стены.
+  const wallClassCache = { version: -1, cols: 0, rows: 0, data: null };
+  // Карта текущего кадра: нужна призраку разрушенного юнита, клеток
+  // которого в стене уже нет.
+  let wallClassMapNow = null;
+
+  function wallClassMap(depth, aboveMap, cols, rows, cell, topY) {
+    const cache = wallClassCache;
+    if (cache.data
+      && cache.version === level.blocksVersion
+      && cache.cols === cols && cache.rows === rows) {
+      wallClassMapNow = cache.data;
+      return cache.data;
     }
-    if (wallField.width !== W || wallField.height !== H || !wallField.ctx) {
-      wallField.canvas.width = W;
-      wallField.canvas.height = H;
-      wallField.width = W;
-      wallField.height = H;
-      wallField.ctx = wallField.canvas.getContext('2d');
-      wallField.image = wallField.ctx.createImageData(W, H);
-    }
-    const total = cols * rows;
-    if (!wallField.data || wallField.data.length !== total * 4) {
-      wallField.data = new Uint8ClampedArray(total * 4);
-      wallField.queue = new Int32Array(total);
-    }
-    const data = wallField.data;
-    const queue = wallField.queue;
-    data.fill(0);
+    const data = new Uint8Array(cols * rows);
     const occ = wallOccupancy(depth, cols, rows, cell, topY);
-    const hasDepth = !!depth;
-    const palette = ensureWallFieldPalette();
-    const maxDepth = palette.maxDepth;
-    const baseRGB = colorChannels(WALL_BASE_COLOR) || [0, 186, 255];
-    let tail = 0;
+    const maxBand = Math.max(1, Math.floor(WALL_ALPHA_FADE_CELLS) + 1);
+    for (let i = 0; i < data.length; i++) {
+      if (!(occ[i] > 0)) continue;
+      if (!depth) {
+        data[i] = WALL_CLASS_FLAT;
+        continue;
+      }
+      let d = depth[i] || 1;
+      if (d > maxBand) d = maxBand;
+      else if (d < 1) d = 1;
+      data[i] = (aboveMap && aboveMap[i] === 0) ? d + WALL_CLASS_TOP : d;
+    }
+    cache.data = data;
+    cache.version = level.blocksVersion;
+    cache.cols = cols;
+    cache.rows = rows;
+    wallClassMapNow = data;
+    return data;
+  }
 
+  // Тон стены под призраком разрушенного юнита: берётся у клетки под
+  // юнитом — его собственные клетки из карты стены уже исчезли.
+  function wallUnitStyle(unit) {
+    const styles = wallClassStyles();
+    let cls = 0;
+    const map = wallClassMapNow;
+    if (map) {
+      const cell = world.cell;
+      const cols = Jumper.utils.colsCount();
+      const rows = world.fieldRows;
+      const topY = world.groundTopY;
+      const col = Math.round(unit.x / cell);
+      const row = Math.round((unit.y - topY) / cell) + unit.size;
+      if (col >= 0 && col < cols && row >= 0 && row < rows) {
+        cls = map[row * cols + col] || 0;
+      }
+    }
+    return styles[cls] || styles[1];
+  }
+
+  // Буферы сборки путей стены: состояние клеток, маска скруглённых углов и
+  // сдвиги клеток от импульса удара.
+  const wallBuildScratch = {
+    state: null, stateSize: 0,
+    bits: null, bitsSize: 0,
+    shift: null, shiftSize: 0,
+  };
+
+  function wallStateBuffer(size) {
+    const s = wallBuildScratch;
+    if (!s.state || s.stateSize !== size) {
+      s.state = new Int16Array(size);
+      s.stateSize = size;
+    }
+    return s.state;
+  }
+
+  function wallBitsBuffer(size) {
+    const s = wallBuildScratch;
+    if (!s.bits || s.bitsSize !== size) {
+      s.bits = new Uint8Array(size);
+      s.bitsSize = size;
+    }
+    return s.bits;
+  }
+
+  function wallShiftBuffer(size) {
+    const s = wallBuildScratch;
+    if (!s.shift || s.shiftSize !== size) {
+      s.shift = new Float32Array(size);
+      s.shiftSize = size;
+    }
+    return s.shift;
+  }
+
+  // Заплатка в углу клетки: кусок между прямым углом и дугой скругления.
+  // Её получает соседний тон — так стык между слоями цвета становится дугой
+  // вместо прямого угла. corner: 0 — левый верхний, 1 — правый верхний,
+  // 2 — правый нижний, 3 — левый нижний угол клетки.
+  function addCornerPieceOn(g, corner, x, y, cell, r) {
+    if (!(r > 0)) return;
+    if (corner === 0) {
+      g.moveTo(x, y);
+      g.lineTo(x + r, y);
+      g.arc(x + r, y + r, r, Math.PI * 1.5, Math.PI, true);
+      g.lineTo(x, y);
+    } else if (corner === 1) {
+      const vx = x + cell;
+      g.moveTo(vx, y);
+      g.lineTo(vx, y + r);
+      g.arc(vx - r, y + r, r, 0, Math.PI * 1.5, true);
+      g.lineTo(vx, y);
+    } else if (corner === 2) {
+      const vx = x + cell;
+      const vy = y + cell;
+      g.moveTo(vx, vy);
+      g.lineTo(vx - r, vy);
+      g.arc(vx - r, vy - r, r, Math.PI * 0.5, 0, true);
+      g.lineTo(vx, vy);
+    } else {
+      const vy = y + cell;
+      g.moveTo(x, vy);
+      g.lineTo(x, vy - r);
+      g.arc(x + r, vy - r, r, Math.PI, Math.PI * 0.5, true);
+      g.lineTo(x, vy);
+    }
+  }
+
+  // Тон заплатки вогнутого угла силуэта: клетки, образующие угол, отдают
+  // заплатке свой тон, если он у них общий; иначе берётся клетка, с которой
+  // заплатка делит общую сторону.
+  function wallFilletClass(a, b, edge, fallback) {
+    if (a > 0 && b > 0 && a === b) return a;
+    if (edge > 0) return edge;
+    return fallback > 0 ? fallback : 0;
+  }
+
+  // Собирает пути цветовых классов стены.
+  // paths — массив Path2D по номеру класса, state — состояние клеток
+  // (0 — пусто, -1 — занято, но в кадр не попало, >0 — класс цвета),
+  // occ — карта занятости, yBase — базовый Y, shiftOf — сдвиг клетки.
+  function buildWallClassPaths(paths, state, occ, cols, rows, cell, yBase, radius, seamR, col0, col1, shiftOf) {
     for (let r = 0; r < rows; r++) {
-      const rowBase = r * cols;
-      for (let c = 0; c < cols; c++) {
-        const i = rowBase + c;
-        if (!(occ[i] > 0)) continue;
-        const o = i * 4;
-        if (!hasDepth) {
-          data[o] = baseRGB[0];
-          data[o + 1] = baseRGB[1];
-          data[o + 2] = baseRGB[2];
-          data[o + 3] = 255;
-        } else {
-          let d = depth[i] || 1;
-          if (d > maxDepth) d = maxDepth;
-          else if (d < 1) d = 1;
-          const isTop = !!aboveMap && aboveMap[i] === 0;
-          data[o] = isTop ? palette.topR : palette.r[d];
-          data[o + 1] = isTop ? palette.topG : palette.g[d];
-          data[o + 2] = isTop ? palette.topB : palette.b[d];
-          data[o + 3] = palette.a[d];
-        }
-        queue[tail++] = i;
-      }
-    }
+      const base = r * cols;
+      for (let c = col0; c < col1; c++) {
+        const i = base + c;
+        const cls = state[i];
+        if (cls <= 0) continue;
+        const path = paths[cls];
+        if (!path) continue;
+        const x = c * cell;
+        const y = yBase + r * cell + (shiftOf ? shiftOf(c, r) : 0);
 
-    // Пустые клетки получают цвет ближайшей занятой (поиск в ширину от
-    // стены): тогда у края силуэта цвет не выцветает в чужой тон, а
-    // плавно продолжается до самой границы, которую потом обрезает clip.
-    let head = 0;
-    while (head < tail) {
-      const i = queue[head++];
-      const r = (i / cols) | 0;
-      const c = i - r * cols;
-      const o = i * 4;
-      const cr = data[o];
-      const cg = data[o + 1];
-      const cb = data[o + 2];
-      const ca = data[o + 3];
-      if (c > 0) {
-        const n = i - 1;
-        if (data[n * 4 + 3] === 0) {
-          data[n * 4] = cr; data[n * 4 + 1] = cg;
-          data[n * 4 + 2] = cb; data[n * 4 + 3] = ca;
-          queue[tail++] = n;
-        }
-      }
-      if (c + 1 < cols) {
-        const n = i + 1;
-        if (data[n * 4 + 3] === 0) {
-          data[n * 4] = cr; data[n * 4 + 1] = cg;
-          data[n * 4 + 2] = cb; data[n * 4 + 3] = ca;
-          queue[tail++] = n;
-        }
-      }
-      if (r > 0) {
-        const n = i - cols;
-        if (data[n * 4 + 3] === 0) {
-          data[n * 4] = cr; data[n * 4 + 1] = cg;
-          data[n * 4 + 2] = cb; data[n * 4 + 3] = ca;
-          queue[tail++] = n;
-        }
-      }
-      if (r + 1 < rows) {
-        const n = i + cols;
-        if (data[n * 4 + 3] === 0) {
-          data[n * 4] = cr; data[n * 4 + 1] = cg;
-          data[n * 4 + 2] = cb; data[n * 4 + 3] = ca;
-          queue[tail++] = n;
-        }
-      }
-    }
+        // Соседи по сторонам и диагонали: по ним видно, где клетка входит
+        // в угол другого тона.
+        const up = r > 0 ? state[i - cols] : -1;
+        const down = r < rows - 1 ? state[i + cols] : -1;
+        const left = c > 0 ? state[i - 1] : -1;
+        const right = c < cols - 1 ? state[i + 1] : -1;
+        const upLeft = r > 0 && c > 0 ? state[i - cols - 1] : -1;
+        const upRight = r > 0 && c < cols - 1 ? state[i - cols + 1] : -1;
+        const downLeft = r < rows - 1 && c > 0 ? state[i + cols - 1] : -1;
+        const downRight = r < rows - 1 && c < cols - 1 ? state[i + cols + 1] : -1;
 
-    // Рамка-запас: за пределами поля цвет продолжается с крайней клетки.
-    const img = wallField.image;
-    const px = img.data;
-    for (let y = 0; y < H; y++) {
-      const gr = Math.max(0, Math.min(rows - 1, y - pad));
-      for (let x = 0; x < W; x++) {
-        const gc = Math.max(0, Math.min(cols - 1, x - pad));
-        const s = (gr * cols + gc) * 4;
-        const d = (y * W + x) * 4;
-        px[d] = data[s];
-        px[d + 1] = data[s + 1];
-        px[d + 2] = data[s + 2];
-        px[d + 3] = data[s + 3];
+        // Скругление стыков: угол клетки, у которого оба соседа по стороне
+        // другого тона, срезается дугой, а этот тон заполняет срез — прямого
+        // угла на стыке слоёв не остаётся. Диагональ того же тона — это
+        // «перехват» двух полос, его не трогаем.
+        let bits = 0;
+        if (up > 0 && left > 0 && up === left && up !== cls && upLeft !== cls) {
+          bits |= 1;
+          addCornerPieceOn(paths[up], 0, x, y, cell, seamR);
+        }
+        if (up > 0 && right > 0 && up === right && up !== cls && upRight !== cls) {
+          bits |= 2;
+          addCornerPieceOn(paths[up], 1, x, y, cell, seamR);
+        }
+        if (down > 0 && right > 0 && down === right && down !== cls && downRight !== cls) {
+          bits |= 4;
+          addCornerPieceOn(paths[down], 2, x, y, cell, seamR);
+        }
+        if (down > 0 && left > 0 && down === left && down !== cls && downLeft !== cls) {
+          bits |= 8;
+          addCornerPieceOn(paths[down], 3, x, y, cell, seamR);
+        }
+
+        const leftOcc = c <= 0 ? true : occ[i - 1] > 0;
+        const rightOcc = c >= cols - 1 ? true : occ[i + 1] > 0;
+        const upOcc = r <= 0 ? false : occ[i - cols] > 0;
+        const downOcc = r >= rows - 1 ? false : occ[i + cols] > 0;
+        const tl = (bits & 1) ? seamR : ((!upOcc && !leftOcc) ? radius : 0);
+        const tr = (bits & 2) ? seamR : ((!upOcc && !rightOcc) ? radius : 0);
+        const br = (bits & 4) ? seamR : ((!downOcc && !rightOcc) ? radius : 0);
+        const bl = (bits & 8) ? seamR : ((!downOcc && !leftOcc) ? radius : 0);
+        addRadiiRectOn(path, x, y, cell, cell, tl, tr, br, bl);
+        // Вогнутые углы силуэта: заплатка в пустой диагональной клетке. Тон
+        // заплатки — у клеток, которые образуют этот угол: если они одного
+        // тона, берётся он, иначе — тот, с которым заплатка делит общую
+        // сторону (иначе у выреза появляется чужой клиныш).
+        if (upOcc && leftOcc && c > 0 && !(occ[i - cols - 1] > 0)) {
+          const p = paths[wallFilletClass(up, left, left, cls)];
+          if (p) addConcaveFilletOn(p, 0, x, y, cell, radius);
+        }
+        if (upOcc && rightOcc && c < cols - 1 && !(occ[i - cols + 1] > 0)) {
+          const p = paths[wallFilletClass(up, right, right, cls)];
+          if (p) addConcaveFilletOn(p, 1, x, y, cell, radius);
+        }
+        if (downOcc && rightOcc && c < cols - 1 && !(occ[i + cols + 1] > 0)) {
+          const p = paths[wallFilletClass(down, right, right, cls)];
+          if (p) addConcaveFilletOn(p, 2, x, y, cell, radius);
+        }
+        if (downOcc && leftOcc && c > 0 && !(occ[i + cols - 1] > 0)) {
+          const p = paths[wallFilletClass(down, left, down, cls)];
+          if (p) addConcaveFilletOn(p, 3, x, y, cell, radius);
+        }
       }
     }
-    wallField.ctx.putImageData(img, 0, 0);
-    wallField.version = level.blocksVersion;
-    wallField.cols = cols;
-    wallField.rows = rows;
-    return wallField;
   }
 
-  // Рисует поле цвета стены в мировых координатах (под текущим clip).
-  // Сглаживание выключено: клетка поля — ровный квадрат своего цвета, без
-  // билинейного градиента между глубинами. Силуэт при этом остаётся
-  // скруглённым — его край задаёт clip-путь, а не цвета поля.
-  function paintWallFieldAt(x, y) {
-    const f = wallField;
-    if (!f.canvas || f.width <= 0 || f.height <= 0) return;
-    const cell = world.cell;
-    const prev = ctx.imageSmoothingEnabled;
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(
-      f.canvas,
-      0, 0, f.width, f.height,
-      x, y,
-      f.width * cell,
-      f.height * cell
+  // Новый набор путей по классам цвета.
+  function newWallClassPaths() {
+    const paths = [];
+    for (let i = 0; i <= WALL_CLASS_COUNT; i++) {
+      paths.push(typeof Path2D === 'function' ? new Path2D() : wallPathSink());
+    }
+    return paths;
+  }
+
+  // Запасной сборщик пути для старых браузеров без Path2D: команды копятся
+  // и повторяются в текущем контексте при заливке.
+  function wallPathSink() {
+    const cmds = [];
+    return {
+      moveTo: function (x, y) { cmds.push(['M', x, y]); },
+      lineTo: function (x, y) { cmds.push(['L', x, y]); },
+      arc: function (cx, cy, r, a0, a1, ccw) {
+        cmds.push(['A', cx, cy, r, a0, a1, !!ccw]);
+      },
+      rect: function (x, y, w, h) { cmds.push(['R', x, y, w, h]); },
+      closePath: function () { cmds.push(['Z']); },
+      replay: function (g) {
+        for (let i = 0; i < cmds.length; i++) {
+          const cmd = cmds[i];
+          if (cmd[0] === 'M') g.moveTo(cmd[1], cmd[2]);
+          else if (cmd[0] === 'L') g.lineTo(cmd[1], cmd[2]);
+          else if (cmd[0] === 'A') g.arc(cmd[1], cmd[2], cmd[3], cmd[4], cmd[5], cmd[6]);
+          else if (cmd[0] === 'R') g.rect(cmd[1], cmd[2], cmd[3], cmd[4]);
+          else g.closePath();
+        }
+      },
+    };
+  }
+
+  // Заливает стену путями цветовых классов: каждый тон — своей плоской
+  // заливкой и своей прозрачностью.
+  function paintWallClassPaths(paths, styles) {
+    for (let cls = 1; cls <= WALL_CLASS_COUNT; cls++) {
+      const path = paths[cls];
+      if (!path) continue;
+      const style = styles[cls];
+      if (!style) continue;
+      ctx.globalAlpha = style.alpha;
+      ctx.fillStyle = style.color;
+      if (typeof Path2D === 'function') {
+        ctx.fill(path);
+      } else {
+        ctx.beginPath();
+        path.replay(ctx);
+        ctx.fill();
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // Полоса колонок, которую рисует стена: видимая часть с запасом, чтобы
+  // кэш путей не пересобирался на каждом шаге камеры.
+  function wallVisibleWindow(cell, cols) {
+    const viewL = world.cameraX - cell;
+    const viewR = world.cameraX + world.canvasW + cell;
+    const margin = WALL_PATH_MARGIN_COLS * cell;
+    return {
+      c0: Math.max(0, Math.floor((viewL - margin) / cell)),
+      c1: Math.min(cols, Math.ceil((viewR + margin) / cell)),
+    };
+  }
+
+  // Кэш путей цветовых классов статичной стены (в локальных координатах
+  // стены: верх на y = 0). Пересобирается при изменении стены или выезде
+  // камеры за полосу колонок.
+  const wallClassPathCache = {
+    paths: null, version: -1, cols: 0, rows: 0, cell: 0, radius: 0,
+    col0: 0, col1: 0, nextAppearAt: Infinity,
+  };
+
+  function wallClassPathsFor(now, cell, cols, rows, topY, radius, classMap, occ, win) {
+    const cache = wallClassPathCache;
+    if (cache.paths
+      && cache.version === level.blocksVersion
+      && cache.cols === cols && cache.rows === rows
+      && cache.cell === cell && cache.radius === radius
+      && win.c0 >= cache.col0 && win.c1 <= cache.col1
+      && now < cache.nextAppearAt) {
+      return cache.paths;
+    }
+    const paths = newWallClassPaths();
+    const state = wallStateBuffer(cols * rows);
+    state.fill(-1);
+    let nextAppearAt = Infinity;
+    for (const b of level.blocks) {
+      const c = Math.round(b.x / cell);
+      const r = Math.round((b.y - topY) / cell);
+      if (c < win.c0 || c >= win.c1 || r < 0 || r >= rows) continue;
+      const appearAt = b.unit
+        ? (b.unit.appearAt || 0)
+        : (b.appearAt || 0);
+      if (appearAt > now) {
+        if (appearAt < nextAppearAt) nextAppearAt = appearAt;
+        continue;
+      }
+      const i = r * cols + c;
+      const cls = classMap[i];
+      if (cls > 0) state[i] = cls;
+    }
+    const seamR = Math.min(cell * WALL_SEAM_RADIUS_RATIO, cell * 0.45);
+    buildWallClassPaths(
+      paths, state, occ, cols, rows, cell, 0, radius, seamR,
+      win.c0, win.c1, null
     );
-    ctx.imageSmoothingEnabled = prev;
+    cache.paths = paths;
+    cache.version = level.blocksVersion;
+    cache.cols = cols;
+    cache.rows = rows;
+    cache.cell = cell;
+    cache.radius = radius;
+    cache.col0 = win.c0;
+    cache.col1 = win.c1;
+    cache.nextAppearAt = nextAppearAt;
+    return paths;
   }
 
-  function paintWallField(cam) {
-    const cell = world.cell;
-    const pad = wallField.pad;
-    paintWallFieldAt(-pad * cell, world.groundTopY - pad * cell + cam);
+  // Пути цветовых классов для кадра с импульсом удара: клетки сдвинуты,
+  // поэтому пути собираются заново в мировых координатах.
+  function wallClassPathsDynamic(cell, cols, rows, topY, cam, radius, classMap, occ) {
+    const paths = newWallClassPaths();
+    const state = wallStateBuffer(cols * rows);
+    const shifts = wallShiftBuffer(cols * rows);
+    state.fill(-1);
+    for (let i = 0; i < wallCellCols.length; i++) {
+      const c = wallCellCols[i];
+      const r = wallCellRows[i];
+      const idx = r * cols + c;
+      const cls = classMap[idx];
+      if (cls > 0) state[idx] = cls;
+      shifts[idx] = wallCellShifts[i];
+    }
+    const seamR = Math.min(cell * WALL_SEAM_RADIUS_RATIO, cell * 0.45);
+    const shiftOf = function (c, r) {
+      return shifts[r * cols + c];
+    };
+    buildWallClassPaths(
+      paths, state, occ, cols, rows, cell, topY + cam, radius, seamR,
+      0, cols, shiftOf
+    );
+    return paths;
   }
 
   // Добавляет клетку стены в текущий путь. Скругляются все углы, которые
@@ -2037,17 +2273,19 @@ window.Jumper = window.Jumper || {};
     const height = unit.height;
     const y = unit.y + cam + hitShift;
 
-    // Цвет юнита — общий плавный градиент стены: он уже залит в силуэте
-    // (или, для призрака, заливается здесь тем же полем). Поверх —
-    // только рамка, сетка клеток и число жизней: юнит остаётся читаемым,
-    // но не выпадает из общей массы стены.
+    // Цвет юнита — общий тон стены: он уже залит в силуэте (или, для
+    // призрака, заливается здесь тоном соседней клетки). Поверх — только
+    // рамка, сетка клеток и число жизней: юнит остаётся читаемым, но не
+    // выпадает из общей массы стены.
     ctx.save();
     ctx.beginPath();
     addBlockRect(unit.x, y, unit.width, height, radius);
     ctx.clip();
     if (standalone) {
-      ctx.globalAlpha = 1;
-      paintWallField(cam);
+      const style = wallUnitStyle(unit);
+      ctx.globalAlpha = style.alpha;
+      ctx.fillStyle = style.color;
+      ctx.fillRect(unit.x, y, unit.width, height);
     }
     ctx.globalAlpha = 1;
 
@@ -2290,11 +2528,14 @@ window.Jumper = window.Jumper || {};
     // Карта одиноких блоков: вокруг них пусто, за них дают награду.
     const lonely = Jumper.utils.lonelyMap();
 
-    // Поле цвета стены (один пиксель на клетку, растягивается с
-    // билинейным сглаживанием) и карта занятости клеток: по ней
-    // скругляются углы силуэта.
-    wallFieldFor(depth, aboveMap, cols, rows, cell, topY);
+    // Карта классов цвета стены (полоса глубины и коралловый верх) и
+    // карта занятости клеток: по ней скругляются углы силуэта.
+    const classMap = wallClassMap(depth, aboveMap, cols, rows, cell, topY);
+    const styles = wallClassStyles();
     const occ = wallOccupancy(depth, cols, rows, cell, topY);
+
+    // Полоса колонок, которую рисует стена: видимая часть с запасом.
+    const win = wallVisibleWindow(cell, cols);
 
     // Статичный силуэт берётся из кэша пути; во время импульсов удара
     // клетки сдвигаются, поэтому путь собирается заново.
@@ -2364,18 +2605,24 @@ window.Jumper = window.Jumper || {};
       ctx.restore();
     }
 
-    // Силуэт стены заливается полем цвета под клипом по его форме:
-    // один drawImage на всю стену, без заливки каждой клетки отдельно.
+    // Стена заливается тонами по классам цвета: каждый слой — своей
+    // плоской заливкой под клипом по силуэту, а стыки между слоями
+    // скруглены дугой.
     if (cachedPath) {
+      const paths = wallClassPathsFor(
+        now, cell, cols, rows, topY, radius, classMap, occ, win
+      );
       ctx.save();
       // Путь кэша локальный (верх стены на y = 0), поэтому сдвигаем его к
-      // верху стены с учётом камеры и рисуем поле в тех же координатах.
+      // верху стены с учётом камеры и рисуем тона в тех же координатах.
       ctx.translate(0, topY + cam);
       ctx.clip(cachedPath);
-      const pad = wallField.pad;
-      paintWallFieldAt(-pad * cell, -pad * cell);
+      paintWallClassPaths(paths, styles);
       ctx.restore();
     } else if (wallCellCols.length > 0) {
+      const paths = wallClassPathsDynamic(
+        cell, cols, rows, topY, cam, radius, classMap, occ
+      );
       ctx.beginPath();
       for (let i = 0; i < wallCellCols.length; i++) {
         addWallCellToPath(
@@ -2385,7 +2632,7 @@ window.Jumper = window.Jumper || {};
       }
       ctx.save();
       ctx.clip();
-      paintWallField(cam);
+      paintWallClassPaths(paths, styles);
       ctx.restore();
     }
 
