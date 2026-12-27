@@ -81,30 +81,70 @@ window.Jumper = window.Jumper || {};
   // Прямоугольник со скруглениями по каждому углу отдельно (tl, tr, br, bl).
   // Клетка стены: скруглены только углы, которые выходят на пустоту, —
   // поэтому соседние клетки сливаются в один бесшовный силуэт.
-  function addRadiiRect(x, y, w, h, tl, tr, br, bl) {
+  // Пишется в переданный путь (ctx или Path2D).
+  function addRadiiRectOn(g, x, y, w, h, tl, tr, br, bl) {
     const lim = Math.min(w / 2, h / 2);
     const a = Math.max(0, Math.min(tl || 0, lim));
     const b = Math.max(0, Math.min(tr || 0, lim));
     const c = Math.max(0, Math.min(br || 0, lim));
     const d = Math.max(0, Math.min(bl || 0, lim));
     if (a <= 0 && b <= 0 && c <= 0 && d <= 0) {
-      ctx.rect(x, y, w, h);
+      g.rect(x, y, w, h);
       return;
     }
-    ctx.moveTo(x + a, y);
-    ctx.lineTo(x + w - b, y);
-    if (b > 0) ctx.arcTo(x + w, y, x + w, y + b, b);
-    else ctx.lineTo(x + w, y);
-    ctx.lineTo(x + w, y + h - c);
-    if (c > 0) ctx.arcTo(x + w, y + h, x + w - c, y + h, c);
-    else ctx.lineTo(x + w, y + h);
-    ctx.lineTo(x + d, y + h);
-    if (d > 0) ctx.arcTo(x, y + h, x, y + h - d, d);
-    else ctx.lineTo(x, y + h);
-    ctx.lineTo(x, y + a);
-    if (a > 0) ctx.arcTo(x, y, x + a, y, a);
-    else ctx.lineTo(x, y);
-    ctx.closePath();
+    g.moveTo(x + a, y);
+    g.lineTo(x + w - b, y);
+    if (b > 0) g.arcTo(x + w, y, x + w, y + b, b);
+    else g.lineTo(x + w, y);
+    g.lineTo(x + w, y + h - c);
+    if (c > 0) g.arcTo(x + w, y + h, x + w - c, y + h, c);
+    else g.lineTo(x + w, y + h);
+    g.lineTo(x + d, y + h);
+    if (d > 0) g.arcTo(x, y + h, x, y + h - d, d);
+    else g.lineTo(x, y + h);
+    g.lineTo(x, y + a);
+    if (a > 0) g.arcTo(x, y, x + a, y, a);
+    else g.lineTo(x, y);
+    g.closePath();
+  }
+
+  function addRadiiRect(x, y, w, h, tl, tr, br, bl) {
+    addRadiiRectOn(ctx, x, y, w, h, tl, tr, br, bl);
+  }
+
+  // Вогнутый угол силуэта: у вершины, где две соседние по стороне клетки
+  // заняты, а диагональная между ними пуста, стена закругляется заплаткой
+  // с дугой радиуса r в этой пустой клетке. corner: 0 — левый верхний,
+  // 1 — правый верхний, 2 — правый нижний, 3 — левый нижний угол клетки.
+  // Обмотка та же, что у клеток (положительная площадь), поэтому
+  // nonzero-заполнение и clip объединяют заплатку с силуэтом.
+  function addConcaveFilletOn(g, corner, x, y, cell, r) {
+    if (!(r > 0)) return;
+    if (corner === 0) {
+      g.moveTo(x, y);
+      g.lineTo(x - r, y);
+      g.arc(x - r, y - r, r, Math.PI / 2, 0, true);
+      g.closePath();
+    } else if (corner === 1) {
+      const vx = x + cell;
+      g.moveTo(vx, y);
+      g.lineTo(vx, y - r);
+      g.arc(vx + r, y - r, r, Math.PI, Math.PI / 2, true);
+      g.closePath();
+    } else if (corner === 2) {
+      const vx = x + cell;
+      const vy = y + cell;
+      g.moveTo(vx, vy);
+      g.lineTo(vx + r, vy);
+      g.arc(vx + r, vy + r, r, Math.PI * 1.5, Math.PI, true);
+      g.closePath();
+    } else {
+      const vy = y + cell;
+      g.moveTo(x, vy);
+      g.lineTo(x, vy + r);
+      g.arc(x - r, vy + r, r, 0, -Math.PI / 2, true);
+      g.closePath();
+    }
   }
 
   // Радиус юнита — скругление как у обычных блоков стены: половина
@@ -159,6 +199,9 @@ window.Jumper = window.Jumper || {};
   // пересобираются каждый кадр; null — активных импульсов нет.
   let hitPushedCells = null;
   let hitPushedUnits = null;
+  // Есть ли в кадре активный импульс удара: пока он идёт, клетки стены
+  // сдвигаются и кэш статического пути силуэта не используется.
+  let hitAnimActive = false;
 
   function hitImpulseAt(hitAnimAt) {
     if (typeof hitAnimAt !== 'number' || hitAnimAt < 0) return 0;
@@ -170,6 +213,7 @@ window.Jumper = window.Jumper || {};
   function prepareHitAnim() {
     hitPushedCells = null;
     hitPushedUnits = null;
+    hitAnimActive = false;
     const ghosts = fx.unitGhosts || [];
     const active = [];
     for (const unit of level.units) {
@@ -181,6 +225,7 @@ window.Jumper = window.Jumper || {};
       if (p > 0) active.push({ unit: ghost, p });
     }
     if (active.length === 0) return;
+    hitAnimActive = true;
 
     const cols = Jumper.utils.colsCount();
     const gap = hitGapPx();
@@ -1672,6 +1717,40 @@ window.Jumper = window.Jumper || {};
     data: null, queue: null,
   };
 
+  // Палитра поля по глубине: цвет и прозрачность зависят только от глубины
+  // (и от того, верхняя ли клетка колонки). Строится один раз, чтобы на
+  // каждом разрушении не собирать Map со строковыми ключами на каждую клетку.
+  const wallFieldPalette = {
+    built: false, maxDepth: 0,
+    r: null, g: null, b: null, a: null,
+    topR: 255, topG: 149, topB: 141,
+  };
+
+  function ensureWallFieldPalette() {
+    const p = wallFieldPalette;
+    if (p.built) return p;
+    const maxDepth = Math.max(1, Math.floor(WALL_ALPHA_FADE_CELLS) + 1);
+    p.maxDepth = maxDepth;
+    p.r = new Uint8Array(maxDepth + 1);
+    p.g = new Uint8Array(maxDepth + 1);
+    p.b = new Uint8Array(maxDepth + 1);
+    p.a = new Uint8Array(maxDepth + 1);
+    const top = colorChannels(WALL_FIELD_TOP_COLOR) || [255, 149, 141];
+    p.topR = top[0];
+    p.topG = top[1];
+    p.topB = top[2];
+    for (let d = 1; d <= maxDepth; d++) {
+      const color = d <= 1 ? WALL_EDGE_COLOR : wallShadeColor(WALL_BASE_COLOR, d);
+      const ch = colorChannels(color) || [0, 186, 255];
+      p.r[d] = ch[0];
+      p.g[d] = ch[1];
+      p.b[d] = ch[2];
+      p.a[d] = Math.round(wallAlpha(d) * 255);
+    }
+    p.built = true;
+    return p;
+  }
+
   // Пересобирает поле цвета стены, если изменилась форма стены.
   // Холст размером cols×rows (с запасом по краям): один пиксель — одна
   // клетка. При выводе он растягивается с билинейным сглаживанием, поэтому
@@ -1708,33 +1787,32 @@ window.Jumper = window.Jumper || {};
     data.fill(0);
     const occ = wallOccupancy(depth, cols, rows, cell, topY);
     const hasDepth = !!depth;
-    const colors = new Map();
+    const palette = ensureWallFieldPalette();
+    const maxDepth = palette.maxDepth;
+    const baseRGB = colorChannels(WALL_BASE_COLOR) || [0, 186, 255];
     let tail = 0;
 
     for (let r = 0; r < rows; r++) {
+      const rowBase = r * cols;
       for (let c = 0; c < cols; c++) {
-        const i = r * cols + c;
+        const i = rowBase + c;
         if (!(occ[i] > 0)) continue;
-        const d = hasDepth ? (depth[i] || 1) : 1;
-        const isTop = hasDepth && !!aboveMap && aboveMap[i] === 0;
-        const key = d + '|' + (isTop ? 1 : 0);
-        let col = colors.get(key);
-        if (!col) {
-          let color;
-          if (!hasDepth) color = WALL_BASE_COLOR;
-          else if (isTop) color = WALL_FIELD_TOP_COLOR;
-          else if (d <= 1) color = WALL_EDGE_COLOR;
-          else color = wallShadeColor(WALL_BASE_COLOR, d);
-          const ch = colorChannels(color) || [0, 186, 255];
-          const a = hasDepth ? wallAlpha(d) : 1;
-          col = [ch[0], ch[1], ch[2], Math.round(a * 255)];
-          colors.set(key, col);
-        }
         const o = i * 4;
-        data[o] = col[0];
-        data[o + 1] = col[1];
-        data[o + 2] = col[2];
-        data[o + 3] = col[3];
+        if (!hasDepth) {
+          data[o] = baseRGB[0];
+          data[o + 1] = baseRGB[1];
+          data[o + 2] = baseRGB[2];
+          data[o + 3] = 255;
+        } else {
+          let d = depth[i] || 1;
+          if (d > maxDepth) d = maxDepth;
+          else if (d < 1) d = 1;
+          const isTop = !!aboveMap && aboveMap[i] === 0;
+          data[o] = isTop ? palette.topR : palette.r[d];
+          data[o + 1] = isTop ? palette.topG : palette.g[d];
+          data[o + 2] = isTop ? palette.topB : palette.b[d];
+          data[o + 3] = palette.a[d];
+        }
         queue[tail++] = i;
       }
     }
@@ -1809,29 +1887,34 @@ window.Jumper = window.Jumper || {};
   }
 
   // Рисует поле цвета стены в мировых координатах (под текущим clip).
-  function paintWallField(cam) {
+  function paintWallFieldAt(x, y) {
     const f = wallField;
     if (!f.canvas || f.width <= 0 || f.height <= 0) return;
     const cell = world.cell;
-    const pad = f.pad;
     const prev = ctx.imageSmoothingEnabled;
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(
       f.canvas,
       0, 0, f.width, f.height,
-      -pad * cell,
-      world.groundTopY - pad * cell + cam,
+      x, y,
       f.width * cell,
       f.height * cell
     );
     ctx.imageSmoothingEnabled = prev;
   }
 
-  // Добавляет клетку стены в текущий путь. Скругляются только те углы,
-  // которые выходят на пустоту (сверху/снизу/сбоку нет стены), поэтому
-  // соседние клетки сливаются в единый силуэт без внутренних швов.
-  // Бока карты краем не считаются — стена за ними мысленно продолжается.
-  function addWallCellToPath(c, r, shift, cell, cols, rows, topY, cam, radius, occ) {
+  function paintWallField(cam) {
+    const cell = world.cell;
+    const pad = wallField.pad;
+    paintWallFieldAt(-pad * cell, world.groundTopY - pad * cell + cam);
+  }
+
+  // Добавляет клетку стены в текущий путь. Скругляются все углы, которые
+  // выходят на пустоту: выпуклые — дугой самой клетки, вогнутые — заплаткой
+  // в пустой диагональной клетке у вершины. Соседние клетки сливаются в
+  // единый силуэт без внутренних швов. Бока карты краем не считаются —
+  // стена за ними мысленно продолжается.
+  function addWallCellToPathOn(g, c, r, shift, cell, cols, rows, topY, cam, radius, occ) {
     const x = c * cell;
     const y = topY + r * cell + cam + shift;
     const base = r * cols;
@@ -1839,13 +1922,31 @@ window.Jumper = window.Jumper || {};
     const rightOcc = c >= cols - 1 ? true : occ[base + c + 1] > 0;
     const upOcc = r <= 0 ? false : occ[base - cols + c] > 0;
     const downOcc = r >= rows - 1 ? false : occ[base + cols + c] > 0;
-    addRadiiRect(
-      x, y, cell, cell,
+    addRadiiRectOn(
+      g, x, y, cell, cell,
       (!upOcc && !leftOcc) ? radius : 0,
       (!upOcc && !rightOcc) ? radius : 0,
       (!downOcc && !rightOcc) ? radius : 0,
       (!downOcc && !leftOcc) ? radius : 0
     );
+    // Вогнутые углы: две соседние по стороне клетки заняты, а диагональная
+    // между ними пуста. Индексы диагонали проверяются только внутри поля.
+    if (upOcc && leftOcc && c > 0 && !(occ[base - cols + c - 1] > 0)) {
+      addConcaveFilletOn(g, 0, x, y, cell, radius);
+    }
+    if (upOcc && rightOcc && c < cols - 1 && !(occ[base - cols + c + 1] > 0)) {
+      addConcaveFilletOn(g, 1, x, y, cell, radius);
+    }
+    if (downOcc && rightOcc && c < cols - 1 && !(occ[base + cols + c + 1] > 0)) {
+      addConcaveFilletOn(g, 2, x, y, cell, radius);
+    }
+    if (downOcc && leftOcc && c > 0 && !(occ[base + cols + c - 1] > 0)) {
+      addConcaveFilletOn(g, 3, x, y, cell, radius);
+    }
+  }
+
+  function addWallCellToPath(c, r, shift, cell, cols, rows, topY, cam, radius, occ) {
+    addWallCellToPathOn(ctx, c, r, shift, cell, cols, rows, topY, cam, radius, occ);
   }
 
   // Текущий сдвиг юнита от удара (импульс самого юнита плюс сдвиг, если
@@ -2070,14 +2171,84 @@ window.Jumper = window.Jumper || {};
     }
   }
 
+  // Кэш неподвижного пути силуэта стены (Path2D). Статичная стена — это
+  // самый дорогой JS-кусок кадра (сборка сотен клеток с дугами каждый кадр),
+  // поэтому путь строится один раз на полосу колонок с запасом и
+  // пересобирается только при изменении стены/размера или выезде камеры за
+  // полосу. Во время импульсов удара (клетки сдвигаются) путь собирается
+  // динамически, как раньше.
+  const WALL_PATH_MARGIN_COLS = 8;
+  const wallPathCache = {
+    path: null, version: -1, cols: 0, rows: 0, cell: 0, radius: 0,
+    col0: 0, col1: 0, occ: null, nextAppearAt: Infinity,
+  };
+
+  function wallPathFor(now, cell, cols, rows, topY, radius, occ) {
+    if (typeof Path2D !== 'function') return null;
+    const viewL = world.cameraX - cell;
+    const viewR = world.cameraX + world.canvasW + cell;
+    const margin = WALL_PATH_MARGIN_COLS * cell;
+    const c0 = Math.max(0, Math.floor((viewL - margin) / cell));
+    const c1 = Math.min(cols, Math.ceil((viewR + margin) / cell));
+    const cache = wallPathCache;
+    if (cache.path
+      && cache.version === level.blocksVersion
+      && cache.cols === cols && cache.rows === rows
+      && cache.cell === cell && cache.radius === radius
+      && cache.occ === occ
+      && c0 >= cache.col0 && c1 <= cache.col1
+      && now < cache.nextAppearAt) {
+      return cache.path;
+    }
+    const path = new Path2D();
+    let nextAppearAt = Infinity;
+    for (const b of level.blocks) {
+      if (b.unit) {
+        // Дети разрушенного юнита появляются после импульса родителя.
+        if (b.unit.appearAt && now < b.unit.appearAt) {
+          if (b.unit.appearAt < nextAppearAt) nextAppearAt = b.unit.appearAt;
+          continue;
+        }
+      } else if (b.appearAt && now < b.appearAt) {
+        if (b.appearAt < nextAppearAt) nextAppearAt = b.appearAt;
+        continue;
+      }
+      const c = Math.round(b.x / cell);
+      if (c < c0 || c >= c1) continue;
+      const r = Math.round((b.y - topY) / cell);
+      if (r < 0 || r >= rows) continue;
+      // Путь — в локальных координатах стены: верх стены на y = 0, без
+      // cam и без сдвигов удара; сдвиг cam накладывается при отрисовке.
+      addWallCellToPathOn(path, c, r, 0, cell, cols, rows, 0, 0, radius, occ);
+    }
+    cache.path = path;
+    cache.version = level.blocksVersion;
+    cache.cols = cols;
+    cache.rows = rows;
+    cache.cell = cell;
+    cache.radius = radius;
+    cache.occ = occ;
+    cache.col0 = c0;
+    cache.col1 = c1;
+    cache.nextAppearAt = nextAppearAt;
+    return path;
+  }
+
+  // Переиспользуемый набор заражённых блоков: не создаём новый Set на кадр.
+  const infectedSetScratch = new Set();
+
   // Рисует стену одним бесшовным силуэтом: все видимые клетки (обычные
   // блоки, юниты, прочные и заражённые) собираются в один путь со
-  // скруглёнными только внешними углами, затем заливаются плавным полем
-  // цвета по глубине. Поверх — цвет прочных и заражения, а одинокие блоки
-  // обведены золотом.
+  // скруглёнными внешними и вогнутыми углами, затем заливаются плавным
+  // полем цвета по глубине. Поверх — цвет прочных и заражения, а одинокие
+  // блоки обведены золотом.
   function drawBlocks(cam) {
     const infected = fx.infection ? fx.infection.infected : [];
-    const infectedSet = infected.length > 0 ? new Set(infected.map((e) => e.block)) : null;
+    const infectedSet = infectedSetScratch;
+    infectedSet.clear();
+    if (infected.length > 0) {
+      for (const e of infected) infectedSet.add(e.block);
+    }
 
     // Карта может быть втрое шире экрана: блоки за кадром не рисуем.
     const cell = Jumper.utils.cellSize();
@@ -2101,9 +2272,15 @@ window.Jumper = window.Jumper || {};
 
     // Поле цвета стены (один пиксель на клетку, растягивается с
     // билинейным сглаживанием) и карта занятости клеток: по ней
-    // скругляются только внешние углы силуэта.
+    // скругляются углы силуэта.
     wallFieldFor(depth, aboveMap, cols, rows, cell, topY);
     const occ = wallOccupancy(depth, cols, rows, cell, topY);
+
+    // Статичный силуэт берётся из кэша пути; во время импульсов удара
+    // клетки сдвигаются, поэтому путь собирается заново.
+    const cachedPath = hitAnimActive
+      ? null
+      : wallPathFor(now, cell, cols, rows, topY, radius, occ);
 
     for (let i = 0; i < durableGroups.length; i++) durableGroups[i].length = 0;
     lonelyBlocks.length = 0;
@@ -2111,8 +2288,9 @@ window.Jumper = window.Jumper || {};
     wallCellRows.length = 0;
     wallCellShifts.length = 0;
 
-    // Видимые клетки силуэта со сдвигом от импульса удара. Прочные и
-    // одинокие блоки дополнительно собираются в списки для своих слоёв.
+    // Видимые клетки силуэта со сдвигом от импульса удара (только когда
+    // кэш пути не используется). Прочные и одинокие блоки собираются в
+    // списки для своих слоёв в любом случае.
     for (const b of level.blocks) {
       if (b.x + b.width < viewL || b.x > viewR) continue;
       if (b.unit) {
@@ -2124,16 +2302,18 @@ window.Jumper = window.Jumper || {};
       const c = Math.round(b.x / cell);
       const r = Math.round((b.y - topY) / cell);
       if (c < 0 || c >= cols || r < 0 || r >= rows) continue;
-      // Сдвиг от импульса: юнит опускается целиком, обычный блок под
-      // ударенным юнитом — на один промежуток.
-      const shift = b.unit
-        ? unitHitShiftNow(b.unit)
-        : blockPushShift(b, cell, topY, cols);
-      wallCellCols.push(c);
-      wallCellRows.push(r);
-      wallCellShifts.push(shift);
+      if (!cachedPath) {
+        // Сдвиг от импульса: юнит опускается целиком, обычный блок под
+        // ударенным юнитом — на один промежуток.
+        const shift = b.unit
+          ? unitHitShiftNow(b.unit)
+          : blockPushShift(b, cell, topY, cols);
+        wallCellCols.push(c);
+        wallCellRows.push(r);
+        wallCellShifts.push(shift);
+      }
 
-      if (!b.unit && !(infectedSet && infectedSet.has(b))) {
+      if (!b.unit && !(infectedSet.size > 0 && infectedSet.has(b))) {
         const hp = b.hp === undefined ? 1 : b.hp;
         if (hp > 1) {
           // Группа по текущей прочности: цвет блока показывает прочность.
@@ -2166,7 +2346,16 @@ window.Jumper = window.Jumper || {};
 
     // Силуэт стены заливается полем цвета под клипом по его форме:
     // один drawImage на всю стену, без заливки каждой клетки отдельно.
-    if (wallCellCols.length > 0) {
+    if (cachedPath) {
+      ctx.save();
+      // Путь кэша локальный (верх стены на y = 0), поэтому сдвигаем его к
+      // верху стены с учётом камеры и рисуем поле в тех же координатах.
+      ctx.translate(0, topY + cam);
+      ctx.clip(cachedPath);
+      const pad = wallField.pad;
+      paintWallFieldAt(-pad * cell, -pad * cell);
+      ctx.restore();
+    } else if (wallCellCols.length > 0) {
       ctx.beginPath();
       for (let i = 0; i < wallCellCols.length; i++) {
         addWallCellToPath(
@@ -2193,11 +2382,12 @@ window.Jumper = window.Jumper || {};
     }
 
     // Заражённые блоки: поверх силуэта своим цветом.
-    if (infectedSet) {
+    if (infected.length > 0) {
       ctx.beginPath();
       let count = 0;
-      for (const b of level.blocks) {
-        if (b.unit || !infectedSet.has(b)) continue;
+      for (const e of infected) {
+        const b = e.block;
+        if (!b || b.unit) continue;
         if (b.appearAt && now < b.appearAt) continue;
         if (b.x + b.width < viewL || b.x > viewR) continue;
         addBlockCellPath(b, cam, cell, cols, rows, topY, radius, occ);

@@ -600,7 +600,13 @@ window.Jumper = window.Jumper || {};
   function computeWallDepth(cols, rows) {
     const cell = cellSize();
     const topY = world.groundTopY;
-    const dist = new Uint8Array(cols * rows);
+    const size = cols * rows;
+    // Буфер глубины переиспользуется между пересчётами (без мусора).
+    if (!depthMap.data || depthMap.data.length !== size) {
+      depthMap.data = new Uint8Array(size);
+    }
+    const dist = depthMap.data;
+    dist.fill(0);
 
     // Пустые клетки — расстояние 0, занятые — пока бесконечность:
     // расстояние до края стены ещё не посчитано.
@@ -646,7 +652,7 @@ window.Jumper = window.Jumper || {};
       }
     }
 
-    return { data: dist, corner: computeCornerMask(dist, cols, rows), max };
+    return { data: dist, max };
   }
 
   // Угловые блоки: блок, который упирается в диагональный край стены.
@@ -705,7 +711,7 @@ window.Jumper = window.Jumper || {};
       || depthMap.version !== level.blocksVersion) {
       const computed = computeWallDepth(cols, rows);
       depthMap.data = computed.data;
-      depthMap.corner = computed.corner;
+      depthMap.corner = null;
       depthMap.max = computed.max;
       depthMap.cols = cols;
       depthMap.rows = rows;
@@ -714,9 +720,13 @@ window.Jumper = window.Jumper || {};
     return depthMap.data;
   }
 
-  // Маска угловых блоков: пересчитывается вместе с картой глубин.
+  // Маска угловых блоков: считается по требованию (новая отрисовка её не
+  // использует), затем кэшируется до следующего изменения стены.
   function wallDepthCorner() {
     wallDepth();
+    if (!depthMap.corner || depthMap.corner.length !== depthMap.data.length) {
+      depthMap.corner = computeCornerMask(depthMap.data, depthMap.cols, depthMap.rows);
+    }
     return depthMap.corner;
   }
 
@@ -746,7 +756,13 @@ window.Jumper = window.Jumper || {};
 
   // Сколько занятых клеток выше каждой занятой клетки.
   function computeAbove(occupied, cols, rows) {
-    const counts = new Uint16Array(cols * rows);
+    const size = cols * rows;
+    // Буфер переиспользуется между пересчётами.
+    if (!aboveState.data || aboveState.data.length !== size) {
+      aboveState.data = new Uint16Array(size);
+    }
+    const counts = aboveState.data;
+    counts.fill(0);
     // Счётчик занятых клеток в каждой колонке: идёт сверху вниз.
     const filled = new Uint16Array(cols);
     let max = 0;
@@ -868,13 +884,28 @@ window.Jumper = window.Jumper || {};
   // ровно в одну клетку, стоящие по сетке. По ним собираются
   // горизонтальные серии стены (см. plainSingleMap).
   // Все карты считаются за один проход по блокам.
+  // Буферы карт переиспользуются между пересчётами, чтобы разрушения не
+  // аллоцировали новые массивы на каждом кадре.
+  const mapsBuf = { size: 0, occupied: null, plain: null, single: null };
+
   function computeMaps(cols, rows) {
     const cell = cellSize();
     const topY = world.groundTopY;
     const size = blockSize();
-    const occupied = new Uint8Array(cols * rows);
-    const plain = new Uint8Array(cols * rows);
-    const single = new Uint8Array(cols * rows);
+    const total = cols * rows;
+    if (mapsBuf.size !== total) {
+      mapsBuf.size = total;
+      mapsBuf.occupied = new Uint8Array(total);
+      mapsBuf.plain = new Uint8Array(total);
+      mapsBuf.single = new Uint8Array(total);
+    } else {
+      mapsBuf.occupied.fill(0);
+      mapsBuf.plain.fill(0);
+      mapsBuf.single.fill(0);
+    }
+    const occupied = mapsBuf.occupied;
+    const plain = mapsBuf.plain;
+    const single = mapsBuf.single;
     for (const b of level.blocks) {
       const c = Math.round(b.x / cell);
       const r = Math.round((b.y - topY) / cell);
@@ -892,11 +923,25 @@ window.Jumper = window.Jumper || {};
     return { occupied, plain, single };
   }
 
+  // Рабочие буферы одиноких групп: переиспользуются между пересчётами.
+  const lonelyScratch = { size: 0, visited: null, queue: [], own: [], colBottom: [] };
+
   // Одинокие группы: маленькие кусочки, оторванные от стены.
   function computeLonely(occupied, plain, cols, rows) {
-    const lonely = new Uint8Array(cols * rows);
-    const visited = new Uint8Array(cols * rows);
-    const queue = [];
+    const size = cols * rows;
+    if (lonelyScratch.size !== size) {
+      lonelyScratch.size = size;
+      lonelyScratch.visited = new Uint8Array(size);
+    } else {
+      lonelyScratch.visited.fill(0);
+    }
+    const visited = lonelyScratch.visited;
+    const queue = lonelyScratch.queue;
+    const own = lonelyScratch.own;
+    const colBottom = lonelyScratch.colBottom;
+    let lonely = lonelyState.lonely;
+    if (!lonely || lonely.length !== size) lonely = new Uint8Array(size);
+    else lonely.fill(0);
     const R = LONELY_CLEARANCE_CELLS;
 
     for (let r = 0; r < rows; r++) {
@@ -910,7 +955,7 @@ window.Jumper = window.Jumper || {};
         visited[start] = 1;
         // Клетки группы нужны только кандидатам (их не больше
         // LONELY_MAX_BLOCKS), поэтому лишние не копим.
-        const own = [];
+        own.length = 0;
         let count = 0;
         let minC = c, maxC = c, minR = r, maxR = r;
         for (let q = 0; q < queue.length; q++) {
@@ -949,14 +994,16 @@ window.Jumper = window.Jumper || {};
 
         // Под группой должно быть пусто: в каждой её колонке снизу до
         // самого низа поля не должно быть ни одного блока.
-        const colBottom = new Array(maxC - minC + 1).fill(-1);
-        for (const idx of own) {
+        const width = maxC - minC + 1;
+        for (let i = 0; i < width; i++) colBottom[i] = -1;
+        for (let k = 0; k < own.length; k++) {
+          const idx = own[k];
           const cr = (idx / cols) | 0;
           const cc = idx - cr * cols - minC;
           if (colBottom[cc] < cr) colBottom[cc] = cr;
         }
         let below = false;
-        for (let i = 0; i < colBottom.length && !below; i++) {
+        for (let i = 0; i < width && !below; i++) {
           for (let cr = colBottom[i] + 1; cr < rows; cr++) {
             if (occupied[cr * cols + minC + i]) {
               below = true;
@@ -968,16 +1015,21 @@ window.Jumper = window.Jumper || {};
 
         // Вокруг группы должно быть пусто: ни одна чужая занятая клетка
         // не должна быть ближе R клеток (по Чебышёву) ни к одной клетки
-        // группы. Множество клеток группы нужно только здесь — для
-        // кандидатов, прошедших проверки выше.
-        const ownSet = new Set(own);
+        // группы. Клеток в группе мало, поэтому проверяем их перебором
+        // без создания Set на каждого кандидата.
         let clear = true;
         for (let cr = Math.max(0, minR - R); cr <= Math.min(rows - 1, maxR + R) && clear; cr++) {
           for (let cc = Math.max(0, minC - R); cc <= Math.min(cols - 1, maxC + R); cc++) {
             const idx = cr * cols + cc;
-            if (!occupied[idx] || ownSet.has(idx)) continue;
+            if (!occupied[idx]) continue;
+            let isOwn = false;
+            for (let k = 0; k < own.length; k++) {
+              if (own[k] === idx) { isOwn = true; break; }
+            }
+            if (isOwn) continue;
             let near = false;
-            for (const o of own) {
+            for (let k = 0; k < own.length; k++) {
+              const o = own[k];
               const or = (o / cols) | 0;
               const oc = o - or * cols;
               if (Math.max(Math.abs(oc - cc), Math.abs(or - cr)) <= R) {
@@ -992,7 +1044,7 @@ window.Jumper = window.Jumper || {};
         }
         if (!clear) continue;
 
-        for (const idx of own) lonely[idx] = 1;
+        for (let k = 0; k < own.length; k++) lonely[own[k]] = 1;
       }
     }
     return lonely;
