@@ -78,28 +78,31 @@ window.Jumper = window.Jumper || {};
     else ctx.rect(x, y, w, h);
   }
 
-  // Прямоугольник с отдельно скруглёнными левыми и правыми углами:
-  // часть горизонтальной серии стены. Внутри серии углы прямые —
-  // скруглены только внешние концы полосы.
-  function addStripRect(x, y, w, h, rLeft, rRight) {
-    const rl = Math.max(0, Math.min(rLeft, w / 2, h / 2));
-    const rr = Math.max(0, Math.min(rRight, w / 2, h / 2));
-    if (rl <= 0 && rr <= 0) {
+  // Прямоугольник со скруглениями по каждому углу отдельно (tl, tr, br, bl).
+  // Клетка стены: скруглены только углы, которые выходят на пустоту, —
+  // поэтому соседние клетки сливаются в один бесшовный силуэт.
+  function addRadiiRect(x, y, w, h, tl, tr, br, bl) {
+    const lim = Math.min(w / 2, h / 2);
+    const a = Math.max(0, Math.min(tl || 0, lim));
+    const b = Math.max(0, Math.min(tr || 0, lim));
+    const c = Math.max(0, Math.min(br || 0, lim));
+    const d = Math.max(0, Math.min(bl || 0, lim));
+    if (a <= 0 && b <= 0 && c <= 0 && d <= 0) {
       ctx.rect(x, y, w, h);
       return;
     }
-    ctx.moveTo(x + rl, y);
-    ctx.lineTo(x + w - rr, y);
-    if (rr > 0) ctx.arcTo(x + w, y, x + w, y + rr, rr);
+    ctx.moveTo(x + a, y);
+    ctx.lineTo(x + w - b, y);
+    if (b > 0) ctx.arcTo(x + w, y, x + w, y + b, b);
     else ctx.lineTo(x + w, y);
-    ctx.lineTo(x + w, y + h - rr);
-    if (rr > 0) ctx.arcTo(x + w, y + h, x + w - rr, y + h, rr);
+    ctx.lineTo(x + w, y + h - c);
+    if (c > 0) ctx.arcTo(x + w, y + h, x + w - c, y + h, c);
     else ctx.lineTo(x + w, y + h);
-    ctx.lineTo(x + rl, y + h);
-    if (rl > 0) ctx.arcTo(x, y + h, x, y + h - rl, rl);
+    ctx.lineTo(x + d, y + h);
+    if (d > 0) ctx.arcTo(x, y + h, x, y + h - d, d);
     else ctx.lineTo(x, y + h);
-    ctx.lineTo(x, y + rl);
-    if (rl > 0) ctx.arcTo(x, y, x + rl, y, rl);
+    ctx.lineTo(x, y + a);
+    if (a > 0) ctx.arcTo(x, y, x + a, y, a);
     else ctx.lineTo(x, y);
     ctx.closePath();
   }
@@ -1497,19 +1500,12 @@ window.Jumper = window.Jumper || {};
   // ЦВЕТ СТЕНЫ
   // ============================================================
   //
-  // Стена синяя (база — #00baff). Оттенок клетки задаёт её близость к краю
-  // кладки: открытый край, полоса под крышей, угловой блок, а вся толща
-  // стены — базовым цветом. Четыре ступени одного тона, от светлой к
-  // тёмной.
-  //
-  // Глубину стены (расстояние до ближайшей пустой клетки) считает utils.js
-  // (Jumper.utils.wallDepth). Карта пересобирается только при изменении
-  // стены, поэтому оттенок и прозрачность блока — это один просмотр
-  // массива, а не обход стены каждый кадр.
-  //
-  // Прозрачность задаёт глубина: у края (пустая клетка рядом) блок
-  // непрозрачный, чем дальше пустая клетка, тем прозрачнее, а в глубине
-  // кладки блок почти прозрачный.
+  // Стена рисуется одним бесшовным силуэтом: клетки сливаются без
+  // зазоров, скруглены только внешние углы. Цвет — непрерывное поле по
+  // глубине клетки (расстояние до ближайшей пустой клетки, считает
+  // utils.js), растянутое с билинейным сглаживанием: у края светлый
+  // синий тон, в толще — почти чёрный тёмно-синий, а самый верх стены
+  // подсвечен тёплым коралловым кантом.
   //
   // Настройки читаются с запасом: из старого кэша config.js их может не
   // быть (смешанный кэш — см. AGENTS.md).
@@ -1520,22 +1516,8 @@ window.Jumper = window.Jumper || {};
   const WALL_EDGE_COLOR = typeof Jumper.config.WALL_EDGE_COLOR === 'string'
     ? Jumper.config.WALL_EDGE_COLOR
     : '#a3e7ff';
-  // Полоса под крышей: край стены, над которым в той же колонке есть кубики.
-  const WALL_COVERED_COLOR = typeof Jumper.config.WALL_COVERED_COLOR === 'string'
-    ? Jumper.config.WALL_COVERED_COLOR
-    : '#66d6ff';
-  // Угловой блок: сходятся три блока, и он граничит с обоими.
-  const WALL_CORNER_COLOR = typeof Jumper.config.WALL_CORNER_COLOR === 'string'
-    ? Jumper.config.WALL_CORNER_COLOR
-    : '#33c9ff';
-  // Тон самых верхних блоков стены: над ними пусто, поэтому верх стены
-  // красится в свой цвет, а не в тон открытого края.
-  const WALL_TOP_COLOR = typeof Jumper.config.WALL_TOP_COLOR === 'string'
-    ? Jumper.config.WALL_TOP_COLOR
-    : '#be5af3';
-  // Верхняя половина всех верхних блоков стены: полоски поверх стены,
-  // верхнего ряда тела стены и верхних клеток составных юнитов — цветом
-  // первой линии света над горизонтом.
+  // Тон самой верхней клетки каждой колонки стены: полоски поверх стены
+  // и верхнего ряда тела — цветом первой линии света над горизонтом.
   const WALL_TOP_EDGE_COLOR = typeof Jumper.config.WALL_TOP_EDGE_COLOR === 'string'
     ? Jumper.config.WALL_TOP_EDGE_COLOR
     : '#ff958d';
@@ -1584,76 +1566,9 @@ window.Jumper = window.Jumper || {};
     return 1 - (1 - WALL_MIN_ALPHA) * t;
   }
 
-  // Палитра прозрачности стены: индекс — глубина клетки минус один, значение
-  // — прозрачность. Считается один раз на текущую форму стены и кэшируется
-  // по level.blocksVersion: при разрушении блока палитра пересобирается.
-  const wallPalette = { version: -1, alphas: [] };
-
-  function wallPaletteFor() {
-    if (wallPalette.version === level.blocksVersion) return wallPalette;
-    wallPalette.alphas.length = 0;
-    for (let d = 1; d <= WALL_ALPHA_FADE_CELLS + 1; d++) {
-      wallPalette.alphas.push(wallAlpha(d));
-    }
-    wallPalette.version = level.blocksVersion;
-    return wallPalette;
-  }
-
-  // Прозрачность клетки по глубине из палитры: глубже стены прозрачность
-  // не меняется и остаётся минимальной.
-  function wallAlphaAt(palette, depth) {
-    const a = palette.alphas[(depth || 1) - 1];
-    return a === undefined ? WALL_MIN_ALPHA : a;
-  }
-
   // Одинокие блоки — оторванные от стены кусочки. Их обводят золотом:
   // игрок видит, что осталось дочистить, и целится в них сам.
   const lonelyBlocks = [];
-
-  // Обычные блоки стены группируются по цвету и прозрачности: блоки с
-  // одинаковыми оттенком и прозрачностью рисуются одной заливкой.
-  // Карта переиспользуется между кадрами.
-  const colorGroups = new Map();
-
-  // Верхняя половина блоков: сначала обрезаем по верхней половине клеток,
-  // потом заливаем ту же фигуру — скругления сохраняются.
-  function paintTopHalf(blocks, color, cam, cell, cols, topY, single, radius) {
-    if (blocks.length === 0) return;
-    ctx.save();
-    ctx.beginPath();
-    for (const b of blocks) {
-      blockPart(b, cell, cols, topY, single, radius);
-      const shift = blockPushShift(b, cell, topY, cols);
-      ctx.rect(b.x, b.y + cam + shift, partW, b.height / 2);
-    }
-    ctx.clip();
-    ctx.beginPath();
-    for (const b of blocks) {
-      blockPart(b, cell, cols, topY, single, radius);
-      const shift = blockPushShift(b, cell, topY, cols);
-      addStripRect(b.x, b.y + cam + shift, partW, b.height, partL, partR);
-    }
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = color;
-    ctx.fill();
-    ctx.restore();
-  }
-
-  // Оттенок клетки по близости к краю кладки: открытый край, полоса под
-  // крышей, угловой блок, а всё остальное — базовый цвет.
-  // isTop — клетка на самом верху стены (над ней пусто): у неё свой тон.
-  // Глубина клетки (depth) задаёт ещё и потемнение: чем дальше пустая
-  // клетка, тем темнее тон — толща стены густеет и темнеет вместе с
-  // прозрачностью.
-  function wallCellColor(depth, corner, covered, isEdge, isTop) {
-    let color;
-    if (!isEdge) color = WALL_BASE_COLOR;
-    else if (corner) color = WALL_CORNER_COLOR;
-    else if (isTop) color = WALL_TOP_COLOR;
-    else if (covered) color = WALL_COVERED_COLOR;
-    else color = WALL_EDGE_COLOR;
-    return wallShadeColor(color, depth);
-  }
 
   // Потемнение тона клетки по глубине: множитель цвета — доля от своего
   // тона. Шаг тот же, что и у прозрачности, поэтому толща стены темнеет
@@ -1715,6 +1630,240 @@ window.Jumper = window.Jumper || {};
     return mixColor(shaded, WALL_DEEP_COLOR, wallDepthRatio(depth));
   }
 
+  // --- Бесшовная стена ------------------------------------------------
+  // Стена рисуется одним силуэтом, как земля в Worms: клетки сливаются
+  // без зазоров и швов, скруглены только внешние углы силуэта. Цвет —
+  // плавный градиент по глубине клетки: край светлый, толща тёмная.
+  // Отдельные тона (верх, рёбра, углы) сведены в один непрерывный тон,
+  // чтобы не было резких переходов между соседними клетками.
+
+  // Занятость клеток стены. Если utils.js из старого кэша без wallDepth —
+  // карта собирается локально по блокам.
+  const fallbackOcc = { version: -1, cols: 0, rows: 0, data: null };
+
+  function wallOccupancy(depth, cols, rows, cell, topY) {
+    if (depth) return depth;
+    if (fallbackOcc.version !== level.blocksVersion
+      || fallbackOcc.cols !== cols
+      || fallbackOcc.rows !== rows) {
+      const data = new Uint8Array(cols * rows);
+      for (const b of level.blocks) {
+        const c = Math.round(b.x / cell);
+        const r = Math.round((b.y - topY) / cell);
+        if (c < 0 || c >= cols || r < 0 || r >= rows) continue;
+        data[r * cols + c] = 1;
+      }
+      fallbackOcc.data = data;
+      fallbackOcc.cols = cols;
+      fallbackOcc.rows = rows;
+      fallbackOcc.version = level.blocksVersion;
+    }
+    return fallbackOcc.data;
+  }
+
+  // Цвет и прозрачность клетки стены для плавного поля. Цвет зависит
+  // только от глубины (и от того, самый ли блок верхний — у верха тёплый
+  // коралловый тон). Между клетками цвет интерполируется билинейно.
+  const WALL_FIELD_TOP_COLOR = WALL_TOP_EDGE_COLOR;
+  const WALL_FIELD_PAD = 2;
+  const wallField = {
+    version: -1, cols: 0, rows: 0, pad: WALL_FIELD_PAD,
+    canvas: null, ctx: null, width: 0, height: 0, image: null,
+    data: null, queue: null,
+  };
+
+  // Пересобирает поле цвета стены, если изменилась форма стены.
+  // Холст размером cols×rows (с запасом по краям): один пиксель — одна
+  // клетка. При выводе он растягивается с билинейным сглаживанием, поэтому
+  // переходы цвета между клетками получаются плавными, как градиент.
+  function wallFieldFor(depth, aboveMap, cols, rows, cell, topY) {
+    if (wallField.version === level.blocksVersion
+      && wallField.cols === cols
+      && wallField.rows === rows) {
+      return wallField;
+    }
+    const pad = WALL_FIELD_PAD;
+    const W = cols + pad * 2;
+    const H = rows + pad * 2;
+    if (!wallField.canvas) {
+      wallField.canvas = document.createElement('canvas');
+      wallField.width = 0;
+      wallField.height = 0;
+    }
+    if (wallField.width !== W || wallField.height !== H || !wallField.ctx) {
+      wallField.canvas.width = W;
+      wallField.canvas.height = H;
+      wallField.width = W;
+      wallField.height = H;
+      wallField.ctx = wallField.canvas.getContext('2d');
+      wallField.image = wallField.ctx.createImageData(W, H);
+    }
+    const total = cols * rows;
+    if (!wallField.data || wallField.data.length !== total * 4) {
+      wallField.data = new Uint8ClampedArray(total * 4);
+      wallField.queue = new Int32Array(total);
+    }
+    const data = wallField.data;
+    const queue = wallField.queue;
+    data.fill(0);
+    const occ = wallOccupancy(depth, cols, rows, cell, topY);
+    const hasDepth = !!depth;
+    const colors = new Map();
+    let tail = 0;
+
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const i = r * cols + c;
+        if (!(occ[i] > 0)) continue;
+        const d = hasDepth ? (depth[i] || 1) : 1;
+        const isTop = hasDepth && !!aboveMap && aboveMap[i] === 0;
+        const key = d + '|' + (isTop ? 1 : 0);
+        let col = colors.get(key);
+        if (!col) {
+          let color;
+          if (!hasDepth) color = WALL_BASE_COLOR;
+          else if (isTop) color = WALL_FIELD_TOP_COLOR;
+          else if (d <= 1) color = WALL_EDGE_COLOR;
+          else color = wallShadeColor(WALL_BASE_COLOR, d);
+          const ch = colorChannels(color) || [0, 186, 255];
+          const a = hasDepth ? wallAlpha(d) : 1;
+          col = [ch[0], ch[1], ch[2], Math.round(a * 255)];
+          colors.set(key, col);
+        }
+        const o = i * 4;
+        data[o] = col[0];
+        data[o + 1] = col[1];
+        data[o + 2] = col[2];
+        data[o + 3] = col[3];
+        queue[tail++] = i;
+      }
+    }
+
+    // Пустые клетки получают цвет ближайшей занятой (поиск в ширину от
+    // стены): тогда у края силуэта цвет не выцветает в чужой тон, а
+    // плавно продолжается до самой границы, которую потом обрезает clip.
+    let head = 0;
+    while (head < tail) {
+      const i = queue[head++];
+      const r = (i / cols) | 0;
+      const c = i - r * cols;
+      const o = i * 4;
+      const cr = data[o];
+      const cg = data[o + 1];
+      const cb = data[o + 2];
+      const ca = data[o + 3];
+      if (c > 0) {
+        const n = i - 1;
+        if (data[n * 4 + 3] === 0) {
+          data[n * 4] = cr; data[n * 4 + 1] = cg;
+          data[n * 4 + 2] = cb; data[n * 4 + 3] = ca;
+          queue[tail++] = n;
+        }
+      }
+      if (c + 1 < cols) {
+        const n = i + 1;
+        if (data[n * 4 + 3] === 0) {
+          data[n * 4] = cr; data[n * 4 + 1] = cg;
+          data[n * 4 + 2] = cb; data[n * 4 + 3] = ca;
+          queue[tail++] = n;
+        }
+      }
+      if (r > 0) {
+        const n = i - cols;
+        if (data[n * 4 + 3] === 0) {
+          data[n * 4] = cr; data[n * 4 + 1] = cg;
+          data[n * 4 + 2] = cb; data[n * 4 + 3] = ca;
+          queue[tail++] = n;
+        }
+      }
+      if (r + 1 < rows) {
+        const n = i + cols;
+        if (data[n * 4 + 3] === 0) {
+          data[n * 4] = cr; data[n * 4 + 1] = cg;
+          data[n * 4 + 2] = cb; data[n * 4 + 3] = ca;
+          queue[tail++] = n;
+        }
+      }
+    }
+
+    // Рамка-запас: за пределами поля цвет продолжается с крайней клетки.
+    const img = wallField.image;
+    const px = img.data;
+    for (let y = 0; y < H; y++) {
+      const gr = Math.max(0, Math.min(rows - 1, y - pad));
+      for (let x = 0; x < W; x++) {
+        const gc = Math.max(0, Math.min(cols - 1, x - pad));
+        const s = (gr * cols + gc) * 4;
+        const d = (y * W + x) * 4;
+        px[d] = data[s];
+        px[d + 1] = data[s + 1];
+        px[d + 2] = data[s + 2];
+        px[d + 3] = data[s + 3];
+      }
+    }
+    wallField.ctx.putImageData(img, 0, 0);
+    wallField.version = level.blocksVersion;
+    wallField.cols = cols;
+    wallField.rows = rows;
+    return wallField;
+  }
+
+  // Рисует поле цвета стены в мировых координатах (под текущим clip).
+  function paintWallField(cam) {
+    const f = wallField;
+    if (!f.canvas || f.width <= 0 || f.height <= 0) return;
+    const cell = world.cell;
+    const pad = f.pad;
+    const prev = ctx.imageSmoothingEnabled;
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(
+      f.canvas,
+      0, 0, f.width, f.height,
+      -pad * cell,
+      world.groundTopY - pad * cell + cam,
+      f.width * cell,
+      f.height * cell
+    );
+    ctx.imageSmoothingEnabled = prev;
+  }
+
+  // Добавляет клетку стены в текущий путь. Скругляются только те углы,
+  // которые выходят на пустоту (сверху/снизу/сбоку нет стены), поэтому
+  // соседние клетки сливаются в единый силуэт без внутренних швов.
+  // Бока карты краем не считаются — стена за ними мысленно продолжается.
+  function addWallCellToPath(c, r, shift, cell, cols, rows, topY, cam, radius, occ) {
+    const x = c * cell;
+    const y = topY + r * cell + cam + shift;
+    const base = r * cols;
+    const leftOcc = c <= 0 ? true : occ[base + c - 1] > 0;
+    const rightOcc = c >= cols - 1 ? true : occ[base + c + 1] > 0;
+    const upOcc = r <= 0 ? false : occ[base - cols + c] > 0;
+    const downOcc = r >= rows - 1 ? false : occ[base + cols + c] > 0;
+    addRadiiRect(
+      x, y, cell, cell,
+      (!upOcc && !leftOcc) ? radius : 0,
+      (!upOcc && !rightOcc) ? radius : 0,
+      (!downOcc && !rightOcc) ? radius : 0,
+      (!downOcc && !leftOcc) ? radius : 0
+    );
+  }
+
+  // Текущий сдвиг юнита от удара (импульс самого юнита плюс сдвиг, если
+  // под удар попал юнит над ним). Нужен и отрисовке юнита, и силуэту
+  // стены, чтобы клетки юнита двигались вместе с ним.
+  function unitHitShiftNow(unit) {
+    let own = 0;
+    const hitAt = typeof unit.hitAnimAt === 'number' ? unit.hitAnimAt : -1;
+    if (hitAt >= 0) {
+      const age = ui.nowMs - hitAt;
+      if (age >= 0 && age < UNIT_HIT_ANIM_MS) {
+        own = unitHitShift(age / UNIT_HIT_ANIM_MS);
+      }
+    }
+    const pushed = hitPushedUnits ? (hitPushedUnits.get(unit) || 0) : 0;
+    return Math.max(own, pushed);
+  }
+
   // Карта «сколько блоков над блоком»: по ней видно самые верхние блоки
   // стены — те, над которыми в той же колонке пусто. Из старого кэша
   // utils.js её может не быть — тогда верх стены красится как обычный
@@ -1724,84 +1873,10 @@ window.Jumper = window.Jumper || {};
     return Jumper.utils.wallAboveCount();
   }
 
-  // Цвета клеток юнита: те же, что у обычных блоков стены, — по близости
-  // к краю кладки и по глубине (прозрачность). Юнит состоит из тех же
-  // одиночных блоков, поэтому прозрачный он не целиком, а по клеткам.
-  // Кэш по версии стены: карта меняется только при изменении стены.
-  function unitCellColors(unit) {
-    if (unit.shadeVersion === level.blocksVersion) return unit.shade;
-    const cols = Jumper.utils.colsCount();
-    const cell = world.cell;
-    const rows = world.fieldRows;
-    // Карта глубин: по ней и оттенок края, и прозрачность. Из старого
-    // кэша utils.js её может не быть — тогда юнит рисуется непрозрачным.
-    const depth = typeof Jumper.utils.wallDepth === 'function'
-      ? Jumper.utils.wallDepth()
-      : null;
-    // Маска угловых блоков и карта накрытых клеток: по ним оттенок края.
-    const cornerMap = typeof Jumper.utils.wallDepthCorner === 'function'
-      ? Jumper.utils.wallDepthCorner()
-      : null;
-    const coveredMap = typeof Jumper.utils.wallCovered === 'function'
-      ? Jumper.utils.wallCovered()
-      : null;
-    // Карта «сколько блоков над блоком»: по ней видно самые верхние
-    // клетки юнита — над ними в этой колонке пусто.
-    const aboveMap = wallAboveMap();
-    const palette = wallPaletteFor();
-    // Клетки одного оттенка и прозрачности собираются в группы: одна
-    // заливка на группу.
-    const groups = new Map();
-    let base = null;
-    for (let r = 0; r < unit.size; r++) {
-      for (let c = 0; c < unit.size; c++) {
-        const col = unit.col + c;
-        const row = unit.row + r;
-        const inside = col >= 0 && col < cols && row >= 0 && row < rows;
-        const i = row * cols + col;
-        const d = inside && depth ? (depth[i] || 0) : 0;
-        const isEdge = d === 1;
-        // Самая верхняя клетка юнита: над ней в этой колонке пусто.
-        const isTop = !!(inside && aboveMap && aboveMap[i] === 0);
-        // Оттенок по близости к краю, прозрачность — по глубине кладки.
-        const color = wallCellColor(
-          d,
-          isEdge && cornerMap && cornerMap[i],
-          isEdge && coveredMap && coveredMap[i],
-          isEdge,
-          isTop
-        );
-        const alpha = inside && depth ? wallAlphaAt(palette, d) : 1;
-        const key = color + '|' + alpha;
-        let group = groups.get(key);
-        if (!group) {
-          group = { color, alpha, rects: [] };
-          groups.set(key, group);
-        }
-        group.rects.push({
-          x: unit.x + c * cell,
-          y: unit.y + r * cell,
-          // Последняя колонка и ряд уже: между юнитами есть зазор.
-          w: Math.min(cell, unit.width - c * cell),
-          h: Math.min(cell, unit.height - r * cell),
-        });
-        // Подложка юнита — цвет и прозрачность его нижней клетки: она
-        // видна в зазорах между клетками, если вдруг остались.
-        if (r === unit.size - 1 && c === unit.size - 1) {
-          base = { color, alpha: alpha || 1 };
-        }
-      }
-    }
-    const list = [...groups.values()];
-    const shade = { groups: list, base: base || { color: WALL_BASE_COLOR, alpha: 1 } };
-    unit.shadeVersion = level.blocksVersion;
-    unit.shade = shade;
-    return shade;
-  }
-
-  // Рисует один юнит: скруглённая заливка с затенением клеток, рамка,
-  // сетка клеток и число жизней.
-  function drawUnit(unit, cam) {
+  // Рисует один юнит: рамка, сетка клеток и число жизней поверх общего
+  // бесшовного силуэта стены. У «призрака» (standalone) заливки в общем
+  // силуэте уже нет — её рисуем здесь тем же плавным полем цвета.
+  function drawUnit(unit, cam, standalone) {
     // Юнита неизвестного размера нет в таблице юнитов — рисовать нечего.
     if (!UNIT_BY_SIZE.get(unit.size)) return;
     // Дети разрушенного юнита появляются после того, как отыграет импульс
@@ -1815,12 +1890,10 @@ window.Jumper = window.Jumper || {};
     // возврата. Если импульса нет (в том числе старый utils.js из кэша),
     // счётчик показывает текущие жизни сразу.
     let shownLives = unit.lives;
-    let ownShift = 0;
     const hitAt = typeof unit.hitAnimAt === 'number' ? unit.hitAnimAt : -1;
     if (hitAt >= 0) {
       const age = ui.nowMs - hitAt;
       if (age >= 0 && age < UNIT_HIT_ANIM_MS) {
-        ownShift = unitHitShift(age / UNIT_HIT_ANIM_MS);
         if (typeof unit.shownLives === 'number') shownLives = unit.shownLives;
       } else if (age >= UNIT_HIT_ANIM_MS) {
         // Импульс закончился: юнит вернулся на место, обновляем счётчик.
@@ -1839,49 +1912,21 @@ window.Jumper = window.Jumper || {};
     // Сдвиг от удара: сам юнит опускается на два промежутка, а если под
     // ним ударили соседа сверху — на один (как блок под ним). Высота при
     // этом не меняется: юнит сдвигается целиком, без сжатия.
-    const pushedShift = hitPushedUnits ? (hitPushedUnits.get(unit) || 0) : 0;
-    const hitShift = Math.max(ownShift, pushedShift);
+    const hitShift = unitHitShiftNow(unit);
     const height = unit.height;
     const y = unit.y + cam + hitShift;
 
-    // Оттенок юнита — как у стены: по близости к краю кладки и по
-    // прозрачности (число блоков над клеткой). Размер юнита показывают
-    // рамка, сетка клеток и число жизней.
-    // Подложка, клетки, рамка и сетка обрезаются по скруглённому
-    // контуру, поэтому углы юнита тоже скруглены.
-    const shade = unitCellColors(unit);
+    // Цвет юнита — общий плавный градиент стены: он уже залит в силуэте
+    // (или, для призрака, заливается здесь тем же полем). Поверх —
+    // только рамка, сетка клеток и число жизней: юнит остаётся читаемым,
+    // но не выпадает из общей массы стены.
     ctx.save();
     ctx.beginPath();
     addBlockRect(unit.x, y, unit.width, height, radius);
     ctx.clip();
-    ctx.globalAlpha = shade.base.alpha;
-    ctx.fillStyle = shade.base.color;
-    ctx.fillRect(unit.x, y, unit.width, height);
-
-    // Поверх подложки — клетки юнита со своим оттенком и прозрачностью:
-    // так перелив виден внутри юнита, а не только на его краю.
-    for (const group of shade.groups) {
-      ctx.beginPath();
-      for (const rect of group.rects) {
-        ctx.rect(rect.x, rect.y + hitShift + cam, rect.w, rect.h);
-      }
-      ctx.globalAlpha = group.alpha;
-      ctx.fillStyle = group.color;
-      ctx.fill();
-    }
-    // Верхняя половина клеток самого светлого тона (над ними нет блоков)
-    // и самых верхних клеток юнита дополнительно красится тёплым цветом
-    // WALL_TOP_EDGE_COLOR. Юнит уже обрезан по скруглённому контуру,
-    // поэтому половина клетки — просто верхняя половина её прямоугольника.
-    for (const group of shade.groups) {
-      if (group.color !== WALL_EDGE_COLOR && group.color !== WALL_TOP_COLOR) continue;
-      ctx.beginPath();
-      for (const rect of group.rects) {
-        ctx.rect(rect.x, rect.y + hitShift + cam, rect.w, rect.h / 2);
-      }
+    if (standalone) {
       ctx.globalAlpha = 1;
-      ctx.fillStyle = WALL_TOP_EDGE_COLOR;
-      ctx.fill();
+      paintWallField(cam);
     }
     ctx.globalAlpha = 1;
 
@@ -1999,7 +2044,7 @@ window.Jumper = window.Jumper || {};
     const viewR = world.cameraX + world.canvasW + cell;
     for (const unit of level.units) {
       if (unit.x + unit.width < viewL || unit.x > viewR) continue;
-      drawUnit(unit, cam);
+      drawUnit(unit, cam, false);
     }
   }
 
@@ -2021,80 +2066,15 @@ window.Jumper = window.Jumper || {};
         continue;
       }
       if (ghost.x + ghost.width < viewL || ghost.x > viewR) continue;
-      drawUnit(ghost, cam);
+      drawUnit(ghost, cam, true);
     }
   }
 
-  // Геометрия части горизонтальной серии для блока стены:
-  //   partW — ширина части: у внутреннего блока серии она на всю
-  //   клетку (зазор между клетками внутри серии убран), у крайнего —
-  //   на сам блок;
-  //   partL, partR — радиусы скругления левых и правых углов.
-  // Скруглены только внешние концы серии, внутренние углы прямые.
-  let partW = 0;
-  let partL = 0;
-  let partR = 0;
-
-  function blockPart(b, cell, cols, topY, single, radius) {
-    partW = b.width;
-    partL = radius;
-    partR = radius;
-    if (!single) return;
-    const c = Math.round(b.x / cell);
-    const r = Math.round((b.y - topY) / cell);
-    if (c < 0 || c >= cols || r < 0 || r >= world.fieldRows) return;
-    const i = r * cols + c;
-    // Серия собирается только из обычных блоков 1×1, стоящих по сетке.
-    if (single[i] !== 1) return;
-    const left = c > 0 && single[i - 1] === 1;
-    const right = c + 1 < cols && single[i + 1] === 1;
-    partW = right ? cell : b.width;
-    partL = left ? 0 : radius;
-    partR = right ? 0 : radius;
-  }
-
-  // Геометрия обводки одинокого блока: по всей горизонтальной серии,
-  // частью которой он является. Если левая клетка серии за кадром,
-  // обводится видимая часть: кайма не должна начинаться посреди
-  // группы.
-  let edgeX = 0;
-  let edgeW = 0;
-  let edgeL = 0;
-  let edgeR = 0;
-
-  function lonelyEdge(b, cell, cols, topY, single, radius, viewL) {
-    const c = Math.round(b.x / cell);
-    const r = Math.round((b.y - topY) / cell);
-    let left = b.x;
-    let width = b.width;
-    let roundL = true;
-    let roundR = true;
-    if (single && c >= 0 && c < cols && r >= 0 && r < world.fieldRows) {
-      const i = r * cols + c;
-      if (single[i] === 1) {
-        let li = i;
-        let ri = i;
-        while (li % cols > 0 && single[li - 1] === 1) li -= 1;
-        while (ri % cols < cols - 1 && single[ri + 1] === 1) ri += 1;
-        const leftCell = li % cols;
-        const rightCell = ri % cols;
-        // Обводит серию только её левая клетка: иначе посреди группы
-        // ляжет вторая вертикальная линия.
-        if (leftCell !== c && leftCell * cell >= viewL) return false;
-        left = leftCell * cell;
-        width = rightCell * cell + b.width - left;
-        roundL = leftCell === 0 || single[li - 1] !== 1;
-        roundR = rightCell === cols - 1 || single[ri + 1] !== 1;
-      }
-    }
-    edgeX = left;
-    edgeW = width;
-    edgeL = roundL ? Math.max(0, radius - 0.5) : 0;
-    edgeR = roundR ? Math.max(0, radius - 0.5) : 0;
-    return true;
-  }
-
-  // Рисует обычные и заражённые блоки одним заполнением на цвет.
+  // Рисует стену одним бесшовным силуэтом: все видимые клетки (обычные
+  // блоки, юниты, прочные и заражённые) собираются в один путь со
+  // скруглёнными только внешними углами, затем заливаются плавным полем
+  // цвета по глубине. Поверх — цвет прочных и заражения, а одинокие блоки
+  // обведены золотом.
   function drawBlocks(cam) {
     const infected = fx.infection ? fx.infection.infected : [];
     const infectedSet = infected.length > 0 ? new Set(infected.map((e) => e.block)) : null;
@@ -2103,174 +2083,151 @@ window.Jumper = window.Jumper || {};
     const cell = Jumper.utils.cellSize();
     const viewL = world.cameraX - cell;
     const viewR = world.cameraX + world.canvasW + cell;
-
-    // Палитра прозрачности стены: индекс — глубина клетки.
-    const palette = wallPaletteFor();
-    // Карта глубин: по ней видно край стены (глубина 1) и прозрачность
-    // блока. Из старого кэша utils.js её может не быть — тогда стена
-    // однотонная и непрозрачная.
-    const depth = typeof Jumper.utils.wallDepth === 'function'
-      ? Jumper.utils.wallDepth()
-      : null;
-    // Маска угловых блоков и карта накрытых клеток: по ним оттенок края.
-    const cornerMap = typeof Jumper.utils.wallDepthCorner === 'function'
-      ? Jumper.utils.wallDepthCorner()
-      : null;
-    const coveredMap = typeof Jumper.utils.wallCovered === 'function'
-      ? Jumper.utils.wallCovered()
-      : null;
-    // Карта «сколько блоков над блоком»: по ней видно самые верхние
-    // блоки стены — те, над которыми в той же колонке пусто. У них свой
-    // тон (см. wallCellColor).
-    const aboveMap = wallAboveMap();
-    // Карта одиноких блоков: пересчитывается только при изменении стены.
-    const lonely = Jumper.utils.lonelyMap();
-    // Карта одиночных клеток: обычные блоки 1×1 по сетке. По ней
-    // собираются горизонтальные серии стены. Из старого кэша utils.js
-    // её может не быть — тогда серии не склеиваются (смешанный кэш,
-    // см. AGENTS.md).
-    const single = typeof Jumper.utils.plainSingleMap === 'function'
-      ? Jumper.utils.plainSingleMap()
-      : null;
     const cols = Jumper.utils.colsCount();
+    const rows = world.fieldRows;
     const topY = world.groundTopY;
     const radius = stripCornerRadius();
     const now = ui.nowMs;
 
+    // Карта глубин: по ней цвет и прозрачность поля. Из старого кэша
+    // utils.js её может не быть — тогда стена однотонная и непрозрачная.
+    const depth = typeof Jumper.utils.wallDepth === 'function'
+      ? Jumper.utils.wallDepth()
+      : null;
+    // Карта «сколько блоков над блоком»: по ней виден верх стены.
+    const aboveMap = wallAboveMap();
+    // Карта одиноких блоков: вокруг них пусто, за них дают награду.
+    const lonely = Jumper.utils.lonelyMap();
+
+    // Поле цвета стены (один пиксель на клетку, растягивается с
+    // билинейным сглаживанием) и карта занятости клеток: по ней
+    // скругляются только внешние углы силуэта.
+    wallFieldFor(depth, aboveMap, cols, rows, cell, topY);
+    const occ = wallOccupancy(depth, cols, rows, cell, topY);
+
     for (let i = 0; i < durableGroups.length; i++) durableGroups[i].length = 0;
     lonelyBlocks.length = 0;
-    colorGroups.clear();
+    wallCellCols.length = 0;
+    wallCellRows.length = 0;
+    wallCellShifts.length = 0;
 
-    // Обычные блоки складываются в группы по оттенку и прозрачности.
-    // Прочные блоки складываются в группы по своей прочности: прочный
-    // блок, сбитый до единицы, рисуется как обычный блок стены.
+    // Видимые клетки силуэта со сдвигом от импульса удара. Прочные и
+    // одинокие блоки дополнительно собираются в списки для своих слоёв.
     for (const b of level.blocks) {
       if (b.x + b.width < viewL || b.x > viewR) continue;
-      // Клетки составных юнитов рисуются вместе с юнитом, а не отдельно.
-      if (b.unit) continue;
-      // Дети разрушенного юнита появляются после импульса родителя.
-      if (b.appearAt && now < b.appearAt) continue;
-      if (infectedSet && infectedSet.has(b)) continue;
-      const hp = b.hp === undefined ? 1 : b.hp;
-      if (hp > 1) {
-        // Группа по текущей прочности: цвет блока показывает прочность.
-        durableGroups[Math.min(durableGroups.length - 1, hp - 2)].push(b);
+      if (b.unit) {
+        // Дети разрушенного юнита появляются после импульса родителя.
+        if (b.unit.appearAt && now < b.unit.appearAt) continue;
+      } else if (b.appearAt && now < b.appearAt) {
         continue;
       }
       const c = Math.round(b.x / cell);
       const r = Math.round((b.y - topY) / cell);
-      const i = r * cols + c;
-      // Одинокий блок: вокруг пусто, за него дают награду. Обводка золотом.
-      if (lonely[i] === 1) lonelyBlocks.push(b);
-      // Оттенок — по близости к краю кладки.
-      const d = depth ? (depth[i] || 0) : 0;
-      const isEdge = d === 1;
-      // Самый верх стены: над блоком в этой колонке пусто.
-      const isTop = !!(aboveMap && aboveMap[i] === 0);
-      const color = wallCellColor(
-        d,
-        isEdge && cornerMap && cornerMap[i],
-        isEdge && coveredMap && coveredMap[i],
-        isEdge,
-        isTop
-      );
-      // Прозрачность — по глубине клетки: чем дальше ближайшая пустая
-      // клетка, тем прозрачнее блок.
-      const alpha = depth ? wallAlphaAt(palette, d) : 1;
-      const key = color + '|' + alpha;
-      let group = colorGroups.get(key);
-      if (!group) {
-        group = { color, alpha, blocks: [] };
-        colorGroups.set(key, group);
+      if (c < 0 || c >= cols || r < 0 || r >= rows) continue;
+      // Сдвиг от импульса: юнит опускается целиком, обычный блок под
+      // ударенным юнитом — на один промежуток.
+      const shift = b.unit
+        ? unitHitShiftNow(b.unit)
+        : blockPushShift(b, cell, topY, cols);
+      wallCellCols.push(c);
+      wallCellRows.push(r);
+      wallCellShifts.push(shift);
+
+      if (!b.unit && !(infectedSet && infectedSet.has(b))) {
+        const hp = b.hp === undefined ? 1 : b.hp;
+        if (hp > 1) {
+          // Группа по текущей прочности: цвет блока показывает прочность.
+          durableGroups[Math.min(durableGroups.length - 1, hp - 2)].push(b);
+        } else if (lonely[r * cols + c] === 1) {
+          lonelyBlocks.push(b);
+        }
       }
-      group.blocks.push(b);
     }
 
-    // Стена: блоки одного оттенка и прозрачности рисуются одной заливкой.
-    // Сначала прозрачные (низ стены), потом непрозрачные (верх) — иначе
-    // нижние просвечивали бы сквозь верхние.
-    const groups = [...colorGroups.values()];
-    groups.sort((a, b) => a.alpha - b.alpha);
-    for (const group of groups) {
-      if (group.blocks.length === 0) continue;
+    // Золотая кайма одиноких блоков: обводка по контуру группы, её
+    // наружная половина остаётся видна снаружи силуэта, а внутреннюю
+    // потом закрывает сама стена. Группа — цельный кусок стены.
+    if (lonelyBlocks.length > 0) {
+      ctx.save();
       ctx.beginPath();
-      for (const b of group.blocks) {
-        blockPart(b, cell, cols, topY, single, radius);
-        const shift = blockPushShift(b, cell, topY, cols);
-        addStripRect(b.x, b.y + cam + shift, partW, b.height, partL, partR);
+      for (const b of lonelyBlocks) {
+        addWallCellToPath(
+          Math.round(b.x / cell),
+          Math.round((b.y - topY) / cell),
+          blockPushShift(b, cell, topY, cols),
+          cell, cols, rows, topY, cam, radius, occ
+        );
       }
-      ctx.globalAlpha = group.alpha;
-      ctx.fillStyle = group.color;
-      ctx.fill();
-      // Верхняя половина блоков самого светлого тона (открытый край — над
-      // ними нет блоков) и всех самых верхних блоков стены — полоски
-      // поверх стены и верхнего ряда тела — дополнительно красится в
-      // WALL_TOP_EDGE_COLOR (тёплый кант света).
-      // Половина берётся по форме серии: сначала обрезаем по верхней
-      // половине клеток, потом заливаем ту же фигуру — скругления
-      // сохраняются.
-      if (group.color === WALL_EDGE_COLOR || group.color === WALL_TOP_COLOR) {
-        paintTopHalf(group.blocks, WALL_TOP_EDGE_COLOR, cam, cell, cols, topY, single, radius);
-      }
+      ctx.lineWidth = LONELY_EDGE_WIDTH * 2;
+      ctx.strokeStyle = COLOR_LONELY_EDGE;
+      ctx.stroke();
+      ctx.restore();
     }
-    ctx.globalAlpha = 1;
 
-    // Прочные блоки: у каждой прочности свой цвет.
+    // Силуэт стены заливается полем цвета под клипом по его форме:
+    // один drawImage на всю стену, без заливки каждой клетки отдельно.
+    if (wallCellCols.length > 0) {
+      ctx.beginPath();
+      for (let i = 0; i < wallCellCols.length; i++) {
+        addWallCellToPath(
+          wallCellCols[i], wallCellRows[i], wallCellShifts[i],
+          cell, cols, rows, topY, cam, radius, occ
+        );
+      }
+      ctx.save();
+      ctx.clip();
+      paintWallField(cam);
+      ctx.restore();
+    }
+
+    // Прочные блоки: поверх силуэта своим цветом по текущей прочности.
     for (let i = 0; i < durableGroups.length; i++) {
       const list = durableGroups[i];
       if (list.length === 0) continue;
-      const hp = i + 2;
-
       ctx.beginPath();
       for (const b of list) {
-        blockPart(b, cell, cols, topY, single, radius);
-        const shift = blockPushShift(b, cell, topY, cols);
-        addStripRect(b.x, b.y + cam + shift, partW, b.height, partL, partR);
+        addBlockCellPath(b, cam, cell, cols, rows, topY, radius, occ);
       }
-      ctx.fillStyle = durableColor(hp);
+      ctx.fillStyle = durableColor(i + 2);
       ctx.fill();
     }
 
-    // Одинокие блоки обведены золотом: их видно издалека, и понятно,
-    // что за них дают награду. Кайма идёт по всей горизонтальной
-    // серии: одинокая группа — цельный кусок стены.
-    if (lonelyBlocks.length > 0) {
-      ctx.lineWidth = LONELY_EDGE_WIDTH;
-      ctx.strokeStyle = COLOR_LONELY_EDGE;
-      ctx.beginPath();
-      for (const b of lonelyBlocks) {
-        if (!lonelyEdge(b, cell, cols, topY, single, radius, viewL)) continue;
-        const shift = blockPushShift(b, cell, topY, cols);
-        addStripRect(
-          edgeX + 0.5,
-          b.y + cam + 0.5 + shift,
-          edgeW - 1,
-          b.height - 1,
-          edgeL,
-          edgeR
-        );
-      }
-      ctx.stroke();
-    }
-
+    // Заражённые блоки: поверх силуэта своим цветом.
     if (infectedSet) {
       ctx.beginPath();
+      let count = 0;
       for (const b of level.blocks) {
-        if (b.x + b.width < viewL || b.x > viewR) continue;
-        if (b.unit) continue;
+        if (b.unit || !infectedSet.has(b)) continue;
         if (b.appearAt && now < b.appearAt) continue;
-        if (!infectedSet.has(b)) continue;
-        blockPart(b, cell, cols, topY, single, radius);
-        const shift = blockPushShift(b, cell, topY, cols);
-        addStripRect(b.x, b.y + cam + shift, partW, b.height, partL, partR);
+        if (b.x + b.width < viewL || b.x > viewR) continue;
+        addBlockCellPath(b, cam, cell, cols, rows, topY, radius, occ);
+        count += 1;
       }
-      ctx.fillStyle = COLOR_INFECTED;
-      ctx.fill();
+      if (count > 0) {
+        ctx.fillStyle = COLOR_INFECTED;
+        ctx.fill();
+      }
     }
 
     // Вспышка жёлтым — поверх всех блоков: блоки, что остались вокруг
     // разрушенных, и те, что выдержали удар, коротко светятся и гаснут.
     drawYellowFlash(cam);
+  }
+
+  // Координаты клеток силуэта на кадр: переиспользуются между кадрами.
+  const wallCellCols = [];
+  const wallCellRows = [];
+  const wallCellShifts = [];
+
+  // Добавляет клетку обычного блока в текущий путь силуэта с учётом
+  // импульса удара (блок под ударенным юнитом сдвигается вниз).
+  function addBlockCellPath(b, cam, cell, cols, rows, topY, radius, occ) {
+    addWallCellToPath(
+      Math.round(b.x / cell),
+      Math.round((b.y - topY) / cell),
+      blockPushShift(b, cell, topY, cols),
+      cell, cols, rows, topY, cam, radius, occ
+    );
   }
 
   // Число ступеней прозрачности вспышки: остаток жизни делится на четыре
@@ -2290,11 +2247,12 @@ window.Jumper = window.Jumper || {};
     const viewR = world.cameraX + world.canvasW + cell;
     const radius = stripCornerRadius();
     const cols = Jumper.utils.colsCount();
+    const rows = world.fieldRows;
     const topY = world.groundTopY;
-    // Карта одиночных клеток: по ней вспышка повторяет форму серии.
-    const single = typeof Jumper.utils.plainSingleMap === 'function'
-      ? Jumper.utils.plainSingleMap()
+    const depth = typeof Jumper.utils.wallDepth === 'function'
+      ? Jumper.utils.wallDepth()
       : null;
+    const occ = wallOccupancy(depth, cols, rows, cell, topY);
 
     for (const b of level.blocks) {
       if (b.unit) continue;
@@ -2313,9 +2271,7 @@ window.Jumper = window.Jumper || {};
       ctx.globalAlpha = FLASH_YELLOW_ALPHA * (i + 1) / FLASH_STEPS;
       ctx.beginPath();
       for (const b of list) {
-        blockPart(b, cell, cols, topY, single, radius);
-        const shift = blockPushShift(b, cell, topY, cols);
-        addStripRect(b.x, b.y + cam + shift, partW, b.height, partL, partR);
+        addBlockCellPath(b, cam, cell, cols, rows, topY, radius, occ);
       }
       ctx.fill();
     }
@@ -4461,8 +4417,10 @@ window.Jumper = window.Jumper || {};
     drawMapEdges(camX);
     drawIslands(cam);
     prepareHitAnim();
-    drawUnits(cam);
+    // Стена — единый силуэт с полем цвета; юниты и их призраки рисуются
+    // поверх (рамка, сетка, число жизней).
     drawBlocks(cam);
+    drawUnits(cam);
     drawUnitGhosts(cam);
     drawBoxes(cam);
     Jumper.boxes.bomb.drawBomb(cam);
