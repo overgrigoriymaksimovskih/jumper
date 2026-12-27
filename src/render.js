@@ -1461,15 +1461,11 @@ window.Jumper = window.Jumper || {};
   const WALL_TOP_COLOR = typeof Jumper.config.WALL_TOP_COLOR === 'string'
     ? Jumper.config.WALL_TOP_COLOR
     : '#be5af3';
-  // Верхняя половина блоков самого светлого тона (открытый край, над ними
-  // нет блоков) дополнительно красится этим цветом.
-  const WALL_TOP_HALF_COLOR = typeof Jumper.config.WALL_TOP_HALF_COLOR === 'string'
-    ? Jumper.config.WALL_TOP_HALF_COLOR
-    : '#ff8223';
-  // Верхняя половина полоски поверх стены (верхний ряд поля, ряд 0) —
-  // свой цвет: та же краска, что у первой линии света над горизонтом.
-  const WALL_CAP_HALF_COLOR = typeof Jumper.config.WALL_CAP_HALF_COLOR === 'string'
-    ? Jumper.config.WALL_CAP_HALF_COLOR
+  // Верхняя половина всех верхних блоков стены: полоски поверх стены,
+  // верхнего ряда тела стены и верхних клеток составных юнитов — цветом
+  // первой линии света над горизонтом.
+  const WALL_TOP_EDGE_COLOR = typeof Jumper.config.WALL_TOP_EDGE_COLOR === 'string'
+    ? Jumper.config.WALL_TOP_EDGE_COLOR
     : '#ff958d';
   // Минимальная прозрачность стены: столько остаётся от блока в глубине
   // кладки, где пустой клетки рядом нет.
@@ -1533,11 +1529,6 @@ window.Jumper = window.Jumper || {};
   // одинаковыми оттенком и прозрачностью рисуются одной заливкой.
   // Карта переиспользуется между кадрами.
   const colorGroups = new Map();
-
-  // Списки блоков для заливки верхней половины: отдельно полоска поверх
-  // стены (ряд 0) и остальной верх стены. Переиспользуются между кадрами.
-  const capHalfBlocks = [];
-  const restHalfBlocks = [];
 
   // Верхняя половина блоков: сначала обрезаем по верхней половине клеток,
   // потом заливаем ту же фигуру — скругления сохраняются.
@@ -1730,7 +1721,7 @@ window.Jumper = window.Jumper || {};
     }
     // Верхняя половина клеток самого светлого тона (над ними нет блоков)
     // и самых верхних клеток юнита дополнительно красится тёплым цветом
-    // WALL_TOP_HALF_COLOR. Юнит уже обрезан по скруглённому контуру,
+    // WALL_TOP_EDGE_COLOR. Юнит уже обрезан по скруглённому контуру,
     // поэтому половина клетки — просто верхняя половина её прямоугольника.
     for (const group of shade.groups) {
       if (group.color !== WALL_EDGE_COLOR && group.color !== WALL_TOP_COLOR) continue;
@@ -1739,7 +1730,7 @@ window.Jumper = window.Jumper || {};
         ctx.rect(rect.x, rect.y + hitShift + cam, rect.w, rect.h / 2);
       }
       ctx.globalAlpha = 1;
-      ctx.fillStyle = WALL_TOP_HALF_COLOR;
+      ctx.fillStyle = WALL_TOP_EDGE_COLOR;
       ctx.fill();
     }
     ctx.globalAlpha = 1;
@@ -2062,24 +2053,14 @@ window.Jumper = window.Jumper || {};
       ctx.fillStyle = group.color;
       ctx.fill();
       // Верхняя половина блоков самого светлого тона (открытый край — над
-      // ними нет блоков) и самых верхних блоков стены дополнительно
-      // красится в WALL_TOP_HALF_COLOR.
+      // ними нет блоков) и всех самых верхних блоков стены — полоски
+      // поверх стены и верхнего ряда тела — дополнительно красится в
+      // WALL_TOP_EDGE_COLOR (тёплый кант света).
       // Половина берётся по форме серии: сначала обрезаем по верхней
       // половине клеток, потом заливаем ту же фигуру — скругления
       // сохраняются.
       if (group.color === WALL_EDGE_COLOR || group.color === WALL_TOP_COLOR) {
-        // Полоска поверх стены (верхний ряд поля, ряд 0) — своя краска
-        // верхней половины: та же, что у первой линии света над горизонтом.
-        // Верх стены по бокам и блоки под разрывами полоски остаются
-        // оранжевыми.
-        capHalfBlocks.length = 0;
-        restHalfBlocks.length = 0;
-        for (const b of group.blocks) {
-          if (Math.round((b.y - topY) / cell) === 0) capHalfBlocks.push(b);
-          else restHalfBlocks.push(b);
-        }
-        paintTopHalf(restHalfBlocks, WALL_TOP_HALF_COLOR, cam, cell, cols, topY, single, radius);
-        paintTopHalf(capHalfBlocks, WALL_CAP_HALF_COLOR, cam, cell, cols, topY, single, radius);
+        paintTopHalf(group.blocks, WALL_TOP_EDGE_COLOR, cam, cell, cols, topY, single, radius);
       }
     }
     ctx.globalAlpha = 1;
