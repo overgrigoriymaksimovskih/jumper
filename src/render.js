@@ -499,9 +499,17 @@ window.Jumper = window.Jumper || {};
   // Во сколько раз нижние звёзды слабее верхних: небо темнеет к верху,
   // там им и место.
   const SKY_STAR_BOTTOM_FACTOR = 0.25;
-  // Насколько силуэт «искры» сжат к центру: 0 — ромб с прямыми сторонами,
-  // 1 — самые острые лучи (стороны уходят в центр).
-  const SKY_STAR_PINCH = 1;
+  // Насколько силуэт «искры» состоит из двух частей — горизонтальной и
+  // вертикальной: толщина каждой части в центре (доля от размера звезды).
+  // Части — ромбы с острыми концами, поэтому звезда читается как крест из
+  // двух тонких лучей.
+  const SKY_STAR_ARM_RATIO = 0.34;
+  // Насколько сильно горизонтальная часть звезды растягивается на пике
+  // прыжка: чем выше шарик, тем длиннее горизонтальные лучи. Вертикальная
+  // часть остаётся прежней. Множитель считается от высоты всей цепочки
+  // прыжков (POWER_REF_HEIGHT): на пике одного прыжка горизонтальная часть
+  // вытягивается примерно в полтора раза, а на пике цепочки — втрое.
+  const SKY_STAR_STRETCH = 2;
 
   // Звёзды неба: позиции заданы один раз случайно и больше не меняются,
   // поэтому звёзды не мерцают от кадра к кадру и не ездят за камерой.
@@ -644,30 +652,40 @@ window.Jumper = window.Jumper || {};
   }
 
   // Насколько шарик поднялся над землёй: доля полной цепочки прыжков.
+  function skyRiseRatio() {
+    if (!world.groundTopY) return 0;
+    const rise = Math.max(0, (world.groundTopY - ball.radius) - ball.y);
+    const ref = Jumper.config.POWER_REF_HEIGHT || 1174;
+    if (!(ref > 0)) return 0;
+    return rise / ref;
+  }
+
+  // Насколько шарик поднялся над землёй — с запасом прыжка.
   // По ней небо темнеет и сжимается: чем выше шарик, тем прозрачнее верхние
   // полосы, тем ярче звёзды на тёмном небе. Каждый прыжок даёт свой
   // случайный запас (ball.skyJumpBoost), поэтому реакция неба сильнее и
   // каждый раз немного разная.
   function skyRiseFactor() {
-    if (!world.groundTopY) return 0;
-    const rise = Math.max(0, (world.groundTopY - ball.radius) - ball.y);
-    const ref = Jumper.config.POWER_REF_HEIGHT || 1174;
-    if (!(ref > 0)) return 0;
     const boost = typeof ball.skyJumpBoost === 'number' && ball.skyJumpBoost > 0
       ? ball.skyJumpBoost
       : 1;
-    return (rise / ref) * boost;
+    return skyRiseRatio() * boost;
   }
 
   // Рисует звёзды на тёмном небе. Яркость — по высоте шарика: чем выше
   // шарик, тем ярче звёзды, а у земли они видны, но еле заметны. Верхние
   // звёзды ярче нижних: небо темнеет к верху, там им и место.
   // Позиции звёзд — доли экрана: они стоят на своих местах и не ездят
-  // ни за камерой, ни за горизонтом (двигается только яркость).
+  // ни за камерой, ни за горизонтом (двигаются только яркость и длина
+  // горизонтальной части).
   function drawSkyStars(x, y, w, h, bright) {
     const alpha = SKY_STAR_ALPHA_MIN + (SKY_STAR_ALPHA_MAX - SKY_STAR_ALPHA_MIN) * bright;
     if (alpha <= 0) return;
     const screenH = world.canvasH;
+    // Растяжение горизонтальной части звезды: чем выше шарик, тем длиннее
+    // горизонтальные лучи. Считаем по чистой высоте шарика (без случайного
+    // запаса прыжка), иначе длина лучей прыгала бы от прыжка к прыжку.
+    const stretch = 1 + SKY_STAR_STRETCH * Math.min(1, skyRiseRatio());
     ctx.fillStyle = '#ffffff';
     for (let i = 0; i < skyStars.length; i++) {
       const s = skyStars[i];
@@ -678,27 +696,32 @@ window.Jumper = window.Jumper || {};
       // Верхние звёзды — самые яркие, нижние гаснут.
       const vertical = 1 - s.y * (1 - SKY_STAR_BOTTOM_FACTOR);
       ctx.globalAlpha = Math.min(1, alpha * vertical * s.alpha);
-      drawSpark(px, py, s.size);
+      drawSpark(px, py, s.size, stretch);
     }
     ctx.globalAlpha = 1;
   }
 
-  // Четырёхконечная «искра»: четыре острых луча и вогнутые стороны между
-  // ними. Стороны — квадратичные кривые: их контрольная точка сведена к
-  // центру, поэтому силуэт втягивается внутрь и лучи получаются острыми
-  // (SKY_STAR_PINCH = 1 — самые острые, 0 — ромб с прямыми сторонами).
-  // Лучи строго по осям: вверх, вниз, влево и вправо — поворота нет.
-  function drawSpark(cx, cy, r) {
-    // Контрольные точки сторон: середина стороны, сведённая к центру.
-    const k = 1 - SKY_STAR_PINCH;
-    const c1 = 0.5 * k;
-    const c2 = 0.5 * k;
+  // Звезда неба — крест из двух частей: горизонтальной и вертикальной.
+  // Каждая часть — ромб с острыми концами: у горизонтальной полуразмах
+  // `r * stretch` (растягивается с высотой шарика), у вертикальной — `r`;
+  // толщина обеих в центре — `r * SKY_STAR_ARM_RATIO`. Обе части идут
+  // в один контур и заливаются одной заливкой, поэтому звезда читается
+  // как единый крест.
+  function drawSpark(cx, cy, r, stretch) {
+    const arm = r * SKY_STAR_ARM_RATIO;
+    const half = r * stretch;
     ctx.beginPath();
+    // Горизонтальная часть: ромб с острыми концами по горизонтали.
+    ctx.moveTo(cx - half, cy);
+    ctx.lineTo(cx, cy - arm);
+    ctx.lineTo(cx + half, cy);
+    ctx.lineTo(cx, cy + arm);
+    ctx.closePath();
+    // Вертикальная часть: такой же ромб, но повёрнутый на 90°.
     ctx.moveTo(cx, cy - r);
-    ctx.quadraticCurveTo(cx + c1, cy - c2, cx + r, cy);
-    ctx.quadraticCurveTo(cx + c1, cy + c2, cx, cy + r);
-    ctx.quadraticCurveTo(cx - c1, cy + c2, cx - r, cy);
-    ctx.quadraticCurveTo(cx - c1, cy - c2, cx, cy - r);
+    ctx.lineTo(cx + arm, cy);
+    ctx.lineTo(cx, cy + r);
+    ctx.lineTo(cx - arm, cy);
     ctx.closePath();
     ctx.fill();
   }
