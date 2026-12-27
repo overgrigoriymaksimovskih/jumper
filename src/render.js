@@ -487,9 +487,14 @@ window.Jumper = window.Jumper || {};
   // части неба. Чем выше шарик, тем ярче звёзды, а у самой земли они видны,
   // но еле заметно.
   const SKY_STAR_COUNT = 70;
-  // Радиус луча «искры» в экранных пикселях.
-  const SKY_STAR_SIZE_MIN = 2;
-  const SKY_STAR_SIZE_MAX = 6;
+  // Радиус луча «искры» в экранных пикселях: звёзды мелкие, у горизонта
+  // — почти пыль, наверху — заметные искры.
+  const SKY_STAR_SIZE_MIN = 1.4;
+  const SKY_STAR_SIZE_MAX = 4;
+  // Во сколько раз мельче самые нижние звёзды поля: у горизонта звёзды
+  // должны быть почти пылью. Размер растёт к верху поля, поэтому
+  // верхние звёзды — самые крупные.
+  const SKY_STAR_SIZE_BOTTOM_FACTOR = 0.5;
   // Яркость звёзд у земли и на пике прыжка.
   const SKY_STAR_ALPHA_MIN = 0.35;
   const SKY_STAR_ALPHA_MAX = 1;
@@ -710,6 +715,11 @@ window.Jumper = window.Jumper || {};
       if (py > h) continue;
       // Верхние звёзды — самые яркие, нижние гаснут.
       const vertical = 1 - s.y * (1 - SKY_STAR_BOTTOM_FACTOR);
+      // Размер звезды: у нижних звёзд он меньше — у горизонта только пыль.
+      // Отклик квадратичный, поэтому мельче становятся именно нижние
+      // звёзды, а верхние остаются заметными.
+      const sizeT = s.y / SKY_STAR_FIELD_RATIO;
+      const sizeMul = 1 - (1 - SKY_STAR_SIZE_BOTTOM_FACTOR) * sizeT * sizeT;
       // Насколько звезда реагирует на высоту шарика: 1 у самого верха,
       // 0 у нижнего края зоны и ниже — остальные звёзды не меняются.
       const zoneT = Math.min(1, s.y / zoneH);
@@ -717,7 +727,7 @@ window.Jumper = window.Jumper || {};
       const stretch = 1 + SKY_STAR_STRETCH * rise * react;
       const thin = Math.max(0.25, 1 - SKY_STAR_NARROW * rise * react);
       ctx.globalAlpha = Math.min(1, alpha * vertical * s.alpha);
-      drawSpark(px, py, s.size, stretch, thin);
+      drawSpark(px, py, s.size * sizeMul, stretch, thin);
     }
     ctx.globalAlpha = 1;
   }
@@ -1530,16 +1540,24 @@ window.Jumper = window.Jumper || {};
     ? Jumper.config.WALL_TOP_EDGE_COLOR
     : '#ff958d';
   // Минимальная прозрачность стены: столько остаётся от блока в глубине
-  // кладки, где пустой клетки рядом нет.
+  // кладки, где пустой клетки рядом нет. Толща не растворяется совсем —
+  // самые глубокие блоки остаются заметными.
   const WALL_MIN_ALPHA = typeof Jumper.config.WALL_MIN_ALPHA === 'number'
     ? Jumper.config.WALL_MIN_ALPHA
-    : 0.1;
+    : 0.25;
   // Сколько клеток вглубь кладки прозрачность падает от полной до
   // минимальной: на такой глубине и глубже она уже не меняется. Шаг
   // по клетке манхэттенский: сбоку или сверху — 1, наискосок — 2.
   const WALL_ALPHA_FADE_CELLS = typeof Jumper.config.WALL_ALPHA_FADE_CELLS === 'number'
     ? Jumper.config.WALL_ALPHA_FADE_CELLS
     : 3;
+  // Насколько темнеют блоки в толще кладки: доля от своего тона. У края
+  // стены (глубина 1) цвет не меняется, а чем дальше пустая клетка, тем
+  // темнее блок: толща читается как тёмная глубина, а не как бледная
+  // плёнка. Шаг тот же, что и у прозрачности.
+  const WALL_DEEP_DARKEN = typeof Jumper.config.WALL_DEEP_DARKEN === 'number'
+    ? Jumper.config.WALL_DEEP_DARKEN
+    : 0.32;
   // Рамка составного юнита: отделяет юнит от обычных блоков стены —
   // те же цвета, но рамка и сетка клеток показывают, где он.
   const UNIT_WALL_EDGE = typeof Jumper.config.UNIT_WALL_EDGE === 'string'
@@ -1619,12 +1637,37 @@ window.Jumper = window.Jumper || {};
   // Оттенок клетки по близости к краю кладки: открытый край, полоса под
   // крышей, угловой блок, а всё остальное — базовый цвет.
   // isTop — клетка на самом верху стены (над ней пусто): у неё свой тон.
+  // Глубина клетки (depth) задаёт ещё и потемнение: чем дальше пустая
+  // клетка, тем темнее тон — толща стены густеет и темнеет вместе с
+  // прозрачностью.
   function wallCellColor(depth, corner, covered, isEdge, isTop) {
-    if (!isEdge) return WALL_BASE_COLOR;
-    if (corner) return WALL_CORNER_COLOR;
-    if (isTop) return WALL_TOP_COLOR;
-    if (covered) return WALL_COVERED_COLOR;
-    return WALL_EDGE_COLOR;
+    let color;
+    if (!isEdge) color = WALL_BASE_COLOR;
+    else if (corner) color = WALL_CORNER_COLOR;
+    else if (isTop) color = WALL_TOP_COLOR;
+    else if (covered) color = WALL_COVERED_COLOR;
+    else color = WALL_EDGE_COLOR;
+    return wallShadeColor(color, depth);
+  }
+
+  // Потемнение тона клетки по глубине: множитель цвета — доля от своего
+  // тона. Шаг тот же, что и у прозрачности, поэтому толща стены темнеет
+  // и густеет одновременно. У края кладки (глубина 1) тон не меняется.
+  function wallDepthShade(depth) {
+    const d = Math.max(1, Number(depth) || 1);
+    const t = Math.min(1, (d - 1) / WALL_ALPHA_FADE_CELLS);
+    return 1 - (1 - WALL_DEEP_DARKEN) * t;
+  }
+
+  // Тон клетки с учётом глубины: из старого кэша config.js может не быть
+  // shadeColor — тогда блок остаётся своего тона.
+  function wallShadeColor(color, depth) {
+    const f = wallDepthShade(depth);
+    if (f >= 1) return color;
+    if (typeof Jumper.config.shadeColor === 'function') {
+      return Jumper.config.shadeColor(color, f);
+    }
+    return color;
   }
 
   // Карта «сколько блоков над блоком»: по ней видно самые верхние блоки
