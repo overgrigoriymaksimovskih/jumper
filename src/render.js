@@ -485,7 +485,7 @@ window.Jumper = window.Jumper || {};
 
   // Звёзды на тёмном небе: четырёхконечные «искры», разбросанные по тёмной
   // части неба. Чем выше шарик, тем ярче звёзды, а у самой земли они видны,
-  // но еле заметны.
+  // но еле заметно.
   const SKY_STAR_COUNT = 70;
   // Радиус луча «искры» в экранных пикселях.
   const SKY_STAR_SIZE_MIN = 2;
@@ -520,8 +520,6 @@ window.Jumper = window.Jumper || {};
         y: rnd() * SKY_STAR_FIELD_RATIO,
         size: SKY_STAR_SIZE_MIN + rnd() * (SKY_STAR_SIZE_MAX - SKY_STAR_SIZE_MIN),
         alpha: 0.5 + rnd() * 0.5,
-        // Случайный поворот: лучи «искры» смотрят в разные стороны.
-        rot: rnd() * Math.PI * 2,
       });
     }
     return stars;
@@ -543,13 +541,18 @@ window.Jumper = window.Jumper || {};
   // Горизонтальные фиолетовые полосы на земле: они идут по всей ширине
   // кадра и читаются как пол. Расстояние между ними растёт к нижнему краю
   // экрана (перспектива: у горизонта полосы идут чаще), а прозрачность
-  // гаснет вместе с землёй и у самого горизонта.
+  // растёт сверху вниз: у горизонта полосы плотные, к нижнему краю экрана
+  // они гаснут.
   const GROUND_STRIPE_COLOR = '#d9a8ff';
-  const GROUND_STRIPE_COUNT = 9;
+  const GROUND_STRIPE_COUNT = 11;
   // Во сколько раз каждая следующая полоса дальше от зрителя: чем больше
   // шаг, тем сильнее полосы разбегаются к низу экрана.
   const GROUND_STRIPE_STEP = 1.25;
+  // Прозрачность полосы у горизонта (верх земли): самая плотная.
   const GROUND_STRIPE_ALPHA = 0.85;
+  // Доля прозрачности у нижней полосы (низ экрана): полосы гаснут к
+  // зрителю, поэтому у самой нижней остаётся лишь малая часть.
+  const GROUND_STRIPE_FADE_BOTTOM = 0.2;
   const GROUND_STRIPE_WIDTH = 2;
 
   // Свечение от горизонта: свет, который горизонт отдаёт на землю, — это
@@ -671,7 +674,7 @@ window.Jumper = window.Jumper || {};
       // Верхние звёзды — самые яркие, нижние гаснут.
       const vertical = 1 - s.y * (1 - SKY_STAR_BOTTOM_FACTOR);
       ctx.globalAlpha = Math.min(1, alpha * vertical * s.alpha);
-      drawSpark(px, py, s.size, s.rot);
+      drawSpark(px, py, s.size);
     }
     ctx.globalAlpha = 1;
   }
@@ -680,23 +683,18 @@ window.Jumper = window.Jumper || {};
   // ними. Стороны — квадратичные кривые: их контрольная точка сведена к
   // центру, поэтому силуэт втягивается внутрь и лучи получаются острыми
   // (SKY_STAR_PINCH = 1 — самые острые, 0 — ромб с прямыми сторонами).
-  // Вращение — случайное: у каждой звёзды свой наклон лучей.
-  function drawSpark(cx, cy, r, rot) {
-    const cos = Math.cos(rot);
-    const sin = Math.sin(rot);
-    // Точка в локальных координатах → на экран (локальные оси повёрнуты).
-    const px = (ux, uy) => cx + (ux * cos - uy * sin) * r;
-    const py = (ux, uy) => cy + (ux * sin + uy * cos) * r;
+  // Лучи строго по осям: вверх, вниз, влево и вправо — поворота нет.
+  function drawSpark(cx, cy, r) {
     // Контрольные точки сторон: середина стороны, сведённая к центру.
     const k = 1 - SKY_STAR_PINCH;
     const c1 = 0.5 * k;
     const c2 = 0.5 * k;
     ctx.beginPath();
-    ctx.moveTo(px(0, -1), py(0, -1));
-    ctx.quadraticCurveTo(px(c1, -c2), py(c1, -c2), px(1, 0), py(1, 0));
-    ctx.quadraticCurveTo(px(c1, c2), py(c1, c2), px(0, 1), py(0, 1));
-    ctx.quadraticCurveTo(px(-c1, c2), py(-c1, c2), px(-1, 0), py(-1, 0));
-    ctx.quadraticCurveTo(px(-c1, -c2), py(-c1, -c2), px(0, -1), py(0, -1));
+    ctx.moveTo(cx, cy - r);
+    ctx.quadraticCurveTo(cx + c1, cy - c2, cx + r, cy);
+    ctx.quadraticCurveTo(cx + c1, cy + c2, cx, cy + r);
+    ctx.quadraticCurveTo(cx - c1, cy + c2, cx - r, cy);
+    ctx.quadraticCurveTo(cx - c1, cy - c2, cx, cy - r);
     ctx.closePath();
     ctx.fill();
   }
@@ -849,6 +847,8 @@ window.Jumper = window.Jumper || {};
   // чаще, у нижнего края экрана разбегаются (перспектива). Расстояние от
   // горизонта падает как 1/глубина — так же, как у линий сетки, которые
   // сходятся к горизонту.
+  // Прозрачность идёт сверху вниз: у горизонта полосы плотные, к низу
+  // экрана они бледнеют и гаснут.
   function drawGroundStripes(camX, groundTop, viewW, viewH, dark) {
     const height = viewH - groundTop;
     if (height <= 0) return;
@@ -859,10 +859,12 @@ window.Jumper = window.Jumper || {};
       const depth = Math.pow(GROUND_STRIPE_STEP, GROUND_STRIPE_COUNT - 1 - i);
       const y = groundTop + height / depth;
       if (y > viewH) continue;
-      // У горизонта полосы бледнее: там они идут чаще, и без этого
-      // превращались бы в сплошную полосу.
-      const near = i / Math.max(1, GROUND_STRIPE_COUNT - 1);
-      const alpha = GROUND_STRIPE_ALPHA * dark * (0.35 + 0.65 * near);
+      // Доля от верхней полосы (у горизонта): 1 — самая верхняя, 0 — самая
+      // нижняя. Прозрачность падает сверху вниз: у горизонта полосы
+      // плотные, к низу экрана они гаснут.
+      const far = (GROUND_STRIPE_COUNT - 1 - i) / Math.max(1, GROUND_STRIPE_COUNT - 1);
+      const alpha = GROUND_STRIPE_ALPHA * dark
+        * (GROUND_STRIPE_FADE_BOTTOM + (1 - GROUND_STRIPE_FADE_BOTTOM) * far);
       if (alpha <= 0.01) continue;
       ctx.globalAlpha = alpha;
       ctx.fillRect(camX, y, viewW, GROUND_STRIPE_WIDTH);
