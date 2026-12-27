@@ -465,12 +465,6 @@ window.Jumper = window.Jumper || {};
   // каждый зазор ровно на одну ступень больше предыдущего. Из-за роста
   // зазоров общая высота стопки больше, чем при одинаковых зазорах.
   const SKY_BAND_GAP_TOP_MULT = 2;
-  // Доля верхней полосы неба, которая берёт цвет первой линии света над
-  // горизонтом: верхняя половинка самой верхней полосы красится так же,
-  // как самая яркая полоса свечения у горизонта (краска и прозрачность те
-  // же), — поэтому верх неба читается как тёплый кант. 0 — без канта,
-  // 0.5 — верхняя половинка полосы.
-  const SKY_TOP_LIGHT_SHARE = 0.5;
   // Нелинейность по высоте полосы: доля прозрачности = (высота от низа)^p.
   // Показатель невысокий, поэтому прозрачность распределена по многим
   // полосам сразу: кроме верхних гаснут и следующие за ними, а не только
@@ -768,9 +762,6 @@ window.Jumper = window.Jumper || {};
     ctx.fillStyle = COLOR_SKY_DARK;
     ctx.fillRect(0, 0, world.screenW, bottomY);
 
-    // Прозрачность самой верхней полосы: она гаснет первой с подъёмом
-    // шарика, и её верхняя половинка вместе с ней.
-    let topBandAlpha = 1;
     for (let i = 0; i < n; i++) {
       const y0 = starts[i];
       const y1 = y0 + bandH;
@@ -799,25 +790,6 @@ window.Jumper = window.Jumper || {};
       // Полосы одинаковой высоты; зазор между соседними одинаковый и
       // задан долей SKY_BAND_GAP_SHARE от высоты области неба.
       ctx.fillRect(0, y0, world.screenW, bandH);
-      if (i === 0) topBandAlpha = alpha;
-    }
-
-    // **Верхняя половинка самой верхней полосы — цветом первой линии света
-    // над горизонтом:** та же краска (GROUND_GLOW_COLOR) и та же
-    // прозрачность, что у самой яркой полосы свечения у горизонта, — поэтому
-    // верх неба читается как тёплый кант того же света. Прозрачность самой
-    // полосы учитывается: полоса гаснет с подъёмом шарика — вместе с ней
-    // гаснет и кант.
-    if (n > 0 && SKY_TOP_LIGHT_SHARE > 0 && topBandAlpha > 0.002) {
-      const dark = groundDarkenFactor();
-      const dim = GROUND_GLOW_DARK_FLOOR + (1 - GROUND_GLOW_DARK_FLOOR) * dark;
-      const alpha = topBandAlpha * GROUND_GLOW_ALPHA_TOP * Math.min(1, dim);
-      if (alpha > 0.002) {
-        ctx.globalAlpha = alpha;
-        ctx.fillStyle = GROUND_GLOW_COLOR;
-        ctx.fillRect(0, starts[0], world.screenW, bandH * SKY_TOP_LIGHT_SHARE);
-      }
-      ctx.globalAlpha = 1;
     }
 
     // Звёзды — поверх полос градиента: их видно всегда, и у самой земли
@@ -1494,6 +1466,11 @@ window.Jumper = window.Jumper || {};
   const WALL_TOP_HALF_COLOR = typeof Jumper.config.WALL_TOP_HALF_COLOR === 'string'
     ? Jumper.config.WALL_TOP_HALF_COLOR
     : '#ff8223';
+  // Верхняя половина полоски поверх стены (верхний ряд поля, ряд 0) —
+  // свой цвет: та же краска, что у первой линии света над горизонтом.
+  const WALL_CAP_HALF_COLOR = typeof Jumper.config.WALL_CAP_HALF_COLOR === 'string'
+    ? Jumper.config.WALL_CAP_HALF_COLOR
+    : '#ff958d';
   // Минимальная прозрачность стены: столько остаётся от блока в глубине
   // кладки, где пустой клетки рядом нет.
   const WALL_MIN_ALPHA = typeof Jumper.config.WALL_MIN_ALPHA === 'number'
@@ -1556,6 +1533,35 @@ window.Jumper = window.Jumper || {};
   // одинаковыми оттенком и прозрачностью рисуются одной заливкой.
   // Карта переиспользуется между кадрами.
   const colorGroups = new Map();
+
+  // Списки блоков для заливки верхней половины: отдельно полоска поверх
+  // стены (ряд 0) и остальной верх стены. Переиспользуются между кадрами.
+  const capHalfBlocks = [];
+  const restHalfBlocks = [];
+
+  // Верхняя половина блоков: сначала обрезаем по верхней половине клеток,
+  // потом заливаем ту же фигуру — скругления сохраняются.
+  function paintTopHalf(blocks, color, cam, cell, cols, topY, single, radius) {
+    if (blocks.length === 0) return;
+    ctx.save();
+    ctx.beginPath();
+    for (const b of blocks) {
+      blockPart(b, cell, cols, topY, single, radius);
+      const shift = blockPushShift(b, cell, topY, cols);
+      ctx.rect(b.x, b.y + cam + shift, partW, b.height / 2);
+    }
+    ctx.clip();
+    ctx.beginPath();
+    for (const b of blocks) {
+      blockPart(b, cell, cols, topY, single, radius);
+      const shift = blockPushShift(b, cell, topY, cols);
+      addStripRect(b.x, b.y + cam + shift, partW, b.height, partL, partR);
+    }
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.restore();
+  }
 
   // Оттенок клетки по близости к краю кладки: открытый край, полоса под
   // крышей, угловой блок, а всё остальное — базовый цвет.
@@ -2062,24 +2068,18 @@ window.Jumper = window.Jumper || {};
       // половине клеток, потом заливаем ту же фигуру — скругления
       // сохраняются.
       if (group.color === WALL_EDGE_COLOR || group.color === WALL_TOP_COLOR) {
-        ctx.save();
-        ctx.beginPath();
+        // Полоска поверх стены (верхний ряд поля, ряд 0) — своя краска
+        // верхней половины: та же, что у первой линии света над горизонтом.
+        // Верх стены по бокам и блоки под разрывами полоски остаются
+        // оранжевыми.
+        capHalfBlocks.length = 0;
+        restHalfBlocks.length = 0;
         for (const b of group.blocks) {
-          blockPart(b, cell, cols, topY, single, radius);
-          const shift = blockPushShift(b, cell, topY, cols);
-          ctx.rect(b.x, b.y + cam + shift, partW, b.height / 2);
+          if (Math.round((b.y - topY) / cell) === 0) capHalfBlocks.push(b);
+          else restHalfBlocks.push(b);
         }
-        ctx.clip();
-        ctx.beginPath();
-        for (const b of group.blocks) {
-          blockPart(b, cell, cols, topY, single, radius);
-          const shift = blockPushShift(b, cell, topY, cols);
-          addStripRect(b.x, b.y + cam + shift, partW, b.height, partL, partR);
-        }
-        ctx.globalAlpha = 1;
-        ctx.fillStyle = WALL_TOP_HALF_COLOR;
-        ctx.fill();
-        ctx.restore();
+        paintTopHalf(restHalfBlocks, WALL_TOP_HALF_COLOR, cam, cell, cols, topY, single, radius);
+        paintTopHalf(capHalfBlocks, WALL_CAP_HALF_COLOR, cam, cell, cols, topY, single, radius);
       }
     }
     ctx.globalAlpha = 1;
