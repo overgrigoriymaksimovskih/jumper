@@ -843,7 +843,11 @@ window.Jumper = window.Jumper || {};
 
     // Горизонтальные полосы на земле: они лежат поверх заливки, поэтому
     // гаснут вместе с ней (земля потемнела — значит, и полосы бледнее).
-    drawGroundStripes(camX, groundTop, viewW, viewH, dark);
+    // Ближняя полоса — по нижнему краю блоков: линия земли уезжает вниз
+    // вместе с миром, когда шарик прыгает, и полосы от неё к горизонту
+    // расходятся шире.
+    const groundLine = world.groundY ? world.groundY + cam : viewH;
+    drawGroundStripes(camX, groundTop, groundLine, viewW, viewH, dark);
   }
 
   // Горизонтальные фиолетовые полосы на земле (режим Liquid Glass). Они
@@ -853,15 +857,19 @@ window.Jumper = window.Jumper || {};
   // сходятся к горизонту.
   // Прозрачность и толщина идут снизу вверх: у зрителя (низ экрана) полосы
   // плотные и толстые, у горизонта — бледные и тонкие.
-  function drawGroundStripes(camX, groundTop, viewW, viewH, dark) {
-    const height = viewH - groundTop;
-    if (height <= 0) return;
+  // Ближняя полоса (глубина 1) — **нижний край блоков**, линия земли: она
+  // стоит там, где стоит стена, и уезжает вниз вместе с миром, когда шарик
+  // прыгает. Остальные полосы идут от неё к горизонту, поэтому при прыжке
+  // расстояния между ними растут: пол растягивается.
+  function drawGroundStripes(camX, groundTop, anchorY, viewW, viewH, dark) {
+    const span = anchorY - groundTop;
+    if (span <= 0) return;
     ctx.save();
     ctx.fillStyle = GROUND_STRIPE_COLOR;
     for (let i = 0; i < GROUND_STRIPE_COUNT; i++) {
       // Глубина полосы: чем дальше от зрителя, тем ближе к горизонту.
       const depth = Math.pow(GROUND_STRIPE_STEP, GROUND_STRIPE_COUNT - 1 - i);
-      const y = groundTop + height / depth;
+      const y = groundTop + span / depth;
       if (y > viewH) continue;
       // Доля от верхней полосы (у горизонта) до нижней (у зрителя): 0 — самая
       // дальняя, 1 — самая близкая.
