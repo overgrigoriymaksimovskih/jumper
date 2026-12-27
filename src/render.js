@@ -1544,7 +1544,7 @@ window.Jumper = window.Jumper || {};
   // самые глубокие блоки остаются заметными.
   const WALL_MIN_ALPHA = typeof Jumper.config.WALL_MIN_ALPHA === 'number'
     ? Jumper.config.WALL_MIN_ALPHA
-    : 0.25;
+    : 0.8;
   // Сколько клеток вглубь кладки прозрачность падает от полной до
   // минимальной: на такой глубине и глубже она уже не меняется. Шаг
   // по клетке манхэттенский: сбоку или сверху — 1, наискосок — 2.
@@ -1557,7 +1557,12 @@ window.Jumper = window.Jumper || {};
   // плёнка. Шаг тот же, что и у прозрачности.
   const WALL_DEEP_DARKEN = typeof Jumper.config.WALL_DEEP_DARKEN === 'number'
     ? Jumper.config.WALL_DEEP_DARKEN
-    : 0.12;
+    : 0.2;
+  // Глубокий тон толщи стены: почти чёрный тёмно-синий. Смешивается с
+  // тоном клетки по глубине: у края кладки своя гамма, в толще — этот.
+  const WALL_DEEP_COLOR = typeof Jumper.config.WALL_DEEP_COLOR === 'string'
+    ? Jumper.config.WALL_DEEP_COLOR
+    : '#0a1428';
   // Рамка составного юнита: отделяет юнит от обычных блоков стены —
   // те же цвета, но рамка и сетка клеток показывают, где он.
   const UNIT_WALL_EDGE = typeof Jumper.config.UNIT_WALL_EDGE === 'string'
@@ -1659,15 +1664,55 @@ window.Jumper = window.Jumper || {};
     return 1 - (1 - WALL_DEEP_DARKEN) * t;
   }
 
-  // Тон клетки с учётом глубины: из старого кэша config.js может не быть
-  // shadeColor — тогда блок остаётся своего тона.
+  // Доля глубины клетки: 0 у края кладки, 1 — в толще (глубже не меняется).
+  function wallDepthRatio(depth) {
+    const d = Math.max(1, Number(depth) || 1);
+    return Math.min(1, (d - 1) / WALL_ALPHA_FADE_CELLS);
+  }
+
+  // Разбор цвета в каналы RGB: принимает hex (#rgb, #rrggbb) и rgb().
+  function colorChannels(color) {
+    const s = String(color).trim();
+    if (s[0] === '#') {
+      const raw = s.slice(1);
+      const num = raw.length === 3
+        ? parseInt(raw[0] + raw[0] + raw[1] + raw[1] + raw[2] + raw[2], 16)
+        : parseInt(raw, 16);
+      if (!Number.isFinite(num)) return null;
+      return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
+    }
+    const m = s.match(/rgba?\(([^)]+)\)/);
+    if (m) {
+      const parts = m[1].split(',').map((v) => parseFloat(v));
+      if (parts.length >= 3 && parts.every((v) => Number.isFinite(v))) {
+        return [parts[0], parts[1], parts[2]];
+      }
+    }
+    return null;
+  }
+
+  // Смешивание двух цветов: k — доля второго цвета (0 — первый, 1 — второй).
+  function mixColor(a, b, k) {
+    const ca = colorChannels(a);
+    const cb = colorChannels(b);
+    if (!ca || !cb) return a;
+    const t = Math.max(0, Math.min(1, Number(k) || 0));
+    const r = Math.round(ca[0] + (cb[0] - ca[0]) * t);
+    const g = Math.round(ca[1] + (cb[1] - ca[1]) * t);
+    const bl = Math.round(ca[2] + (cb[2] - ca[2]) * t);
+    return 'rgb(' + r + ',' + g + ',' + bl + ')';
+  }
+
+  // Тон клетки с учётом глубины: тон темнеет, а к толще уходит в
+  // почти чёрный тёмно-синий цвет. Из старого кэша config.js может не
+  // быть shadeColor — тогда блок остаётся своего тона.
   function wallShadeColor(color, depth) {
     const f = wallDepthShade(depth);
     if (f >= 1) return color;
-    if (typeof Jumper.config.shadeColor === 'function') {
-      return Jumper.config.shadeColor(color, f);
-    }
-    return color;
+    const shaded = typeof Jumper.config.shadeColor === 'function'
+      ? Jumper.config.shadeColor(color, f)
+      : color;
+    return mixColor(shaded, WALL_DEEP_COLOR, wallDepthRatio(depth));
   }
 
   // Карта «сколько блоков над блоком»: по ней видно самые верхние блоки
