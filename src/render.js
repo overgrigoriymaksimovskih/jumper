@@ -606,9 +606,11 @@ window.Jumper = window.Jumper || {};
   // остаётся треть, видно чёрную подложку.
   const GROUND_DARKEN_RATIO = 0.7;
   // Прозрачность земли: у горизонта плотная, у низа экрана почти
-  // прозрачная.
+  // прозрачная. Градиента нет — земля заливается плоскими горизонтальными
+  // полосами со своей прозрачностью, как свечение и полосы шкалы.
   const GROUND_LIQUID_ALPHA_TOP = 0.5;
   const GROUND_LIQUID_ALPHA_BOTTOM = 0.12;
+  const GROUND_LIQUID_BANDS = 10;
 
   // Горизонтальные фиолетовые полосы на земле: они идут по всей ширине
   // кадра и читаются как пол. Расстояние между ними растёт к нижнему краю
@@ -662,17 +664,6 @@ window.Jumper = window.Jumper || {};
   // нужно, и края полос ложились на целые device-пиксели (у земли — по
   // 6 device-px, на пике прыжка — по 2).
   const GROUND_GLOW_STRIPES = 7;
-
-  // Цвет с прозрачностью: #rrggbb (или #rgb) → rgba().
-  function hexToRgba(hex, alpha) {
-    const raw = String(hex).trim().slice(1);
-    const num = parseInt(raw.length === 3
-      ? raw[0] + raw[0] + raw[1] + raw[1] + raw[2] + raw[2]
-      : raw, 16);
-    if (!Number.isFinite(num)) return hex;
-    const a = Math.max(0, Math.min(1, Number(alpha) || 0));
-    return 'rgba(' + ((num >> 16) & 255) + ',' + ((num >> 8) & 255) + ',' + (num & 255) + ',' + a + ')';
-  }
 
   // Высота шкалы высоты в мировых пикселях: в обычном режиме она растёт
   // вместе со стеной, в Liquid Glass — задана долей экрана.
@@ -916,6 +907,8 @@ window.Jumper = window.Jumper || {};
   // заливка, и сквозь неё проступает чёрное — земля темнеет.
   // Поверх земли идут горизонтальные полосы шкалы высоты, а тень от острова
   // лежит между землёй и полосами.
+  // Земля — плоские горизонтальные полосы без линейного градиента: у
+  // горизонта самая плотная, к низу экрана прозрачность ступенями падает.
   function drawLiquidGround(cam, camX) {
     if (ui.visualMode !== 'liquid') return;
     const layout = Jumper.config.STRIPE_LAYOUT || [];
@@ -938,12 +931,24 @@ window.Jumper = window.Jumper || {};
     ctx.fillRect(camX, groundTop, viewW, viewH - groundTop);
 
     // Насколько земля потемнела: чем выше шарик, тем прозрачнее заливка.
+    // Заливка — плоские горизонтальные полосы: у горизонта самая плотная,
+    // к низу экрана прозрачность ступенями падает. Градиента нет.
     const dark = groundDarkenFactor();
-    const g = ctx.createLinearGradient(0, groundTop, 0, viewH);
-    g.addColorStop(0, hexToRgba(COLOR_GROUND_LIQUID, GROUND_LIQUID_ALPHA_TOP * dark));
-    g.addColorStop(1, hexToRgba(COLOR_GROUND_LIQUID, GROUND_LIQUID_ALPHA_BOTTOM * dark));
-    ctx.fillStyle = g;
-    ctx.fillRect(camX, groundTop, viewW, viewH - groundTop);
+    const span = viewH - groundTop;
+    ctx.save();
+    ctx.fillStyle = COLOR_GROUND_LIQUID;
+    for (let i = 0; i < GROUND_LIQUID_BANDS; i++) {
+      const y0 = Math.round(groundTop + span * i / GROUND_LIQUID_BANDS);
+      const y1 = Math.round(groundTop + span * (i + 1) / GROUND_LIQUID_BANDS);
+      if (y1 <= y0) continue;
+      const t = (i + 0.5) / GROUND_LIQUID_BANDS;
+      const alpha = (GROUND_LIQUID_ALPHA_TOP
+        + (GROUND_LIQUID_ALPHA_BOTTOM - GROUND_LIQUID_ALPHA_TOP) * t) * dark;
+      if (alpha <= 0.005) continue;
+      ctx.globalAlpha = alpha;
+      ctx.fillRect(camX, y0, viewW, y1 - y0);
+    }
+    ctx.restore();
 
     // Горизонтальные полосы на земле: они лежат поверх заливки, поэтому
     // гаснут вместе с ней (земля потемнела — значит, и полосы бледнее).
@@ -1527,12 +1532,25 @@ window.Jumper = window.Jumper || {};
   function drawIslands(cam) {
     for (const isl of level.islands) {
       const y = isl.y + cam;
+      const r = Math.min(
+        stripCornerRadius(),
+        isl.width / 2,
+        isl.height / 2
+      );
+      // Скруглённые углы — как у клеток стены: остров не торчит острыми
+      // углами над стеной и под ней.
+      ctx.beginPath();
+      addRadiiRect(isl.x, y, isl.width, isl.height, r, r, r, r);
       ctx.fillStyle = COLOR_ISLAND;
-      ctx.fillRect(isl.x, y, isl.width, isl.height);
-      // Светлая кромка делает остров заметным среди блоков.
+      ctx.fill();
+      // Светлая кромка делает остров заметным среди блоков; она режется
+      // по скруглённому силуэту, чтобы не вылезать за углы.
+      ctx.save();
+      ctx.clip();
       ctx.fillStyle = COLOR_ISLAND_EDGE;
       ctx.fillRect(isl.x, y, 2, isl.height);
       ctx.fillRect(isl.x + isl.width - 2, y, 2, isl.height);
+      ctx.restore();
     }
   }
 
