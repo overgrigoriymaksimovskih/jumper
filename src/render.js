@@ -1568,7 +1568,7 @@ window.Jumper = window.Jumper || {};
   // клетки по глубине (расстояние до ближайшей пустой клетки, считает
   // utils.js), без градиентов: у края светлый синий тон, в толще — почти
   // чёрный тёмно-синий. Верхняя клетка колонки красится светлым голубым
-  // краем (как первый ряд сбоку), клетка под ней остаётся своего тёмного
+  // чуть темнее бокового края, клетка под ней остаётся своего тёмного
   // тона глубины, а верхняя половина верхней клетки подсвечена ярким
   // коралловым кантом.
   //
@@ -1581,12 +1581,16 @@ window.Jumper = window.Jumper || {};
   const WALL_EDGE_COLOR = typeof Jumper.config.WALL_EDGE_COLOR === 'string'
     ? Jumper.config.WALL_EDGE_COLOR
     : '#a3e7ff';
+  // Верхний ряд стены: светлый голубой чуть темнее бокового края, чтобы
+  // верх читался мягче боковых граней.
+  const WALL_TOP_ROW_COLOR = typeof Jumper.config.WALL_TOP_ROW_COLOR === 'string'
+    ? Jumper.config.WALL_TOP_ROW_COLOR
+    : '#8ad9ff';
   // Верхняя половина самой верхней клетки каждой колонки стены: яркая
-  // коралловая подсветка почти белого тона — тёплый кант света на верху
-  // стены.
+  // коралловая подсветка — тёплый кант света на верху стены.
   const WALL_TOP_HIGHLIGHT_COLOR = typeof Jumper.config.WALL_TOP_HIGHLIGHT_COLOR === 'string'
     ? Jumper.config.WALL_TOP_HIGHLIGHT_COLOR
-    : '#ffe2dc';
+    : '#ffbfae';
   // Минимальная прозрачность стены: столько остаётся от блока в глубине
   // кладки, где пустой клетки рядом нет. Толща не растворяется совсем —
   // самые глубокие блоки остаются заметными.
@@ -1732,15 +1736,17 @@ window.Jumper = window.Jumper || {};
   // не пересекаются: стена рисуется отдельным путём на каждый тон, поэтому
   // цвета не смешиваются, а прозрачность у каждого тона своя.
   //
-  // Верхняя клетка колонки (над ней пусто) получает класс светлого
-  // голубого края (глубина 1) — как первый ряд сбоку; клетка под ней
-  // остаётся своего тёмного тона глубины. Верхняя половина верхней клетки
-  // каждой колонки заливается отдельным путём поверх тона.
+  // Верхняя клетка колонки (над ней пусто) получает свой класс — светлый
+  // голубой чуть темнее бокового края; клетка под ней остаётся своего
+  // тёмного тона глубины. Верхняя половина верхней клетки каждой колонки
+  // заливается отдельным путём поверх тона.
 
   // Плоская стена — запасной вариант, когда из старого кэша utils.js нет
   // карты глубин: весь силуэт одного тона, без слоёв.
   const WALL_CLASS_FLAT = 5;
-  const WALL_CLASS_COUNT = 12;
+  // Класс верхней клетки колонки (свой светлый голубой тон).
+  const WALL_CLASS_TOP_ROW = 13;
+  const WALL_CLASS_COUNT = 13;
   // Слот пути подсветки верха стены: идёт после классов тона, чтобы
   // заливаться поверх стены.
   const WALL_TOP_HALF_SLOT = WALL_CLASS_COUNT + 1;
@@ -1789,16 +1795,20 @@ window.Jumper = window.Jumper || {};
     if (wallClassStylesCache.styles) return wallClassStylesCache.styles;
     const palette = ensureWallPalette();
     const base = colorChannels(WALL_BASE_COLOR) || [0, 186, 255];
+    const topRow = colorChannels(WALL_TOP_ROW_COLOR) || [138, 217, 255];
     const styles = [];
     for (let cls = 1; cls <= WALL_CLASS_COUNT; cls++) {
       let band = cls;
       if (band > palette.maxDepth) band = palette.maxDepth;
-      const rgb = cls === WALL_CLASS_FLAT
-        ? base
-        : [palette.r[band], palette.g[band], palette.b[band]];
+      let rgb;
+      if (cls === WALL_CLASS_TOP_ROW) rgb = topRow;
+      else if (cls === WALL_CLASS_FLAT) rgb = base;
+      else rgb = [palette.r[band], palette.g[band], palette.b[band]];
       styles[cls] = {
         color: 'rgb(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ')',
-        alpha: cls === WALL_CLASS_FLAT ? 1 : palette.a[band] / 255,
+        alpha: (cls === WALL_CLASS_FLAT || cls === WALL_CLASS_TOP_ROW)
+          ? 1
+          : palette.a[band] / 255,
       };
     }
     wallClassStylesCache.styles = styles;
@@ -1833,10 +1843,10 @@ window.Jumper = window.Jumper || {};
       else if (d < 1) d = 1;
       data[i] = d;
     }
-    // Верхняя клетка колонки (над ней пусто) — светлый голубой край стены
-    // (класс 1, WALL_EDGE_COLOR), как первый ряд сбоку. Клетка под ней
-    // остаётся своего тёмного тона глубины. В запасном плоском режиме без
-    // карты глубин верх остаётся того же плоского тона.
+    // Верхняя клетка колонки (над ней пусто) — свой светлый голубой тон
+    // чуть темнее бокового края. Клетка под ней остаётся своего тёмного
+    // тона глубины. В запасном плоском режиме без карты глубин верх
+    // остаётся того же плоского тона.
     if (depth) {
       for (let r = 0; r < rows; r++) {
         const base = r * cols;
@@ -1845,7 +1855,7 @@ window.Jumper = window.Jumper || {};
           if (!(occ[i] > 0)) continue;
           const upOcc = r > 0 && occ[i - cols] > 0;
           if (upOcc) continue;
-          data[i] = 1;
+          data[i] = WALL_CLASS_TOP_ROW;
         }
       }
     }
