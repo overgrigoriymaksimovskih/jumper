@@ -16,7 +16,9 @@ window.Jumper = window.Jumper || {};
   const SHADOW_RISE_CELLS = cfg.ENEMY_SHADOW_RISE_CELLS || 10;
   const SHADOW_MIN_SCALE = cfg.ENEMY_SHADOW_MIN_SCALE || 0.55;
   const SHADOW_MAX_SCALE = cfg.ENEMY_SHADOW_MAX_SCALE || 1.3;
-  const SHADOW_MIN_ALPHA = cfg.ENEMY_SHADOW_MIN_ALPHA || 0.6;
+  // Лёгкое затемнение конуса: не чёрная заливка, а полупрозрачный тон.
+  const SHADOW_TINT_MIN = cfg.ENEMY_SHADOW_TINT_MIN_ALPHA || 0.14;
+  const SHADOW_TINT_MAX = cfg.ENEMY_SHADOW_TINT_MAX_ALPHA || 0.3;
 
   Jumper.enemies = Jumper.enemies || {};
 
@@ -81,7 +83,7 @@ window.Jumper = window.Jumper || {};
     const halfBottom = halfTop + depth * SHADOW_SPREAD * spreadScale;
     const maxLean = depth * SHADOW_SPREAD * SHADOW_LEAN_MAX;
     const lean = clamp((ball.x - cx) * SHADOW_LEAN, -maxLean, maxLean);
-    const alpha = SHADOW_MIN_ALPHA + (1 - SHADOW_MIN_ALPHA) * rise;
+    const alpha = SHADOW_TINT_MIN + (SHADOW_TINT_MAX - SHADOW_TINT_MIN) * rise;
     return { cx, topY, bottomY, halfTop, halfBottom, lean, rise, alpha };
   }
 

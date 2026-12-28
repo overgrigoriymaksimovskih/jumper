@@ -144,9 +144,16 @@ window.Jumper = window.Jumper || {};
 
     // --- Затемнители: самостоятельная зона выше мин, через пустой зазор ---
     if (types.includes('darkener')) {
-      // Самая низкая клетка затемнителя не ниже зазора над верхом зоны мин.
-      const darkMaxRow = mineMinRow - DARKENER_GAP_ROWS - SIZE;
-      const darkMinRow = darkMaxRow - (DARKENER_ZONE_ROWS - 1);
+      // Желаемая зона: на SIZE рядов выше зазора над зоной мин.
+      const wantedMaxRow = mineMinRow - DARKENER_GAP_ROWS - SIZE;
+      const wantedMinRow = wantedMaxRow - (DARKENER_ZONE_ROWS - 1);
+      // Потолок неба: сколько рядов над верхним краем стены помещается в
+      // кадр при камере в покое. Выше него затемнитель ушёл бы за верхний
+      // край экрана, поэтому зона прижимается к потолку неба, а не выходит
+      // за него; при нехватке места зона сжимается, но остаётся выше мин.
+      const skyRows = Math.max(SIZE, Math.floor((topY - cell) / cell));
+      const darkMinRow = Math.min(-SIZE, Math.max(wantedMinRow, -skyRows));
+      const darkMaxRow = Math.min(-SIZE, Math.max(darkMinRow, wantedMaxRow));
       for (let i = 0; i < count; i++) {
         const candidates = [];
         for (let r = darkMinRow; r <= darkMaxRow; r++) {
@@ -274,6 +281,37 @@ window.Jumper = window.Jumper || {};
     }
   }
 
+  function hasActiveShadows() {
+    if (!enemies.darkener || !enemies.darkener.isShadowActive || !enemies.darkener.shadowShape) return false;
+    for (const enemy of level.enemies || []) {
+      if (enemy.type === 'darkener' && enemies.darkener.isShadowActive(enemy)) return true;
+    }
+    return false;
+  }
+
+  // Исключает конусы активных теней из области отрисовки мира: всё, что
+  // попало в конус, становится невидимым. Прямоугольник и конусы лежат в
+  // мировых координатах кадра (как и отрисовка мира), конусы обходятся в
+  // обратную сторону — правило nonzero вырезает их из прямоугольника.
+  function clipOutsideShadows(ctx, cam) {
+    if (!hasActiveShadows()) return;
+    ctx.beginPath();
+    ctx.rect(-100000, -100000, 200000, 200000);
+    for (const enemy of level.enemies || []) {
+      if (enemy.type !== 'darkener') continue;
+      if (!enemies.darkener.isShadowActive(enemy)) continue;
+      const s = enemies.darkener.shadowShape(enemy);
+      const topY = s.topY + cam;
+      const bottomY = s.bottomY + cam;
+      ctx.moveTo(s.cx - s.halfTop, topY);
+      ctx.lineTo(s.cx + s.lean - s.halfBottom, bottomY);
+      ctx.lineTo(s.cx + s.lean + s.halfBottom, bottomY);
+      ctx.lineTo(s.cx + s.halfTop, topY);
+      ctx.closePath();
+    }
+    ctx.clip();
+  }
+
   function drawShadows(cam) {
     if (!enemies.darkener) return;
     for (const enemy of level.enemies || []) {
@@ -298,6 +336,8 @@ window.Jumper = window.Jumper || {};
   enemies.updateEnemies = updateEnemies;
   enemies.shiftY = shiftY;
   enemies.drawEnemies = drawEnemies;
+  enemies.hasActiveShadows = hasActiveShadows;
+  enemies.clipOutsideShadows = clipOutsideShadows;
   enemies.drawShadows = drawShadows;
   enemies.getDebugState = getDebugState;
   enemies.getEnabledTypes = enabledTypes;

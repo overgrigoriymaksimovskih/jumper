@@ -1774,7 +1774,7 @@ Jumper.ctx = Jumper.canvas ? Jumper.canvas.getContext('2d', { alpha: false }) : 
   // ENEMY_DARKENER_GAP_ROWS — пустые ряды между минами и затемнителями;
   // ENEMY_DARKENER_ZONE_ROWS — число рядов-позиций зоны затемнителей.
   const ENEMY_MINE_ZONE_ROWS = 3;
-  const ENEMY_DARKENER_GAP_ROWS = 2;
+  const ENEMY_DARKENER_GAP_ROWS = 5;
   const ENEMY_DARKENER_ZONE_ROWS = 3;
   // Тень затемнителя — конус вниз от его нижней грани. Полуширина растёт
   // на ENEMY_SHADOW_SPREAD пикселя на каждый пиксель высоты (в базовом
@@ -1783,6 +1783,9 @@ Jumper.ctx = Jumper.canvas ? Jumper.canvas.getContext('2d', { alpha: false }) : 
   // полуширины у земли) и расширяется с высотой шарика над затемнителем
   // (ENEMY_SHADOW_RISE_CELLS — высота полного расширения;
   // ENEMY_SHADOW_MIN_SCALE..ENEMY_SHADOW_MAX_SCALE — множитель ширины).
+  // Сам конус не чёрный: он лишь слегка затемняет фон
+  // (ENEMY_SHADOW_TINT_MIN_ALPHA..ENEMY_SHADOW_TINT_MAX_ALPHA), а всё,
+  // что в него попало, не рисуется (становится невидимым).
   const ENEMY_SHADOW_SPREAD = 0.45;
   const ENEMY_SHADOW_COLOR = '#030207';
   const ENEMY_SHADOW_LEAN = 0.75;
@@ -1790,7 +1793,8 @@ Jumper.ctx = Jumper.canvas ? Jumper.canvas.getContext('2d', { alpha: false }) : 
   const ENEMY_SHADOW_RISE_CELLS = 10;
   const ENEMY_SHADOW_MIN_SCALE = 0.55;
   const ENEMY_SHADOW_MAX_SCALE = 1.3;
-  const ENEMY_SHADOW_MIN_ALPHA = 0.6;
+  const ENEMY_SHADOW_TINT_MIN_ALPHA = 0.12;
+  const ENEMY_SHADOW_TINT_MAX_ALPHA = 0.24;
   // Цвета противников.
   const ENEMY_COLOR_PLANT_ROOT = '#5a3b22';
   const ENEMY_COLOR_PLANT_ROOT_EDGE = '#e0a35c';
@@ -1814,7 +1818,8 @@ Jumper.ctx = Jumper.canvas ? Jumper.canvas.getContext('2d', { alpha: false }) : 
     ENEMY_MINE_ZONE_ROWS, ENEMY_DARKENER_GAP_ROWS, ENEMY_DARKENER_ZONE_ROWS,
     ENEMY_SHADOW_SPREAD, ENEMY_SHADOW_COLOR,
     ENEMY_SHADOW_LEAN, ENEMY_SHADOW_LEAN_MAX, ENEMY_SHADOW_RISE_CELLS,
-    ENEMY_SHADOW_MIN_SCALE, ENEMY_SHADOW_MAX_SCALE, ENEMY_SHADOW_MIN_ALPHA,
+    ENEMY_SHADOW_MIN_SCALE, ENEMY_SHADOW_MAX_SCALE,
+    ENEMY_SHADOW_TINT_MIN_ALPHA, ENEMY_SHADOW_TINT_MAX_ALPHA,
     ENEMY_COLOR_PLANT_ROOT, ENEMY_COLOR_PLANT_ROOT_EDGE,
     ENEMY_COLOR_PLANT_STEM, ENEMY_COLOR_PLANT_STEM_EDGE, ENEMY_COLOR_PLANT_DARK,
     ENEMY_COLOR_MINE_BODY, ENEMY_COLOR_MINE_LIGHT,

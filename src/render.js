@@ -4908,6 +4908,14 @@ window.Jumper = window.Jumper || {};
     // островами и стеной.
     drawGroundGrid(cam, camX);
     drawMapEdges(camX);
+    // Всё, что попало в конус тени затемнителя, становится невидимым: слои
+    // мира рисуются с вырезанными конусами. Фон (земля, сетка, небо) под
+    // конусом остаётся и лишь слегка темнеет. Шарик, хвост и интерфейс идут
+    // после теней и остаются видимыми.
+    ctx.save();
+    if (Jumper.enemies && Jumper.enemies.clipOutsideShadows) {
+      Jumper.enemies.clipOutsideShadows(ctx, cam);
+    }
     drawIslands(cam);
     prepareHitAnim();
     // Стена — единый силуэт с полем цвета; юниты и их призраки рисуются
@@ -4927,14 +4935,15 @@ window.Jumper = window.Jumper || {};
     drawLabels(cam);
     Jumper.boxes.glow.drawBoxGlow();
     Jumper.boxes.black.drawPlatforms(cam);
-    // Всё, что может скрыть тень затемнителя, рисуется до неё. Шарик,
-    // хвост и интерфейс идут после теней и остаются видимыми.
+    // Всё, что прячет тень затемнителя, рисуется до неё. Шарик, хвост и
+    // интерфейс идут после теней и остаются видимыми.
     drawMiniBalls(cam);
     drawArcadeBalls(cam);
     Jumper.boxes.bomb.drawCircles(cam);
     Jumper.boxes.bomb.drawShards(cam);
     Jumper.boxes.last.drawBombs(cam);
     drawBonuses(cam);
+    ctx.restore();
     if (Jumper.enemies && Jumper.enemies.drawShadows) {
       Jumper.enemies.drawShadows(cam);
     }
