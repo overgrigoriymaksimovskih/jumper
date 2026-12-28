@@ -11,6 +11,12 @@ window.Jumper = window.Jumper || {};
   const CORE_COLOR = cfg.ENEMY_COLOR_DARKENER_CORE || '#f1e5ff';
   const SHADOW_COLOR = cfg.ENEMY_SHADOW_COLOR || '#030207';
   const SHADOW_SPREAD = cfg.ENEMY_SHADOW_SPREAD || 0.45;
+  const SHADOW_LEAN = cfg.ENEMY_SHADOW_LEAN || 0.75;
+  const SHADOW_LEAN_MAX = cfg.ENEMY_SHADOW_LEAN_MAX || 0.9;
+  const SHADOW_RISE_CELLS = cfg.ENEMY_SHADOW_RISE_CELLS || 10;
+  const SHADOW_MIN_SCALE = cfg.ENEMY_SHADOW_MIN_SCALE || 0.55;
+  const SHADOW_MAX_SCALE = cfg.ENEMY_SHADOW_MAX_SCALE || 1.3;
+  const SHADOW_MIN_ALPHA = cfg.ENEMY_SHADOW_MIN_ALPHA || 0.6;
 
   Jumper.enemies = Jumper.enemies || {};
 
@@ -55,24 +61,46 @@ window.Jumper = window.Jumper || {};
     return ball.y < enemy.y;
   }
 
+  function clamp(v, lo, hi) {
+    return v < lo ? lo : (v > hi ? hi : v);
+  }
+
+  // Геометрия конуса тени (в мировых координатах, без сдвига камеры).
+  // Конус меняется от положения шарика: наклоняется по горизонтали к нему
+  // и расширяется/становится плотнее, чем выше шарик над затемнителем.
+  function shadowShape(enemy) {
+    const cx = enemy.x + enemy.width / 2;
+    const topY = enemy.y + enemy.height;
+    const bottomY = world.groundY;
+    const depth = Math.max(0, bottomY - topY);
+    const cell = Jumper.utils.cellSize();
+    const above = Math.max(0, enemy.y - ball.y);
+    const rise = clamp(above / Math.max(1, SHADOW_RISE_CELLS * cell), 0, 1);
+    const halfTop = enemy.width / 2;
+    const spreadScale = SHADOW_MIN_SCALE + (SHADOW_MAX_SCALE - SHADOW_MIN_SCALE) * rise;
+    const halfBottom = halfTop + depth * SHADOW_SPREAD * spreadScale;
+    const maxLean = depth * SHADOW_SPREAD * SHADOW_LEAN_MAX;
+    const lean = clamp((ball.x - cx) * SHADOW_LEAN, -maxLean, maxLean);
+    const alpha = SHADOW_MIN_ALPHA + (1 - SHADOW_MIN_ALPHA) * rise;
+    return { cx, topY, bottomY, halfTop, halfBottom, lean, rise, alpha };
+  }
+
   // Тень — конус вниз от нижней грани до земли. Рисуется после всех
   // элементов мира, поэтому скрывает всё, что в неё попало.
   function drawShadow(enemy, cam) {
     if (!isShadowActive(enemy)) return;
-    const cx = enemy.x + enemy.width / 2;
-    const topY = enemy.y + enemy.height + cam;
-    const bottomY = world.groundY + cam;
-    const halfTop = enemy.width / 2;
-    const depth = Math.max(0, bottomY - topY);
-    const halfBottom = halfTop + depth * SHADOW_SPREAD;
+    const s = shadowShape(enemy);
+    const topY = s.topY + cam;
+    const bottomY = s.bottomY + cam;
 
     ctx.save();
+    ctx.globalAlpha = s.alpha;
     ctx.fillStyle = SHADOW_COLOR;
     ctx.beginPath();
-    ctx.moveTo(cx - halfTop, topY);
-    ctx.lineTo(cx + halfTop, topY);
-    ctx.lineTo(cx + halfBottom, bottomY);
-    ctx.lineTo(cx - halfBottom, bottomY);
+    ctx.moveTo(s.cx - s.halfTop, topY);
+    ctx.lineTo(s.cx + s.halfTop, topY);
+    ctx.lineTo(s.cx + s.lean + s.halfBottom, bottomY);
+    ctx.lineTo(s.cx + s.lean - s.halfBottom, bottomY);
     ctx.closePath();
     ctx.fill();
     ctx.restore();
@@ -130,5 +158,5 @@ window.Jumper = window.Jumper || {};
     ctx.fill();
   }
 
-  Jumper.enemies.darkener = { create, draw, drawShadow, isShadowActive };
+  Jumper.enemies.darkener = { create, draw, drawShadow, isShadowActive, shadowShape };
 })();

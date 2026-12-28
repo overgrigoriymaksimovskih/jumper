@@ -7,7 +7,10 @@ window.Jumper = window.Jumper || {};
 
   const SIZE = cfg.ENEMY_SIZE_CELLS || 2;
   const GROW_MS = cfg.ENEMY_PLANT_GROW_MS || 1200;
-  const MAX_SEGMENTS = cfg.ENEMY_PLANT_MAX_SEGMENTS || 5;
+  // Предел роста — максимальная высота стены на последнем уровне (включая
+  // верхнюю полоску), в рядах. Растение может расти выше текущей стены.
+  const MAX_ROWS = cfg.ENEMY_PLANT_MAX_ROWS
+    || ((cfg.fieldRowsForLevel ? cfg.fieldRowsForLevel(cfg.LEVEL_MAX || 50) : (cfg.FIELD_ROWS || 12)) + 1);
   const ROOT_COLOR = cfg.ENEMY_COLOR_PLANT_ROOT || '#5a3b22';
   const ROOT_EDGE = cfg.ENEMY_COLOR_PLANT_ROOT_EDGE || '#e0a35c';
   const STEM_COLOR = cfg.ENEMY_COLOR_PLANT_STEM || '#2fbf63';
@@ -68,9 +71,9 @@ window.Jumper = window.Jumper || {};
       height: SIZE * cell,
       segments: [],
       growTimer: GROW_MS,
-      // Сегментов не больше лимита и не больше, чем помещается в поле
-      // (верхний ряд поля не занимаем — там полоска стены).
-      maxSegments: Math.max(2, Math.min(MAX_SEGMENTS, Math.floor((world.fieldRows - 1) / SIZE))),
+      // Сегментов не больше, чем помещается в высоту стены последнего уровня:
+      // корень стоит у земли и каждый следующий сегмент добавляет SIZE рядов.
+      maxSegments: Math.max(2, Math.floor(MAX_ROWS / SIZE)),
     };
     if (Jumper.enemies.field) Jumper.enemies.field.clearRect(col, row, SIZE, SIZE);
     makeSegment(enemy, row);
@@ -106,8 +109,9 @@ window.Jumper = window.Jumper || {};
     enemy.growTimer = GROW_MS;
 
     const top = enemy.segments[enemy.segments.length - 1];
+    // Ряд может уйти выше верха стены (отрицательный): предел задан
+    // maxSegments, а занятые клетки над стеной проверит canPlaceRect.
     const nextRow = top.row - SIZE;
-    if (nextRow < 1) return;
     const field = Jumper.enemies.field;
     if (!field || !field.canPlaceRect(enemy.col, nextRow, SIZE, SIZE)) return;
     field.clearRect(enemy.col, nextRow, SIZE, SIZE);

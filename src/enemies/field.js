@@ -51,8 +51,10 @@ window.Jumper = window.Jumper || {};
     }
 
     const forbidden = new Set();
+    // Ряды выше стены отрицательные: они тоже заняты противниками (мины
+    // и затемнители над стеной) и в рост растения не пускают.
     const mark = (c, r) => {
-      if (c < 0 || c >= cols || r < 0 || r >= rows) return;
+      if (c < 0 || c >= cols || r >= rows) return;
       forbidden.add(r * cols + c);
     };
 
@@ -76,7 +78,8 @@ window.Jumper = window.Jumper || {};
       }
     }
 
-    // Противники: их клетки и шахты мин (от мины до низа поля) заняты.
+    // Противники: их клетки (в том числе над стеной) и шахты мин
+    // (от мины до низа поля) заняты.
     for (const enemy of level.enemies || []) {
       if (enemy.type === 'plant') {
         for (const seg of enemy.segments) markRect(seg.col, seg.row, SIZE, SIZE, mark);
@@ -228,12 +231,13 @@ window.Jumper = window.Jumper || {};
     return discarded.size;
   }
 
-  // Можно ли поставить квадрат противника в эти клетки: внутри поля и
+  // Можно ли поставить квадрат противника в эти клетки: в пределах поля
+  // по ширине и по высоте (ряд может быть отрицательным — над стеной) и
   // без пересечения с островами, ящиками, другими противниками и их
   // шахтами. Блоки стены не мешают — они выталкиваются.
   function canPlaceRect(col, row, w, h) {
     const field = buildField();
-    if (col < 0 || row < 0 || col + w > field.cols || row + h > field.rows) return false;
+    if (col < 0 || col + w > field.cols || row + h > field.rows) return false;
     for (let r = row; r < row + h; r++) {
       for (let c = col; c < col + w; c++) {
         if (field.forbidden.has(r * field.cols + c)) return false;
@@ -243,11 +247,12 @@ window.Jumper = window.Jumper || {};
   }
 
   // Клетки для проверки размещения без учёта самих противников: нужно
-  // генератору, когда противники ещё только расставляются.
+  // генератору, когда противники ещё только расставляются. Ряды выше
+  // стены отрицательные и тоже проверяются.
   function rectFreeWith(col, row, w, h, occupied) {
     const cols = colsCount();
     const rows = rowsCount();
-    if (col < 0 || row < 0 || col + w > cols || row + h > rows) return false;
+    if (col < 0 || col + w > cols || row + h > rows) return false;
     for (let r = row; r < row + h; r++) {
       for (let c = col; c < col + w; c++) {
         if (occupied.has(r * cols + c)) return false;

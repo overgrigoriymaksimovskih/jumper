@@ -8,6 +8,9 @@ window.Jumper = window.Jumper || {};
   const CELLS_PER_ENEMY = cfg.ENEMY_CELLS_PER_ENEMY || 70;
   const COUNT_MIN = cfg.ENEMY_COUNT_MIN || 1;
   const COUNT_MAX = cfg.ENEMY_COUNT_MAX || 3;
+  const MINE_ZONE_ROWS = cfg.ENEMY_MINE_ZONE_ROWS || 3;
+  const DARKENER_GAP_ROWS = cfg.ENEMY_DARKENER_GAP_ROWS || 2;
+  const DARKENER_ZONE_ROWS = cfg.ENEMY_DARKENER_ZONE_ROWS || 3;
   const ALL_TYPES = ['plant', 'mine', 'darkener'];
 
   Jumper.enemies = Jumper.enemies || {};
@@ -39,10 +42,13 @@ window.Jumper = window.Jumper || {};
     return Math.max(COUNT_MIN, Math.min(COUNT_MAX, raw));
   }
 
+  // Занятые клетки: ряды могут быть и выше стены (отрицательные), чтобы
+  // мины и затемнители не перекрывали друг друга над полем.
   function markLocal(occupied, cols, rows, col, row, w, h) {
     for (let r = row; r < row + h; r++) {
+      if (r >= rows) continue;
       for (let c = col; c < col + w; c++) {
-        if (c >= 0 && c < cols && r >= 0 && r < rows) occupied.add(r * cols + c);
+        if (c >= 0 && c < cols) occupied.add(r * cols + c);
       }
     }
   }
@@ -112,13 +118,15 @@ window.Jumper = window.Jumper || {};
       }
     }
 
-    // --- Мины: вылетают снизу в нижнюю часть стены ---
+    // --- Мины: садятся выше стены блоков, вылетая снизу ---
+    // Ряды выше стены отрицательные: верхний край стены — ряд 0.
+    // Самая низкая мина стоит вплотную над стеной: targetRow = -SIZE.
+    const mineMaxRow = -SIZE;
+    const mineMinRow = mineMaxRow - (MINE_ZONE_ROWS - 1);
     if (types.includes('mine')) {
-      const maxRow = Math.max(1, rows - SIZE - 2);
-      const minRow = Math.max(1, Math.min(maxRow, Math.floor(rows * 0.55)));
       for (let i = 0; i < count; i++) {
         const candidates = [];
-        for (let r = minRow; r <= maxRow; r++) {
+        for (let r = mineMinRow; r <= mineMaxRow; r++) {
           for (let c = 0; c <= cols - SIZE; c++) {
             // Свободна и сама мина, и вся шахта под ней до низа поля.
             if (free(c, r, SIZE, rows - r)) candidates.push({ col: c, row: r });
@@ -134,18 +142,14 @@ window.Jumper = window.Jumper || {};
       }
     }
 
-    // --- Затемнители: самостоятельная полоса выше мин, но не слишком высоко ---
+    // --- Затемнители: самостоятельная зона выше мин, через пустой зазор ---
     if (types.includes('darkener')) {
-      const mineMinRow = Math.max(1, Math.min(rows - SIZE - 2, Math.floor(rows * 0.55)));
-      // Выше зоны мин, но не у самой вершины стены.
-      const darkMin = Math.max(Math.floor(rows * 0.25), mineMinRow - 5);
-      const darkMax = Math.max(
-        darkMin,
-        Math.min(mineMinRow - 2, Math.floor(rows * 0.45))
-      );
+      // Самая низкая клетка затемнителя не ниже зазора над верхом зоны мин.
+      const darkMaxRow = mineMinRow - DARKENER_GAP_ROWS - SIZE;
+      const darkMinRow = darkMaxRow - (DARKENER_ZONE_ROWS - 1);
       for (let i = 0; i < count; i++) {
         const candidates = [];
-        for (let r = darkMin; r <= darkMax; r++) {
+        for (let r = darkMinRow; r <= darkMaxRow; r++) {
           for (let c = 0; c <= cols - SIZE; c++) {
             if (free(c, r, SIZE, SIZE)) candidates.push({ col: c, row: r });
           }
