@@ -1567,7 +1567,9 @@ window.Jumper = window.Jumper || {};
   // зазоров, скруглены все углы (внешние и вогнутые). Цвет — плоские
   // клетки по глубине (расстояние до ближайшей пустой клетки, считает
   // utils.js), без градиентов: у края светлый синий тон, в толще — почти
-  // чёрный тёмно-синий, а самый верх стены подсвечен коралловым кантом.
+  // чёрный тёмно-синий. Верхняя клетка колонки сливается с клеткой под
+  // ней в один тон, а её верхняя половина подсвечена ярким коралловым
+  // кантом.
   //
   // Настройки читаются с запасом: из старого кэша config.js их может не
   // быть (смешанный кэш — см. AGENTS.md).
@@ -1578,11 +1580,12 @@ window.Jumper = window.Jumper || {};
   const WALL_EDGE_COLOR = typeof Jumper.config.WALL_EDGE_COLOR === 'string'
     ? Jumper.config.WALL_EDGE_COLOR
     : '#a3e7ff';
-  // Тон самой верхней клетки каждой колонки стены: полоски поверх стены
-  // и верхнего ряда тела — цветом первой линии света над горизонтом.
-  const WALL_TOP_EDGE_COLOR = typeof Jumper.config.WALL_TOP_EDGE_COLOR === 'string'
-    ? Jumper.config.WALL_TOP_EDGE_COLOR
-    : '#ff958d';
+  // Верхняя половина самой верхней клетки каждой колонки стены: яркая
+  // коралловая подсветка почти белого тона — тёплый кант света на верху
+  // стены.
+  const WALL_TOP_HIGHLIGHT_COLOR = typeof Jumper.config.WALL_TOP_HIGHLIGHT_COLOR === 'string'
+    ? Jumper.config.WALL_TOP_HIGHLIGHT_COLOR
+    : '#ffe2dc';
   // Минимальная прозрачность стены: столько остаётся от блока в глубине
   // кладки, где пустой клетки рядом нет. Толща не растворяется совсем —
   // самые глубокие блоки остаются заметными.
@@ -1724,17 +1727,22 @@ window.Jumper = window.Jumper || {};
   }
 
   // --- Цвет стены по классам -------------------------------------------
-  // У каждой клетки стены свой класс цвета: полоса глубины (1..4) и
-  // признак «верхняя клетка колонки» (коралловый верх стены). Классы не
-  // пересекаются: стена рисуется отдельным путём на каждый тон, поэтому
+  // У каждой клетки стены свой класс цвета: полоса глубины (1..4). Классы
+  // не пересекаются: стена рисуется отдельным путём на каждый тон, поэтому
   // цвета не смешиваются, а прозрачность у каждого тона своя.
+  //
+  // Верхняя клетка колонки (над ней пусто) получает класс клетки прямо под
+  // ней — так верхний ряд сливается с нижним в один тон; если под ней
+  // пусто, остаётся её собственный класс глубины. Верхняя половина верхней
+  // клетки каждой колонки заливается отдельным путём поверх тона.
 
-  // Смещение номера класса: верхние клетки идут после обычных.
-  const WALL_CLASS_TOP = 8;
   // Плоская стена — запасной вариант, когда из старого кэша utils.js нет
   // карты глубин: весь силуэт одного тона, без слоёв.
   const WALL_CLASS_FLAT = 5;
   const WALL_CLASS_COUNT = 12;
+  // Слот пути подсветки верха стены: идёт после классов тона, чтобы
+  // заливаться поверх стены.
+  const WALL_TOP_HALF_SLOT = WALL_CLASS_COUNT + 1;
   // Радиус скругления стыка между тонами: доля от стороны клетки. Стык —
   // место, где цвет соседних клеток разный: одиночный «язык» другого тона
   // срезается дугой, а соседний слой заполняет срез. Прямого угла в толще
@@ -1743,13 +1751,12 @@ window.Jumper = window.Jumper || {};
     ? Jumper.config.WALL_SEAM_RADIUS_RATIO
     : 0.3;
 
-  // Палитра стены по глубине: цвет и прозрачность зависят только от глубины
-  // (и от того, верхняя ли клетка колонки). Строится один раз, чтобы на
-  // каждом разрушении не собирать палитру заново.
+  // Палитра стены по глубине: цвет и прозрачность зависят только от
+  // глубины. Строится один раз, чтобы на каждом разрушении не собирать
+  // палитру заново.
   const wallPalette = {
     built: false, maxDepth: 0,
     r: null, g: null, b: null, a: null,
-    topR: 255, topG: 149, topB: 141,
   };
 
   function ensureWallPalette() {
@@ -1761,10 +1768,6 @@ window.Jumper = window.Jumper || {};
     p.g = new Uint8Array(maxDepth + 1);
     p.b = new Uint8Array(maxDepth + 1);
     p.a = new Uint8Array(maxDepth + 1);
-    const top = colorChannels(WALL_TOP_EDGE_COLOR) || [255, 149, 141];
-    p.topR = top[0];
-    p.topG = top[1];
-    p.topB = top[2];
     for (let d = 1; d <= maxDepth; d++) {
       const color = d <= 1 ? WALL_EDGE_COLOR : wallShadeColor(WALL_BASE_COLOR, d);
       const ch = colorChannels(color) || [0, 186, 255];
@@ -1787,13 +1790,11 @@ window.Jumper = window.Jumper || {};
     const base = colorChannels(WALL_BASE_COLOR) || [0, 186, 255];
     const styles = [];
     for (let cls = 1; cls <= WALL_CLASS_COUNT; cls++) {
-      const top = cls > WALL_CLASS_TOP;
-      let band = top ? cls - WALL_CLASS_TOP : cls;
+      let band = cls;
       if (band > palette.maxDepth) band = palette.maxDepth;
-      let rgb;
-      if (top) rgb = [palette.topR, palette.topG, palette.topB];
-      else if (cls === WALL_CLASS_FLAT) rgb = base;
-      else rgb = [palette.r[band], palette.g[band], palette.b[band]];
+      const rgb = cls === WALL_CLASS_FLAT
+        ? base
+        : [palette.r[band], palette.g[band], palette.b[band]];
       styles[cls] = {
         color: 'rgb(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ')',
         alpha: cls === WALL_CLASS_FLAT ? 1 : palette.a[band] / 255,
@@ -1809,7 +1810,7 @@ window.Jumper = window.Jumper || {};
   // которого в стене уже нет.
   let wallClassMapNow = null;
 
-  function wallClassMap(depth, aboveMap, cols, rows, cell, topY) {
+  function wallClassMap(depth, cols, rows, cell, topY) {
     const cache = wallClassCache;
     if (cache.data
       && cache.version === level.blocksVersion
@@ -1829,7 +1830,22 @@ window.Jumper = window.Jumper || {};
       let d = depth[i] || 1;
       if (d > maxBand) d = maxBand;
       else if (d < 1) d = 1;
-      data[i] = (aboveMap && aboveMap[i] === 0) ? d + WALL_CLASS_TOP : d;
+      data[i] = d;
+    }
+    // Верхняя клетка колонки (над ней пусто) берёт класс клетки под ней:
+    // верхний ряд и следующий сливаются в один непрерывный тон. Если под
+    // ней пусто, остаётся её собственный класс глубины.
+    for (let r = 0; r < rows; r++) {
+      const base = r * cols;
+      for (let c = 0; c < cols; c++) {
+        const i = base + c;
+        if (!(occ[i] > 0)) continue;
+        const upOcc = r > 0 && occ[i - cols] > 0;
+        if (upOcc) continue;
+        if (r < rows - 1 && occ[i + cols] > 0 && data[i + cols] > 0) {
+          data[i] = data[i + cols];
+        }
+      }
     }
     cache.data = data;
     cache.version = level.blocksVersion;
@@ -1994,6 +2010,12 @@ window.Jumper = window.Jumper || {};
         const br = (bits & 4) ? seamR : ((!downOcc && !rightOcc) ? radius : 0);
         const bl = (bits & 8) ? seamR : ((!downOcc && !leftOcc) ? radius : 0);
         addRadiiRectOn(path, x, y, cell, cell, tl, tr, br, bl);
+        // Верхняя половина верхней клетки колонки — подсветка верха стены
+        // (отдельный путь, заливается поверх тона под клипом силуэта).
+        if (!upOcc) {
+          const topPath = paths[WALL_TOP_HALF_SLOT];
+          if (topPath) topPath.rect(x, y, cell, cell * 0.5);
+        }
         // Вогнутые углы силуэта: заплатка в пустой диагональной клетке. Тон
         // заплатки — у клеток, которые образуют этот угол: если они одного
         // тона, берётся он, иначе — тот, с которым заплатка делит общую
@@ -2018,10 +2040,10 @@ window.Jumper = window.Jumper || {};
     }
   }
 
-  // Новый набор путей по классам цвета.
+  // Новый набор путей по классам цвета (и слот подсветки верха стены).
   function newWallClassPaths() {
     const paths = [];
-    for (let i = 0; i <= WALL_CLASS_COUNT; i++) {
+    for (let i = 0; i <= WALL_TOP_HALF_SLOT; i++) {
       paths.push(typeof Path2D === 'function' ? new Path2D() : wallPathSink());
     }
     return paths;
@@ -2053,7 +2075,8 @@ window.Jumper = window.Jumper || {};
   }
 
   // Заливает стену путями цветовых классов: каждый тон — своей плоской
-  // заливкой и своей прозрачностью.
+  // заливкой и своей прозрачностью. Последним — верхняя половина верхних
+  // клеток ярким коралловым кантом поверх тона.
   function paintWallClassPaths(paths, styles) {
     for (let cls = 1; cls <= WALL_CLASS_COUNT; cls++) {
       const path = paths[cls];
@@ -2067,6 +2090,18 @@ window.Jumper = window.Jumper || {};
       } else {
         ctx.beginPath();
         path.replay(ctx);
+        ctx.fill();
+      }
+    }
+    const topPath = paths[WALL_TOP_HALF_SLOT];
+    if (topPath) {
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = WALL_TOP_HIGHLIGHT_COLOR;
+      if (typeof Path2D === 'function') {
+        ctx.fill(topPath);
+      } else {
+        ctx.beginPath();
+        topPath.replay(ctx);
         ctx.fill();
       }
     }
@@ -2219,15 +2254,6 @@ window.Jumper = window.Jumper || {};
     }
     const pushed = hitPushedUnits ? (hitPushedUnits.get(unit) || 0) : 0;
     return Math.max(own, pushed);
-  }
-
-  // Карта «сколько блоков над блоком»: по ней видно самые верхние блоки
-  // стены — те, над которыми в той же колонке пусто. Из старого кэша
-  // utils.js её может не быть — тогда верх стены красится как обычный
-  // открытый край.
-  function wallAboveMap() {
-    if (typeof Jumper.utils.wallAboveCount !== 'function') return null;
-    return Jumper.utils.wallAboveCount();
   }
 
   // Рисует один юнит: рамка, сетка клеток и число жизней поверх общего
@@ -2523,14 +2549,12 @@ window.Jumper = window.Jumper || {};
     const depth = typeof Jumper.utils.wallDepth === 'function'
       ? Jumper.utils.wallDepth()
       : null;
-    // Карта «сколько блоков над блоком»: по ней виден верх стены.
-    const aboveMap = wallAboveMap();
     // Карта одиноких блоков: вокруг них пусто, за них дают награду.
     const lonely = Jumper.utils.lonelyMap();
 
-    // Карта классов цвета стены (полоса глубины и коралловый верх) и
-    // карта занятости клеток: по ней скругляются углы силуэта.
-    const classMap = wallClassMap(depth, aboveMap, cols, rows, cell, topY);
+    // Карта классов цвета стены (полоса глубины, верх слит с клеткой под
+    // ним) и карта занятости клеток: по ней скругляются углы силуэта.
+    const classMap = wallClassMap(depth, cols, rows, cell, topY);
     const styles = wallClassStyles();
     const occ = wallOccupancy(depth, cols, rows, cell, topY);
 
@@ -2606,8 +2630,8 @@ window.Jumper = window.Jumper || {};
     }
 
     // Стена заливается тонами по классам цвета: каждый слой — своей
-    // плоской заливкой под клипом по силуэту, а стыки между слоями
-    // скруглены дугой.
+    // плоской заливкой под клипом по силуэту, стыки между слоями
+    // скруглены дугой, а верхняя половина верхних клеток подсвечена.
     if (cachedPath) {
       const paths = wallClassPathsFor(
         now, cell, cols, rows, topY, radius, classMap, occ, win
