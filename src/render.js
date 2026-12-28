@@ -4917,12 +4917,27 @@ window.Jumper = window.Jumper || {};
     drawUnitGhosts(cam);
     drawBoxes(cam);
     Jumper.boxes.bomb.drawBomb(cam);
+    // Противники — поверх стены и ящиков, но под шарами и их хвостом.
+    if (Jumper.enemies && Jumper.enemies.drawEnemies) {
+      Jumper.enemies.drawEnemies(cam);
+    }
     drawParticles(cam);
     // Круги взрыва — поверх стены: по ним видно радиус поражения.
     drawBlasts(cam);
     drawLabels(cam);
     Jumper.boxes.glow.drawBoxGlow();
     Jumper.boxes.black.drawPlatforms(cam);
+    // Всё, что может скрыть тень затемнителя, рисуется до неё. Шарик,
+    // хвост и интерфейс идут после теней и остаются видимыми.
+    drawMiniBalls(cam);
+    drawArcadeBalls(cam);
+    Jumper.boxes.bomb.drawCircles(cam);
+    Jumper.boxes.bomb.drawShards(cam);
+    Jumper.boxes.last.drawBombs(cam);
+    drawBonuses(cam);
+    if (Jumper.enemies && Jumper.enemies.drawShadows) {
+      Jumper.enemies.drawShadows(cam);
+    }
     // Силы фигур струи — до хвоста: средняя полоса хвоста включается, когда
     // за шариком появился первый спрайт струи.
     updateBackBurnStrengths();
@@ -4939,12 +4954,6 @@ window.Jumper = window.Jumper || {};
     drawPowerIndicator(cam);
     drawBall(cam);
     drawAbilityLightning(cam);
-    drawMiniBalls(cam);
-    drawArcadeBalls(cam);
-    Jumper.boxes.bomb.drawCircles(cam);
-    Jumper.boxes.bomb.drawShards(cam);
-    Jumper.boxes.last.drawBombs(cam);
-    drawBonuses(cam);
     drawJumpGauge(cam);
     drawPurpleIndicator(cam);
     Jumper.boxes.bomb.drawStun(cam);

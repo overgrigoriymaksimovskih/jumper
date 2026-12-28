@@ -19,6 +19,11 @@ src/input.js            # Pointer Events и управление
 src/player.js           # физика шарика, камера, частицы, игровой update
 src/bonuses.js          # спавн, подбор и множители бонусов
 src/ability.js          # абилка «молния»: заряд, метки и разряд
+src/enemies/field.js    # поле противников: сдвиг и удаление блоков
+src/enemies/plant.js    # растение: корень и растущие вверх сегменты
+src/enemies/mine.js     # мина: вылет снизу, взрыв и отбрасывание шарика
+src/enemies/darkener.js # затемнитель: блок и конус тени под ним
+src/enemies/index.js    # генерация, коллизии, обновление и отрисовка противников
 src/render.js           # отрисовка мира и HUD
 src/models/ball.svg     # SVG-шарик, кадр 0 (квадрат 272×272, вектор, грузится в игре)
 src/models/ball_frames.svg # спрайт кадров 1..N шара (сетка квадратных клеток 272 px; файл необязателен)
@@ -54,6 +59,7 @@ sites.yaml              # конфиг деплоя
 | Урон и удаление блоков | `src/combat.js`, `src/utils.js` |
 | Бонусы | `src/bonuses.js`, при необходимости `src/player.js` |
 | Абилка «молния» | `src/ability.js`, `src/boxes/lightning.js`, `src/boxes/index.js` |
+| Противники | соответствующий `src/enemies/*.js` и `src/enemies/index.js` |
 | Один тип ящика | соответствующий `src/boxes/*.js` и `src/boxes/index.js` |
 | Типы и открытие ящиков | `src/boxes/index.js` |
 | Рисование | `src/render.js` |

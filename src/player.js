@@ -226,6 +226,10 @@ window.Jumper = window.Jumper || {};
       support.bottom = bottom;
       findSupport(level.blocks, 'block');
       findSupport(level.boxes, 'box');
+      // Противники тоже твёрдые: стебли растения, севшая мина и затемнитель.
+      if (Jumper.enemies && Jumper.enemies.solidList) {
+        findSupport(Jumper.enemies.solidList(), 'enemy');
+      }
       findSupport(level.platforms, 'platform');
       findSupport(level.islands, 'island');
       const topBlock = support.block;
@@ -290,6 +294,16 @@ window.Jumper = window.Jumper || {};
           // Удар, который открывает ящик, шарика молнии не ставит: иначе
           // шарик появлялся бы в тот же миг, когда игрок забирает ящик.
           Jumper.boxes.openBox(topBlock);
+        } else if (topKind === 'enemy') {
+          // Противник сам решает, что делать с шариком: мина отбрасывает
+          // его в сторону (обычного отскока нет), остальные просто ломаются.
+          const launched = Jumper.enemies.onBallLand(topBlock);
+          if (launched) {
+            if (firstContact) Jumper.ability.onImpact(ball.x, topBlock);
+            bonuses.on = null;
+            ball.power = POWER_MIN;
+            return;
+          }
         } else if (hitPower >= 1) {
           if (ui.boxGlowHits > 0) ui.boxGlowHits -= 1;
           const cx = topBlock.x + topBlock.width / 2;
@@ -445,6 +459,10 @@ window.Jumper = window.Jumper || {};
     Jumper.boxes.arcade.updateArcadeBalls();
 
     const dt = stepMs === undefined ? FIXED_STEP_MS : stepMs;
+    // Противники: рост растения и вылет мин.
+    if (Jumper.enemies && Jumper.enemies.updateEnemies) {
+      Jumper.enemies.updateEnemies(dt);
+    }
     updateParticles(dt);
     updateLabels();
     // Круги взрыва: погасшие убираются, чтобы список не рос.

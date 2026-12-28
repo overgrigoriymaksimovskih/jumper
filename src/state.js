@@ -49,6 +49,8 @@ window.Jumper = window.Jumper || {};
   const level = {
     blocks: [],
     boxes: [],
+    // Противники уровня: растения, мины и затемнители (см. src/enemies/).
+    enemies: [],
     platforms: [],
     islands: [],
     // Составные юниты стены: у каждого общий счётчик жизней.

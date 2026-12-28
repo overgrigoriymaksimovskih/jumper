@@ -207,6 +207,8 @@ window.Jumper = window.Jumper || {};
     for (const u of level.units) u.y += deltaY;
     for (const isl of level.islands) isl.y += deltaY;
     for (const box of level.boxes) box.y += deltaY;
+    // Противники и их сегменты/шахты едут вместе с миром.
+    if (Jumper.enemies && Jumper.enemies.shiftY) Jumper.enemies.shiftY(deltaY);
     for (const p of level.platforms) p.y += deltaY;
     for (const mb of fx.miniBalls) mb.y += deltaY;
     for (const ab of fx.arcadeBalls) ab.y += deltaY;
@@ -320,6 +322,8 @@ window.Jumper = window.Jumper || {};
     level.blocks = [];
     level.units = [];
     level.boxes = [];
+    level.enemies = [];
+    if (Jumper.enemies && Jumper.enemies.resetLevel) Jumper.enemies.resetLevel();
     Jumper.boxes.resetOpenedStats();
     level.blocksVersion += 1;
     fx.particles = [];
@@ -525,6 +529,19 @@ window.Jumper = window.Jumper || {};
     }
     for (const b of buildWallCap(cols, topY, cell, block, levelRandom, unitCols, islandCols)) {
       level.blocks.push(b);
+    }
+
+    // Противники ставятся после стены: их клетки выталкивают блоки, а не
+    // вырезаются из генерации заранее.
+    if (Jumper.enemies && Jumper.enemies.spawnLevel) {
+      Jumper.enemies.spawnLevel({
+        cols,
+        rows,
+        topY,
+        cell,
+        blockSize: block,
+        random: levelRandom,
+      });
     }
 
     level.blockCountsByCol = new Array(cols).fill(0);
