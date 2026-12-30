@@ -30,8 +30,8 @@ window.Jumper = window.Jumper || {};
     pools.length = 0;
     const cell = Jumper.utils.cellSize();
     const cols = Jumper.utils.colsCount();
-    const topY = world.groundTopY;
-    const rows = world.fieldRows;
+    const topY = world.blockTopY ?? world.groundTopY;
+    const rows = world.blockRows ?? world.fieldRows;
     // Юниты разбираются до клеток: телепорт переставляет клетки по одной,
     // а цельный юнит переставить нельзя.
     decomposeUnits();
@@ -67,6 +67,19 @@ window.Jumper = window.Jumper || {};
           if (r < 0 || r >= rows) continue;
           holeRows[c].add(r);
         }
+      }
+    }
+
+    // Координаты противников отсчитываются от исходной стены.
+    if (level.enemies?.length && Jumper.enemies?.field?.buildField) {
+      const field = Jumper.enemies.field.buildField();
+      for (const key of field.forbidden) {
+        const r = Math.floor(key / cols);
+        const c = key - r * cols;
+        const dest = r + rows - world.fieldRows;
+        if (dest < 0 || dest >= rows || noBlockCols.has(c)) continue;
+        if (!holeRows[c]) holeRows[c] = new Set();
+        holeRows[c].add(dest);
       }
     }
 
@@ -142,7 +155,7 @@ window.Jumper = window.Jumper || {};
   // Верх поверхности в колонке: у острова — его вершина, у блоков — верх
   // самого верхнего блока.
   function surfaceY(c, topY, rows, cell, topRow, islandCols) {
-    if (islandCols.has(c)) return topY;
+    if (islandCols.has(c)) return world.groundTopY;
     if (topRow[c] < 0) return topY + rows * cell;
     return topY + topRow[c] * cell;
   }

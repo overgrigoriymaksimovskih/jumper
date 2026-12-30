@@ -139,6 +139,7 @@ window.Jumper = window.Jumper || {};
     const rx = radii.rx * radiusMultiplier;
     const ry = radii.ry * radiusMultiplier;
     if (rx <= 0 || ry <= 0) return;
+    Jumper.enemies?.hitPlants?.(cx, cy, rx, ry);
     Jumper.utils.removeBlocks((b) => {
       const dx = (b.x + b.width / 2 - cx) / rx;
       const dy = (b.y + b.height / 2 - cy) / ry;
@@ -167,6 +168,7 @@ window.Jumper = window.Jumper || {};
     const cell = Jumper.utils.cellSize();
     const topY = world.groundTopY;
     const radius = radiusCells === undefined ? MINI_BALL_BLAST_RADIUS_CELLS : radiusCells;
+    Jumper.enemies?.hitPlants?.((col+.5)*cell, topY+(row+.5)*cell, radius*cell);
     const dist2 = (block) => {
       const bc = Math.round((block.x - 0) / cell);
       const br = Math.round((block.y - topY) / cell);

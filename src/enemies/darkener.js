@@ -1,164 +1,202 @@
 window.Jumper = window.Jumper || {};
-
 (() => {
-  const cfg = Jumper.config;
-  const { world, ball, ui } = Jumper.state;
+  const { world, ball } = Jumper.state;
   const { ctx } = Jumper;
-
-  const SIZE = cfg.ENEMY_SIZE_CELLS || 2;
-  const BODY_COLOR = cfg.ENEMY_COLOR_DARKENER_BODY || '#1a1027';
-  const EDGE_COLOR = cfg.ENEMY_COLOR_DARKENER_EDGE || '#b388ff';
-  const CORE_COLOR = cfg.ENEMY_COLOR_DARKENER_CORE || '#f1e5ff';
-  const SHADOW_COLOR = cfg.ENEMY_SHADOW_COLOR || '#030207';
-  const SHADOW_SPREAD = cfg.ENEMY_SHADOW_SPREAD || 0.45;
-  const SHADOW_LEAN = cfg.ENEMY_SHADOW_LEAN || 0.75;
-  const SHADOW_LEAN_MAX = cfg.ENEMY_SHADOW_LEAN_MAX || 0.9;
-  const SHADOW_RISE_CELLS = cfg.ENEMY_SHADOW_RISE_CELLS || 10;
-  const SHADOW_MIN_SCALE = cfg.ENEMY_SHADOW_MIN_SCALE || 0.55;
-  const SHADOW_MAX_SCALE = cfg.ENEMY_SHADOW_MAX_SCALE || 1.3;
-  // Лёгкое затемнение конуса: не чёрная заливка, а полупрозрачный тон.
-  const SHADOW_TINT_MIN = cfg.ENEMY_SHADOW_TINT_MIN_ALPHA || 0.14;
-  const SHADOW_TINT_MAX = cfg.ENEMY_SHADOW_TINT_MAX_ALPHA || 0.3;
-
-  Jumper.enemies = Jumper.enemies || {};
-
+  const reach = Jumper.config.DARKENER_SIDE_CELLS || 10;
+  const growMs = Jumper.config.DARKENER_GROW_MS || 200;
+  const restoreMs = Jumper.config.DARKENER_RESTORE_MS || 6000;
+  const hexHeight = Math.sqrt(3) / 2;
   let nextId = 1;
 
-  function roundedRect(g, x, y, w, h, r) {
-    const rr = Math.min(r, w / 2, h / 2);
-    g.beginPath();
-    g.moveTo(x + rr, y);
-    g.lineTo(x + w - rr, y);
-    g.arcTo(x + w, y, x + w, y + rr, rr);
-    g.lineTo(x + w, y + h - rr);
-    g.arcTo(x + w, y + h, x + w - rr, y + h, rr);
-    g.lineTo(x + rr, y + h);
-    g.arcTo(x, y + h, x, y + h - rr, rr);
-    g.lineTo(x, y + rr);
-    g.arcTo(x, y, x + rr, y, rr);
-    g.closePath();
-  }
-
-  // Создаёт затемнитель 2×2. Блоки на его месте выталкиваются.
-  function create(col, row) {
+  function create(col, row, random = Math.random) {
     const cell = Jumper.utils.cellSize();
-    const w = SIZE * cell;
+    // Плоский верх: соседний столбец смещён на ¾ ширины и ½ высоты.
+    const h = cell * hexHeight;
+    const pitch = cell * .75;
+    const steps = Math.floor(reach * cell / pitch);
+    const cells = [];
+    const wings = [[], []];
+    function add(offset, shift) {
+      const x = (col + .5) * cell + offset * pitch;
+      const slot = {
+        x, dy: shift * h, rank: Math.abs(offset), active: !offset,
+        damaged: false, cooldown: 0
+      };
+      cells.push(slot);
+      if (offset) wings[offset < 0 ? 0 : 1].push(slot);
+      return slot;
+    }
+    const core = add(0, 0);
+    for (let i = 1; i <= steps; i++) {
+      for (let side = -1; side <= 1; side += 2) {
+        const shift = i % 2 ? (random() < .5 ? -.5 : .5) : 0;
+        add(i * side, shift);
+        if (shift && random() < .62) add(i * side, -shift);
+      }
+    }
+    // Порядок сот по X нужен для объединения теней, в крыльях — для роста.
+    cells.sort((a, b) => a.x - b.x);
     const enemy = {
-      id: nextId++,
-      type: 'darkener',
-      col,
-      row,
-      x: col * cell,
-      y: world.groundTopY + row * cell,
-      width: w,
-      height: w,
-      bornAt: ui.nowMs,
+      type: 'darkener', id: nextId++, col, row, hp: 3,
+      x: col * cell, y: world.groundTopY + row * cell, width: cell, height: cell,
+      cells, core, wings, random, count: 0, timer: growMs,
+      shape: { runs: [], revision: 0, cell }
     };
-    if (Jumper.enemies.field) Jumper.enemies.field.clearRect(col, row, SIZE, SIZE);
+    rebuildRuns(enemy);
     return enemy;
   }
 
-  // Тень активна только пока шарик выше верхней грани затемнителя.
-  function isShadowActive(enemy) {
-    return ball.y < enemy.y;
+  // У сдвоенных сот общая проекция. Просвет появляется после удаления обеих.
+  function rebuildRuns(enemy) {
+    const { runs, cell } = enemy.shape;
+    runs.length = 0;
+    let run;
+    for (const slot of enemy.cells) {
+      if (!slot.active) continue;
+      const left = slot.x - cell / 2, right = slot.x + cell / 2;
+      if (!run || left > run.right) {
+        run = { left, right };
+        runs.push(run);
+      } else {
+        run.right = right;
+      }
+    }
+    enemy.shape.revision++;
   }
 
-  function clamp(v, lo, hi) {
-    return v < lo ? lo : (v > hi ? hi : v);
+  function hit(enemy) {
+    if (!enemy.hp || --enemy.hp > 0) return false;
+    enemy.core.active = false;
+    rebuildRuns(enemy);
+    return true;
   }
 
-  // Геометрия конуса тени (в мировых координатах, без сдвига камеры).
-  // Конус меняется от положения шарика: наклоняется по горизонтали к нему
-  // и расширяется/становится плотнее, чем выше шарик над затемнителем.
+  // Проверяем весь отрезок перемещения, даже если за шаг шар пересёк ряд насквозь.
+  function touches(enemy, slot, x0, y0) {
+    const cy = enemy.y + enemy.height / 2 + slot.dy;
+    const dx = ball.x - x0, dy = ball.y - y0;
+    const len2 = dx * dx + dy * dy;
+    const t = len2 ? Math.max(0, Math.min(1, ((slot.x - x0) * dx + (cy - y0) * dy) / len2)) : 0;
+    const x = x0 + t * dx - slot.x, y = y0 + t * dy - cy;
+    const radius = ball.radius + enemy.width / 2;
+    return x * x + y * y <= radius * radius;
+  }
+
+  function passThrough(enemy, x0, y0) {
+    const cy = enemy.y + enemy.height / 2;
+    const range = ball.radius + enemy.height;
+    if (!enemy.count || Math.min(y0, ball.y) > cy + range || Math.max(y0, ball.y) < cy - range) return;
+    let changed = false;
+    for (const slot of enemy.cells) {
+      if (slot === enemy.core || !slot.active || !touches(enemy, slot, x0, y0)) continue;
+      slot.active = false;
+      slot.damaged = true;
+      slot.cooldown = restoreMs;
+      enemy.count--;
+      changed = true;
+    }
+    if (changed) rebuildRuns(enemy);
+  }
+
+  function nextSlot(enemy, wing) {
+    for (const slot of wing) {
+      if (slot.active) continue;
+      // За пробоиной не растим отдельные островки.
+      if (slot.cooldown > 0 || touches(enemy, slot, ball.x, ball.y)) return null;
+      return slot;
+    }
+    return null;
+  }
+
+  function chooseSlot(enemy) {
+    const left = nextSlot(enemy, enemy.wings[0]);
+    const right = nextSlot(enemy, enemy.wings[1]);
+    if (!left || !right) return left || right;
+    if (left.damaged !== right.damaged) return left.damaged ? left : right;
+    if (left.rank !== right.rank) return left.rank < right.rank ? left : right;
+    return enemy.random() < .5 ? left : right;
+  }
+
+  function update(enemy, dt) {
+    if (!enemy.hp || enemy.count === enemy.cells.length - 1) return;
+    for (const slot of enemy.cells) {
+      if (slot.cooldown > 0) slot.cooldown = Math.max(0, slot.cooldown - dt);
+    }
+    enemy.timer -= dt;
+    if (enemy.timer > .00001) return;
+    enemy.timer = growMs + Math.min(0, enemy.timer % growMs);
+    const slot = chooseSlot(enemy);
+    if (!slot) return;
+    slot.active = true;
+    slot.damaged = false;
+    enemy.count++;
+    rebuildRuns(enemy);
+  }
+
   function shadowShape(enemy) {
-    const cx = enemy.x + enemy.width / 2;
-    const topY = enemy.y + enemy.height;
-    const bottomY = world.groundY;
-    const depth = Math.max(0, bottomY - topY);
-    const cell = Jumper.utils.cellSize();
-    const above = Math.max(0, enemy.y - ball.y);
-    const rise = clamp(above / Math.max(1, SHADOW_RISE_CELLS * cell), 0, 1);
-    const halfTop = enemy.width / 2;
-    const spreadScale = SHADOW_MIN_SCALE + (SHADOW_MAX_SCALE - SHADOW_MIN_SCALE) * rise;
-    const halfBottom = halfTop + depth * SHADOW_SPREAD * spreadScale;
-    const maxLean = depth * SHADOW_SPREAD * SHADOW_LEAN_MAX;
-    const lean = clamp((ball.x - cx) * SHADOW_LEAN, -maxLean, maxLean);
-    const alpha = SHADOW_TINT_MIN + (SHADOW_TINT_MAX - SHADOW_TINT_MIN) * rise;
-    return { cx, topY, bottomY, halfTop, halfBottom, lean, rise, alpha };
+    const s = enemy.shape;
+    s.cx = enemy.x + enemy.width / 2;
+    s.topY = enemy.y + enemy.height * (1 / 2 + hexHeight);
+    s.bottomY = world.groundY;
+    return s;
   }
 
-  // Тень — конус вниз от нижней грани до земли. Рисуется после всех
-  // элементов мира, поэтому скрывает всё, что в неё попало.
+  function isShadowActive(enemy) {
+    return ball.y < enemy.y && (enemy.hp > 0 || enemy.count > 0);
+  }
+
+  const spread = .35;
+  function addShadowPath(enemy, cam) {
+    const s = shadowShape(enemy);
+    for (const run of s.runs) {
+      ctx.moveTo(run.left, s.topY + cam);
+      ctx.lineTo(run.right, s.topY + cam);
+      ctx.lineTo(run.right + (run.right - s.cx) * spread, s.bottomY + cam);
+      ctx.lineTo(run.left + (run.left - s.cx) * spread, s.bottomY + cam);
+      ctx.closePath();
+    }
+  }
+
+  function blockAlpha(s, x, y) {
+    if (y < s.topY || y >= s.bottomY) return 1;
+    const scale = 1 + spread * (y - s.topY) / (s.bottomY - s.topY);
+    const localX = (x - s.cx) / scale + s.cx;
+    for (const run of s.runs) {
+      if (localX < run.left) break;
+      if (localX >= run.right) continue;
+      // Две колонки перехода с каждого края. Одиночная сота сохраняет тёмную середину.
+      const edge = Math.min(localX - run.left, run.right - localX) * scale;
+      const bands = Math.max(0, Math.min(2, Math.floor((run.right - run.left) / (2 * s.cell) - .5)));
+      return Math.max(0, bands - Math.floor(edge / s.cell)) / 3;
+    }
+    return 1;
+  }
+
   function drawShadow(enemy, cam) {
     if (!isShadowActive(enemy)) return;
-    const s = shadowShape(enemy);
-    const topY = s.topY + cam;
-    const bottomY = s.bottomY + cam;
-
-    ctx.save();
-    ctx.globalAlpha = s.alpha;
-    ctx.fillStyle = SHADOW_COLOR;
+    ctx.fillStyle = 'rgba(3,2,12,0.18)';
     ctx.beginPath();
-    ctx.moveTo(s.cx - s.halfTop, topY);
-    ctx.lineTo(s.cx + s.halfTop, topY);
-    ctx.lineTo(s.cx + s.lean + s.halfBottom, bottomY);
-    ctx.lineTo(s.cx + s.lean - s.halfBottom, bottomY);
-    ctx.closePath();
+    addShadowPath(enemy, cam);
     ctx.fill();
-    ctx.restore();
   }
 
   function draw(enemy, cam) {
-    const w = enemy.width;
-    const h = enemy.height;
-    const inset = Math.max(1.2, w * 0.055);
-    const x = enemy.x + inset;
-    const y = enemy.y + cam + inset;
-    const bw = w - inset * 2;
-    const bh = h - inset * 2;
-    const cx = x + bw / 2;
-    const cy = y + bh / 2;
-
-    // Лёгкое полупрозрачное свечение вокруг — видно на фоне стены.
-    ctx.save();
-    ctx.globalAlpha = 0.22;
-    ctx.fillStyle = EDGE_COLOR;
-    roundedRect(ctx, x - 2, y - 2, bw + 4, bh + 4, w * 0.17);
-    ctx.fill();
-    ctx.restore();
-
-    roundedRect(ctx, x, y, bw, bh, w * 0.13);
-    ctx.fillStyle = BODY_COLOR;
-    ctx.fill();
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = EDGE_COLOR;
-    ctx.stroke();
-
-    roundedRect(ctx, x + bw * 0.14, y + bh * 0.14, bw * 0.72, bh * 0.72, w * 0.08);
-    ctx.lineWidth = 1.2;
-    ctx.strokeStyle = 'rgba(179, 136, 255, 0.42)';
-    ctx.stroke();
-
-    // Полумесяц: светлый круг, из которого вырезан тёмный.
-    const r = w * 0.21;
-    const wobble = 0.5 + 0.5 * Math.sin(ui.nowMs / 520 + enemy.id);
-    ctx.fillStyle = CORE_COLOR;
-    ctx.globalAlpha = 0.82 + 0.18 * wobble;
-    ctx.beginPath();
-    ctx.arc(cx - r * 0.12, cy, r, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = BODY_COLOR;
-    ctx.beginPath();
-    ctx.arc(cx + r * 0.32, cy - r * 0.18, r * 0.9, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Маленькая искра рядом с полумесяцем.
-    ctx.fillStyle = EDGE_COLOR;
-    ctx.beginPath();
-    ctx.arc(cx + r * 0.95, cy + r * 0.45, Math.max(1.2, w * 0.035), 0, Math.PI * 2);
-    ctx.fill();
+    const w = enemy.width, h = w * hexHeight;
+    const y = enemy.y + cam + (w - h) / 2;
+    const side = Jumper.tiles.sprite('darkenerCell');
+    for (const slot of enemy.cells) {
+      if (!slot.active) continue;
+      const core = slot === enemy.core;
+      ctx.drawImage(core ? Jumper.tiles.sprite('darkener') : side, slot.x - w / 2, y + slot.dy, w, h);
+    }
+    if (enemy.hp > 0) {
+      ctx.fillStyle = '#ffdfd9';
+      for (let i = 0; i < enemy.hp; i++) {
+        ctx.fillRect(enemy.x + w * (.24 + i * .2), y + h * .62, w * .12, h * .08);
+      }
+    }
   }
 
-  Jumper.enemies.darkener = { create, draw, drawShadow, isShadowActive, shadowShape };
+  Jumper.enemies.darkener = { create, hit, passThrough, update, draw, blockAlpha,
+    drawShadow, addShadowPath, shadowShape, isShadowActive };
 })();

@@ -3,7 +3,7 @@ window.Jumper = window.Jumper || {};
 (() => {
   const { world, level, ui } = Jumper.state;
   const { ENEMY_SIZE_CELLS, ENEMY_SHADOW_SPREAD } = Jumper.config;
-  const SIZE = ENEMY_SIZE_CELLS || 2;
+  const SIZE = ENEMY_SIZE_CELLS || 3;
 
   Jumper.enemies = Jumper.enemies || {};
 
@@ -41,12 +41,13 @@ window.Jumper = window.Jumper || {};
     const cols = colsCount();
     const rows = rowsCount();
     const topY = world.groundTopY;
+    const minRow = rows - (world.blockRows ?? rows);
     const occ = new Map();
 
     for (const b of level.blocks) {
       const c = Math.round(b.x / cell);
       const r = Math.round((b.y - topY) / cell);
-      if (c < 0 || c >= cols || r < 0 || r >= rows) continue;
+      if (c < 0 || c >= cols || r < minRow || r >= rows) continue;
       occ.set(r * cols + c, b);
     }
 
@@ -64,7 +65,7 @@ window.Jumper = window.Jumper || {};
       const from = Math.max(0, isl.col - gap);
       const to = Math.min(cols - 1, isl.col + isl.widthCells - 1 + gap);
       for (let c = from; c <= to; c++) {
-        for (let r = 0; r < rows; r++) mark(c, r);
+        for (let r = minRow; r < rows; r++) mark(c, r);
       }
     }
 
@@ -85,12 +86,20 @@ window.Jumper = window.Jumper || {};
         for (const seg of enemy.segments) markRect(seg.col, seg.row, SIZE, SIZE, mark);
       } else if (enemy.type === 'mine') {
         markRect(enemy.col, enemy.targetRow, SIZE, rows - enemy.targetRow, mark);
-      } else {
-        markRect(enemy.col, enemy.row, SIZE, SIZE, mark);
+      } else if (enemy.type === 'darkener') {
+        for (const slot of enemy.cells) {
+          if (!slot.active && !enemy.hp) continue;
+          const left = Math.floor(slot.x / cell - .5);
+          const right = Math.ceil(slot.x / cell - .5);
+          for (let c = left; c <= right; c++) {
+            mark(c, enemy.row);
+            if (slot.dy) mark(c, enemy.row + Math.sign(slot.dy));
+          }
+        }
       }
     }
 
-    return { cell, cols, rows, topY, occ, forbidden };
+    return { cell, cols, rows, minRow, topY, occ, forbidden };
   }
 
   function markRect(col, row, w, h, mark) {
@@ -268,7 +277,60 @@ window.Jumper = window.Jumper || {};
     }
   }
 
+  // На время вылета все мины используют одну карту занятости.
+  let shaftField;
+  // Высота насыпи убывает примерно на два ряда за колонку.
+  function ejectRows(col, row, width, height) {
+    if (!shaftField || shaftField.version !== level.blocksVersion ||
+        shaftField.topY !== world.groundTopY || shaftField.blocks !== level.blocks) {
+      shaftField = buildField();
+      shaftField.blocks = level.blocks;
+      shaftField.version = level.blocksVersion;
+    }
+    const { cell, cols, rows, minRow, topY, occ, forbidden } = shaftField;
+    const moved = [];
+    for (let r = row + height - 1; r >= row; r--) {
+      for (let i = 0; i < width; i++) {
+        const b = occ.get(r * cols + col + i);
+        if (!b) continue;
+        const side = i * 2 < width ? -1 : 1;
+        let best = Infinity, destCol, destRow;
+        for (let d = 1; d < cols && d * 2 < best; d++) {
+          for (let sign = 1; sign >= -1; sign -= 2) {
+            const c = side * sign < 0 ? col - d : col + width - 1 + d;
+            if (c < 0 || c >= cols) continue;
+            for (let y = rows - 1; y >= minRow; y--) {
+              const key = y * cols + c;
+              if (occ.has(key) || forbidden.has(key)) continue;
+              const score = d * 2 + Math.max(0, -y) + (sign < 0 ? 2 : 0);
+              if (score < best) {
+                best = score;
+                destCol = c;
+                destRow = y;
+              }
+              break;
+            }
+          }
+        }
+        if (best === Infinity) continue;
+        occ.delete(r * cols + col + i);
+        moved.push(b);
+        b.x = destCol * cell;
+        b.y = topY + destRow * cell;
+        occ.set(destRow * cols + destCol, b);
+      }
+    }
+    if (!moved.length) return;
+    decomposeUnitsFor(moved);
+    rebuildColumnCounts();
+    shaftField.version = level.blocksVersion;
+  }
+
   Jumper.enemies.field = {
+    buildField,
+    releaseShaftField() { shaftField = null; },
+    ejectRows,
+    destroyRows: ejectRows,
     size: SIZE,
     clearRect,
     canPlaceRect,

@@ -1,7 +1,7 @@
 window.Jumper = window.Jumper || {};
 
 (() => {
-  const { MAX_JUMPS, DURABLE_HP_MAX, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_COLOR_FILL, BOX_COLOR_INNER, BOX_COLOR_ACCENT, BOX_COLOR_WARN_MS, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_LEVEL_MAX, UPGRADE_LEVEL_MAX, ABILITY_MARK_WARN_MS, ABILITY_MARK_RADIUS_RATIO, COLOR_PURPLE, COLOR_PURPLE_RING_BG, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, COLOR_INFECTED, COLOR_BG, COLOR_MAP_EDGE, COLOR_MAP_EDGE_LINE, COLOR_STRIPE, STRIPE_PARALLAX, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, TRAIL_SEGMENTS, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_ABILITY_MARK, COLOR_ABILITY_MARK_STROKE, COLOR_ABILITY_MARK_BOLT, COLOR_ABILITY_LIGHTNING, COLOR_ABILITY_LIGHTNING_GLOW, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_HEART, COLOR_ISLAND, COLOR_ISLAND_EDGE, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, UNIT_BY_SIZE, UNIT_FLASH_COLOR, UNIT_EDGE_WIDTH, UNIT_TEXT_HALO, UNIT_TEXT_FONT, UNIT_TEXT_RATIO, UNIT_TEXT_MIN_PX, UNIT_TEXT_MAX_PX, UNIT_TEXT_MAX_WIDTH_RATIO, UNIT_TEXT_HALO_WIDTH, UNIT_TEXT_GRADIENT, durableColor, COLOR_LONELY_EDGE, COLOR_SCORE_LABEL, COLOR_SCORE_LABEL_SHADOW, LONELY_EDGE_WIDTH, LABEL_RISE_PX, LABEL_FONT_SIZE } = Jumper.config;
+  const { MAX_JUMPS, DURABLE_HP_MAX, BONUS_LABELS, BONUS_TYPE_BY_ID, BOX_COLOR_ACCENT, BOX_COLOR_WARN_MS, BOX_BLINK_FACTOR, BOX_DIM_FACTOR, BOX_LEVEL_MAX, UPGRADE_LEVEL_MAX, ABILITY_MARK_WARN_MS, ABILITY_MARK_RADIUS_RATIO, COLOR_PURPLE, COLOR_PURPLE_RING_BG, COLOR_ARCADE_BALL, COLOR_ARCADE_BALL_STROKE, COLOR_INFECTED, COLOR_BG, COLOR_MAP_EDGE, COLOR_MAP_EDGE_LINE, COLOR_STRIPE, STRIPE_PARALLAX, COLOR_BALL_FILL, COLOR_BALL_STROKE, COLOR_MINI_BALL_FILL, COLOR_MINI_BALL_STROKE, TRAIL_SEGMENTS, COLOR_INDICATOR, COLOR_BONUS_BG, COLOR_ABILITY_MARK, COLOR_ABILITY_MARK_STROKE, COLOR_ABILITY_MARK_BOLT, COLOR_ABILITY_LIGHTNING, COLOR_ABILITY_LIGHTNING_GLOW, COLOR_OVERLAY, COLOR_RING_BG, COLOR_TEXT, COLOR_HINT, COLOR_HUD_MAIN, COLOR_HUD_TOTAL, COLOR_HEART, COLOR_ISLAND, COLOR_ISLAND_EDGE, COLOR_PANEL_BG, COLOR_PANEL_BORDER, COLOR_BUTTON_BG, COLOR_BUTTON_BORDER, COLOR_BUTTON_TEXT, UNIT_BY_SIZE, UNIT_FLASH_COLOR, UNIT_EDGE_WIDTH, UNIT_TEXT_HALO, UNIT_TEXT_FONT, UNIT_TEXT_RATIO, UNIT_TEXT_MIN_PX, UNIT_TEXT_MAX_PX, UNIT_TEXT_MAX_WIDTH_RATIO, UNIT_TEXT_HALO_WIDTH, UNIT_TEXT_COLOR, durableColor, COLOR_LONELY_EDGE, COLOR_SCORE_LABEL, COLOR_SCORE_LABEL_SHADOW, LONELY_EDGE_WIDTH, LABEL_RISE_PX, LABEL_FONT_SIZE } = Jumper.config;
   const { world, level, fx, ui, ball, bonuses } = Jumper.state;
   const { ctx } = Jumper;
 
@@ -25,12 +25,10 @@ window.Jumper = window.Jumper || {};
   const COLOR_JUMP_LAMP_OFF = Jumper.config.COLOR_JUMP_LAMP_OFF || '#39404a';
   const COLOR_JUMP_LAMP_OFF_CORE = Jumper.config.COLOR_JUMP_LAMP_OFF_CORE || '#4a515c';
   const COLOR_JUMP_LAMP_GLINT = Jumper.config.COLOR_JUMP_LAMP_GLINT || '#ffffff';
-  // Свечение лампочек (неоновый ореол). Читается с запасом: из старого
-  // кэша config.js их может не быть (смешанный кэш — см. AGENTS.md).
-  const JUMP_GAUGE_GLOW_WIDTHS = Jumper.config.JUMP_GAUGE_GLOW_WIDTHS || [1.9, 1.25, 0.8];
-  const JUMP_GAUGE_GLOW_ALPHAS = Jumper.config.JUMP_GAUGE_GLOW_ALPHAS || [0.07, 0.14, 0.22];
-  const JUMP_GAUGE_GLOW_OUTWARD = Jumper.config.JUMP_GAUGE_GLOW_OUTWARD || 0.5;
-  const JUMP_GAUGE_GLOW_FLICKER = Jumper.config.JUMP_GAUGE_GLOW_FLICKER || 0.08;
+  const JUMP_GAUGE_GLOW_WIDTHS = Jumper.config.JUMP_GAUGE_GLOW_WIDTHS?.length === 2
+    ? Jumper.config.JUMP_GAUGE_GLOW_WIDTHS : [0.19, 0.095];
+  const JUMP_GAUGE_GLOW_ALPHAS = Jumper.config.JUMP_GAUGE_GLOW_ALPHAS?.length === 2
+    ? Jumper.config.JUMP_GAUGE_GLOW_ALPHAS : [0.32, 0.65];
   const COLOR_JUMP_LAMP_GLOW = Jumper.config.COLOR_JUMP_LAMP_GLOW || '#ffa42a';
 
   // Настройки кругов взрыва читаются с запасом: из старого кэша config.js
@@ -161,7 +159,7 @@ window.Jumper = window.Jumper || {};
   // тогда остаётся прежний мягкий радиус.
   function stripCornerRadius() {
     if (typeof Jumper.utils.blockSize === 'function') {
-      return Jumper.utils.blockSize() / 2;
+      return Jumper.utils.blockSize() * .18;
     }
     return 4 * (Jumper.utils.cellSize() / (Jumper.config.BASE_CELL || 17));
   }
@@ -229,11 +227,12 @@ window.Jumper = window.Jumper || {};
 
     const cols = Jumper.utils.colsCount();
     const gap = hitGapPx();
+    const offsetRows = (world.blockRows ?? world.fieldRows) - world.fieldRows;
     const cells = new Map();
     for (const entry of active) {
       const u = entry.unit;
       const shift = BLOCK_HIT_SHIFT_GAPS * gap * entry.p;
-      const row = u.row + u.size;
+      const row = u.row + u.size + offsetRows;
       for (let c = u.col; c < u.col + u.size; c++) {
         if (c < 0 || c >= cols) continue;
         cells.set(row * cols + c, shift);
@@ -249,7 +248,7 @@ window.Jumper = window.Jumper || {};
       let best = 0;
       for (let c = u.col; c < u.col + u.size; c++) {
         if (c < 0 || c >= cols) continue;
-        const shift = cells.get(u.row * cols + c);
+        const shift = cells.get((u.row + offsetRows) * cols + c);
         if (shift > best) best = shift;
       }
       if (best > 0) pushedUnits.set(u, best);
@@ -1567,10 +1566,7 @@ window.Jumper = window.Jumper || {};
   // зазоров, скруглены все углы (внешние и вогнутые). Цвет — плоские
   // клетки по глубине (расстояние до ближайшей пустой клетки, считает
   // utils.js), без градиентов: у края светлый синий тон, в толще — почти
-  // чёрный тёмно-синий. Верхняя клетка колонки красится светлым голубым
-  // чуть темнее бокового края, клетка под ней остаётся своего тёмного
-  // тона глубины, а верхняя половина верхней клетки подсвечена ярким
-  // коралловым кантом.
+  // чёрный тёмно-синий. Открытые грани отмечены голубым кантом.
   //
   // Настройки читаются с запасом: из старого кэша config.js их может не
   // быть (смешанный кэш — см. AGENTS.md).
@@ -1747,9 +1743,12 @@ window.Jumper = window.Jumper || {};
   // Класс верхней клетки колонки (свой светлый голубой тон).
   const WALL_CLASS_TOP_ROW = 13;
   const WALL_CLASS_COUNT = 13;
-  // Слот пути подсветки верха стены: идёт после классов тона, чтобы
+  // Слот пути подсветки контура стены: идёт после классов тона, чтобы
   // заливаться поверх стены.
-  const WALL_TOP_HALF_SLOT = WALL_CLASS_COUNT + 1;
+  const WALL_REFLECTION_SLOT = WALL_CLASS_COUNT + 1;
+  const WALL_RIM_SLOT = WALL_REFLECTION_SLOT + 1;
+  const WALL_GLOSS_SLOT = WALL_RIM_SLOT + 1;
+  const WALL_LOWER_SLOT = WALL_GLOSS_SLOT + 1;
   // Радиус скругления стыка между тонами: доля от стороны клетки. Стык —
   // место, где цвет соседних клеток разный: одиночный «язык» другого тона
   // срезается дугой, а соседний слой заполняет срез. Прямого угла в толще
@@ -1811,6 +1810,10 @@ window.Jumper = window.Jumper || {};
           : palette.a[band] / 255,
       };
     }
+    styles[WALL_REFLECTION_SLOT] = { color: '#989aff', alpha: .095 };
+    styles[WALL_RIM_SLOT] = { color: WALL_TOP_HIGHLIGHT_COLOR, alpha: 1 };
+    styles[WALL_GLOSS_SLOT] = { color: '#e8ffff', alpha: 1 };
+    styles[WALL_LOWER_SLOT] = { color: '#ff2789', alpha: 1 };
     wallClassStylesCache.styles = styles;
     return styles;
   }
@@ -1876,8 +1879,8 @@ window.Jumper = window.Jumper || {};
     if (map) {
       const cell = world.cell;
       const cols = Jumper.utils.colsCount();
-      const rows = world.fieldRows;
-      const topY = world.groundTopY;
+      const rows = world.blockRows ?? world.fieldRows;
+      const topY = world.blockTopY ?? world.groundTopY;
       const col = Math.round(unit.x / cell);
       const row = Math.round((unit.y - topY) / cell) + unit.size;
       if (col >= 0 && col < cols && row >= 0 && row < rows) {
@@ -1965,18 +1968,20 @@ window.Jumper = window.Jumper || {};
   }
 
   // Собирает пути цветовых классов стены.
-  // paths — массив Path2D по номеру класса, state — состояние клеток
+  // groups — пути по видимости и классу цвета, state — состояние клеток
   // (0 — пусто, -1 — занято, но в кадр не попало, >0 — класс цвета),
   // occ — карта занятости, yBase — базовый Y, shiftOf — сдвиг клетки.
-  function buildWallClassPaths(paths, state, occ, cols, rows, cell, yBase, radius, seamR, col0, col1, shiftOf) {
+  function buildWallClassPaths(groups, state, occ, cols, rows, cell, yBase, radius, seamR, col0, col1, shiftOf) {
     for (let r = 0; r < rows; r++) {
       const base = r * cols;
       for (let c = col0; c < col1; c++) {
         const i = base + c;
         const cls = state[i];
         if (cls <= 0) continue;
-        const path = paths[cls];
-        if (!path) continue;
+        const step = wallShadows.length ? wallVisibility[i] : 3;
+        if (!step) continue;
+        const paths = groups[step] || (groups[step] = []);
+        const path = wallTonePath(paths, cls);
         const x = c * cell;
         const y = yBase + r * cell + (shiftOf ? shiftOf(c, r) : 0);
 
@@ -1998,19 +2003,19 @@ window.Jumper = window.Jumper || {};
         let bits = 0;
         if (up > 0 && left > 0 && up === left && up !== cls && upLeft !== cls) {
           bits |= 1;
-          addCornerPieceOn(paths[up], 0, x, y, cell, seamR);
+          addCornerPieceOn(wallTonePath(paths, up), 0, x, y, cell, seamR);
         }
         if (up > 0 && right > 0 && up === right && up !== cls && upRight !== cls) {
           bits |= 2;
-          addCornerPieceOn(paths[up], 1, x, y, cell, seamR);
+          addCornerPieceOn(wallTonePath(paths, up), 1, x, y, cell, seamR);
         }
         if (down > 0 && right > 0 && down === right && down !== cls && downRight !== cls) {
           bits |= 4;
-          addCornerPieceOn(paths[down], 2, x, y, cell, seamR);
+          addCornerPieceOn(wallTonePath(paths, down), 2, x, y, cell, seamR);
         }
         if (down > 0 && left > 0 && down === left && down !== cls && downLeft !== cls) {
           bits |= 8;
-          addCornerPieceOn(paths[down], 3, x, y, cell, seamR);
+          addCornerPieceOn(wallTonePath(paths, down), 3, x, y, cell, seamR);
         }
 
         const leftOcc = c <= 0 ? true : occ[i - 1] > 0;
@@ -2022,43 +2027,60 @@ window.Jumper = window.Jumper || {};
         const br = (bits & 4) ? seamR : ((!downOcc && !rightOcc) ? radius : 0);
         const bl = (bits & 8) ? seamR : ((!downOcc && !leftOcc) ? radius : 0);
         addRadiiRectOn(path, x, y, cell, cell, tl, tr, br, bl);
-        // Верхняя половина верхней клетки колонки — подсветка верха стены
-        // (отдельный путь, заливается поверх тона под клипом силуэта).
-        if (!upOcc) {
-          const topPath = paths[WALL_TOP_HALF_SLOT];
-          if (topPath) topPath.rect(x, y, cell, cell * 0.5);
+        // Общая диагональная грань пересекает сразу несколько рядов стопки.
+        const band = (c + r) % 17;
+        if (band < 4 && (cls <= 3 || cls === WALL_CLASS_TOP_ROW)) {
+          const shine = wallTonePath(paths, WALL_REFLECTION_SLOT);
+          if (band === 0 || band === 3) {
+            shine.moveTo(x + cell, y);
+            if (band === 0) shine.lineTo(x + cell, y + cell);
+            shine.lineTo(x, y + cell);
+            if (band === 3) shine.lineTo(x, y);
+            shine.closePath();
+          } else shine.rect(x, y, cell, cell);
+        }
+        // Тонкая световая кромка собирается только по открытому контуру.
+        if (!upOcc || !leftOcc || !rightOcc || !downOcc) {
+          const rim = wallTonePath(paths, WALL_RIM_SLOT);
+          const gloss = wallTonePath(paths, WALL_GLOSS_SLOT);
+          const lower = wallTonePath(paths, WALL_LOWER_SLOT);
+          const line = cell * .14;
+          if (!upOcc) {
+            rim.rect(x, y, cell, line * 2);
+            gloss.rect(x, y, cell, line * .9);
+          }
+          if (!leftOcc) rim.rect(x, y, line, cell);
+          if (!rightOcc) lower.rect(x + cell - line, y, line, cell);
+          if (!downOcc) lower.rect(x, y + cell - line, cell, line);
         }
         // Вогнутые углы силуэта: заплатка в пустой диагональной клетке. Тон
         // заплатки — у клеток, которые образуют этот угол: если они одного
         // тона, берётся он, иначе — тот, с которым заплатка делит общую
         // сторону (иначе у выреза появляется чужой клиныш).
         if (upOcc && leftOcc && c > 0 && !(occ[i - cols - 1] > 0)) {
-          const p = paths[wallFilletClass(up, left, left, cls)];
+          const p = wallTonePath(paths, wallFilletClass(up, left, left, cls));
           if (p) addConcaveFilletOn(p, 0, x, y, cell, radius);
         }
         if (upOcc && rightOcc && c < cols - 1 && !(occ[i - cols + 1] > 0)) {
-          const p = paths[wallFilletClass(up, right, right, cls)];
+          const p = wallTonePath(paths, wallFilletClass(up, right, right, cls));
           if (p) addConcaveFilletOn(p, 1, x, y, cell, radius);
         }
         if (downOcc && rightOcc && c < cols - 1 && !(occ[i + cols + 1] > 0)) {
-          const p = paths[wallFilletClass(down, right, right, cls)];
+          const p = wallTonePath(paths, wallFilletClass(down, right, right, cls));
           if (p) addConcaveFilletOn(p, 2, x, y, cell, radius);
         }
         if (downOcc && leftOcc && c > 0 && !(occ[i + cols - 1] > 0)) {
-          const p = paths[wallFilletClass(down, left, down, cls)];
+          const p = wallTonePath(paths, wallFilletClass(down, left, down, cls));
           if (p) addConcaveFilletOn(p, 3, x, y, cell, radius);
         }
       }
     }
   }
 
-  // Новый набор путей по классам цвета (и слот подсветки верха стены).
-  function newWallClassPaths() {
-    const paths = [];
-    for (let i = 0; i <= WALL_TOP_HALF_SLOT; i++) {
-      paths.push(typeof Path2D === 'function' ? new Path2D() : wallPathSink());
-    }
-    return paths;
+  // Под тенью у каждой ступени видимости свой набор фактически занятых тонов.
+  function wallTonePath(paths, cls) {
+    if (!paths[cls]) paths[cls] = typeof Path2D === 'function' ? new Path2D() : wallPathSink();
+    return paths[cls];
   }
 
   // Запасной сборщик пути для старых браузеров без Path2D: команды копятся
@@ -2068,6 +2090,7 @@ window.Jumper = window.Jumper || {};
     return {
       moveTo: function (x, y) { cmds.push(['M', x, y]); },
       lineTo: function (x, y) { cmds.push(['L', x, y]); },
+      arcTo: function (x, y, a, b, r) { cmds.push(['T', x, y, a, b, r]); },
       arc: function (cx, cy, r, a0, a1, ccw) {
         cmds.push(['A', cx, cy, r, a0, a1, !!ccw]);
       },
@@ -2078,6 +2101,7 @@ window.Jumper = window.Jumper || {};
           const cmd = cmds[i];
           if (cmd[0] === 'M') g.moveTo(cmd[1], cmd[2]);
           else if (cmd[0] === 'L') g.lineTo(cmd[1], cmd[2]);
+          else if (cmd[0] === 'T') g.arcTo(cmd[1], cmd[2], cmd[3], cmd[4], cmd[5]);
           else if (cmd[0] === 'A') g.arc(cmd[1], cmd[2], cmd[3], cmd[4], cmd[5], cmd[6]);
           else if (cmd[0] === 'R') g.rect(cmd[1], cmd[2], cmd[3], cmd[4]);
           else g.closePath();
@@ -2087,34 +2111,23 @@ window.Jumper = window.Jumper || {};
   }
 
   // Заливает стену путями цветовых классов: каждый тон — своей плоской
-  // заливкой и своей прозрачностью. Последним — верхняя половина верхних
-  // клеток ярким коралловым кантом поверх тона.
-  function paintWallClassPaths(paths, styles) {
-    for (let cls = 1; cls <= WALL_CLASS_COUNT; cls++) {
-      const path = paths[cls];
-      if (!path) continue;
-      const style = styles[cls];
-      if (!style) continue;
-      ctx.globalAlpha = style.alpha;
-      ctx.fillStyle = style.color;
-      if (typeof Path2D === 'function') {
-        ctx.fill(path);
-      } else {
-        ctx.beginPath();
-        path.replay(ctx);
-        ctx.fill();
-      }
-    }
-    const topPath = paths[WALL_TOP_HALF_SLOT];
-    if (topPath) {
-      ctx.globalAlpha = 1;
-      ctx.fillStyle = WALL_TOP_HIGHLIGHT_COLOR;
-      if (typeof Path2D === 'function') {
-        ctx.fill(topPath);
-      } else {
-        ctx.beginPath();
-        topPath.replay(ctx);
-        ctx.fill();
+  // заливкой и своей прозрачностью. Последним рисуется голубой кант.
+  function paintWallClassPaths(groups, styles) {
+    for (let step = 1; step <= 3; step++) {
+      const paths = groups[step];
+      if (!paths) continue;
+      for (let cls = 1; cls < paths.length; cls++) {
+        const path = paths[cls];
+        const style = styles[cls];
+        if (!path || !style) continue;
+        ctx.globalAlpha = style.alpha * step / 3;
+        ctx.fillStyle = style.color;
+        if (typeof Path2D === 'function') ctx.fill(path);
+        else {
+          ctx.beginPath();
+          path.replay(ctx);
+          ctx.fill();
+        }
       }
     }
     ctx.globalAlpha = 1;
@@ -2142,7 +2155,7 @@ window.Jumper = window.Jumper || {};
 
   function wallClassPathsFor(now, cell, cols, rows, topY, radius, classMap, occ, win) {
     const cache = wallClassPathCache;
-    if (cache.paths
+    if (cache.paths && cache.shadowKey === shadowKey
       && cache.version === level.blocksVersion
       && cache.cols === cols && cache.rows === rows
       && cache.cell === cell && cache.radius === radius
@@ -2150,7 +2163,7 @@ window.Jumper = window.Jumper || {};
       && now < cache.nextAppearAt) {
       return cache.paths;
     }
-    const paths = newWallClassPaths();
+    const paths = [];
     const state = wallStateBuffer(cols * rows);
     state.fill(-1);
     let nextAppearAt = Infinity;
@@ -2168,12 +2181,14 @@ window.Jumper = window.Jumper || {};
       const i = r * cols + c;
       const cls = classMap[i];
       if (cls > 0) state[i] = cls;
+      if (wallShadows.length) wallVisibility[i] = blockVisibility(b.unit || b) * 3;
     }
     const seamR = Math.min(cell * WALL_SEAM_RADIUS_RATIO, cell * 0.45);
     buildWallClassPaths(
       paths, state, occ, cols, rows, cell, 0, radius, seamR,
       win.c0, win.c1, null
     );
+    cache.shadowKey = shadowKey;
     cache.paths = paths;
     cache.version = level.blocksVersion;
     cache.cols = cols;
@@ -2189,7 +2204,7 @@ window.Jumper = window.Jumper || {};
   // Пути цветовых классов для кадра с импульсом удара: клетки сдвинуты,
   // поэтому пути собираются заново в мировых координатах.
   function wallClassPathsDynamic(cell, cols, rows, topY, cam, radius, classMap, occ) {
-    const paths = newWallClassPaths();
+    const paths = [];
     const state = wallStateBuffer(cols * rows);
     const shifts = wallShiftBuffer(cols * rows);
     state.fill(-1);
@@ -2311,27 +2326,25 @@ window.Jumper = window.Jumper || {};
     const height = unit.height;
     const y = unit.y + cam + hitShift;
 
-    // Цвет юнита — общий тон стены: он уже залит в силуэте (или, для
-    // призрака, заливается здесь тоном соседней клетки). Поверх — только
-    // рамка, сетка клеток и число жизней: юнит остаётся читаемым, но не
-    // выпадает из общей массы стены.
+    const alpha = blockVisibility(unit);
+    if (!alpha) return;
+    ctx.globalAlpha = alpha;
+    // Контур плиты совпадает с границами юнита.
     ctx.save();
     ctx.beginPath();
     addBlockRect(unit.x, y, unit.width, height, radius);
     ctx.clip();
     if (standalone) {
       const style = wallUnitStyle(unit);
-      ctx.globalAlpha = style.alpha;
+      ctx.globalAlpha = alpha * style.alpha;
       ctx.fillStyle = style.color;
       ctx.fillRect(unit.x, y, unit.width, height);
     }
-    ctx.globalAlpha = 1;
+    ctx.globalAlpha = alpha;
 
     // Рамка есть только у составных юнитов: одиночный блок выглядит
     // так же, как в основной игре. Толщина одна для всех размеров.
     if (unit.size > 1) {
-      ctx.lineWidth = UNIT_EDGE_WIDTH;
-      ctx.strokeStyle = UNIT_WALL_EDGE;
       const inset = UNIT_EDGE_WIDTH / 2;
       ctx.beginPath();
       addBlockRect(
@@ -2341,7 +2354,19 @@ window.Jumper = window.Jumper || {};
         height - UNIT_EDGE_WIDTH,
         Math.max(0, radius - inset)
       );
+      ctx.lineWidth = UNIT_EDGE_WIDTH;
+      ctx.strokeStyle = UNIT_WALL_EDGE;
       ctx.stroke();
+      const l = unit.x, w = unit.width;
+      ctx.fillStyle = '#f523832e';
+      ctx.beginPath();
+      ctx.moveTo(l,y+height*.48);
+      ctx.lineTo(l+w*.53,y);
+      ctx.lineTo(l+w*.8,y);
+      ctx.lineTo(l,y+height*.66);
+      ctx.fill();
+      ctx.fillStyle = '#ffc7ee';
+      ctx.fillRect(l+w*.16,y+.35,w*.32,1);
     }
 
     // Сетка клеток внутри юнита: видно, из чего он собран.
@@ -2372,17 +2397,17 @@ window.Jumper = window.Jumper || {};
     // цифра остаётся читаемой.
     if (unit.flashYellowUntil > ui.nowMs) {
       const t = (unit.flashYellowUntil - ui.nowMs) / FLASH_LIFE_MS;
-      ctx.globalAlpha = FLASH_YELLOW_ALPHA * Math.max(0, Math.min(1, t));
+      ctx.globalAlpha = alpha * FLASH_YELLOW_ALPHA * Math.max(0, Math.min(1, t));
       ctx.beginPath();
       addBlockRect(unit.x, y, unit.width, height, radius);
       ctx.fillStyle = FLASH_YELLOW_COLOR;
       ctx.fill();
-      ctx.globalAlpha = 1;
+      ctx.globalAlpha = alpha;
     }
 
     // Число жизней: у одиночного блока его нет. Пока идёт импульс от
     // удара, показываем прежнее значение — счётчик обновится после возврата.
-    if (unit.size <= 1) return;
+    if (unit.size <= 1) { ctx.globalAlpha = 1; return; }
     const label = String(shownLives);
     const font = (size) => 'bold ' + size + 'px ' + UNIT_TEXT_FONT;
     let fontSize = Math.max(
@@ -2426,12 +2451,9 @@ window.Jumper = window.Jumper || {};
     ctx.strokeStyle = UNIT_TEXT_HALO;
     ctx.strokeText(label, tx, ty);
 
-    // Перелив сверху вниз: цифра выглядит объёмной, но без тени.
-    const gradient = ctx.createLinearGradient(0, ty - ascent, 0, ty + descent);
-    gradient.addColorStop(0, UNIT_TEXT_GRADIENT[0]);
-    gradient.addColorStop(1, UNIT_TEXT_GRADIENT[1]);
-    ctx.fillStyle = gradient;
+    ctx.fillStyle = UNIT_TEXT_COLOR || "#fff";
     ctx.fillText(label, tx, ty);
+    ctx.globalAlpha = 1;
   }
 
   // Рисует составные юниты стены.
@@ -2538,6 +2560,21 @@ window.Jumper = window.Jumper || {};
   // скруглёнными внешними и вогнутыми углами, затем заливаются плавным
   // полем цвета по глубине. Поверх — цвет прочных и заражения, а одинокие
   // блоки обведены золотом.
+  const wallShadows = [];
+  let shadowKey = '';
+  let wallVisibility = new Uint8Array(0);
+
+  function blockVisibility(block) {
+    if (!wallShadows.length) return 1;
+    let alpha = 1;
+    for (const shape of wallShadows) {
+      alpha = Math.min(alpha, Jumper.enemies.darkener.blockAlpha(
+        shape, block.x + block.width / 2, block.y + block.height / 2
+      ));
+    }
+    return alpha;
+  }
+
   function drawBlocks(cam) {
     const infected = fx.infection ? fx.infection.infected : [];
     const infectedSet = infectedSetScratch;
@@ -2551,8 +2588,8 @@ window.Jumper = window.Jumper || {};
     const viewL = world.cameraX - cell;
     const viewR = world.cameraX + world.canvasW + cell;
     const cols = Jumper.utils.colsCount();
-    const rows = world.fieldRows;
-    const topY = world.groundTopY;
+    const rows = world.blockRows ?? world.fieldRows;
+    const topY = world.blockTopY ?? world.groundTopY;
     const radius = stripCornerRadius();
     const now = ui.nowMs;
 
@@ -2568,6 +2605,9 @@ window.Jumper = window.Jumper || {};
     // ним) и карта занятости клеток: по ней скругляются углы силуэта.
     const classMap = wallClassMap(depth, cols, rows, cell, topY);
     const styles = wallClassStyles();
+    if (wallShadows.length && wallVisibility.length < rows * cols) {
+      wallVisibility = new Uint8Array(rows * cols);
+    }
     const occ = wallOccupancy(depth, cols, rows, cell, topY);
 
     // Полоса колонок, которую рисует стена: видимая часть с запасом.
@@ -2610,6 +2650,10 @@ window.Jumper = window.Jumper || {};
         wallCellShifts.push(shift);
       }
 
+      if (wallShadows.length && !cachedPath) {
+        wallVisibility[r * cols + c] = blockVisibility(b.unit || b) * 3;
+      }
+
       if (!b.unit && !(infectedSet.size > 0 && infectedSet.has(b))) {
         const hp = b.hp === undefined ? 1 : b.hp;
         if (hp > 1) {
@@ -2621,29 +2665,41 @@ window.Jumper = window.Jumper || {};
       }
     }
 
+    // Особые блоки под тенью рисуем отдельно с той же видимостью, что у стены.
+    function addVisibleCell(b, stroke) {
+      const alpha = blockVisibility(b);
+      if (!alpha) return;
+      if (alpha < 1) {
+        if (stroke) ctx.stroke();
+        else ctx.fill();
+        ctx.beginPath();
+        ctx.globalAlpha *= alpha;
+      }
+      addBlockCellPath(b, cam, cell, cols, rows, topY, radius, occ);
+      if (alpha < 1) {
+        if (stroke) ctx.stroke();
+        else ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.beginPath();
+      }
+    }
+
     // Золотая кайма одиноких блоков: обводка по контуру группы, её
     // наружная половина остаётся видна снаружи силуэта, а внутреннюю
     // потом закрывает сама стена. Группа — цельный кусок стены.
     if (lonelyBlocks.length > 0) {
       ctx.save();
       ctx.beginPath();
-      for (const b of lonelyBlocks) {
-        addWallCellToPath(
-          Math.round(b.x / cell),
-          Math.round((b.y - topY) / cell),
-          blockPushShift(b, cell, topY, cols),
-          cell, cols, rows, topY, cam, radius, occ
-        );
-      }
       ctx.lineWidth = LONELY_EDGE_WIDTH * 2;
       ctx.strokeStyle = COLOR_LONELY_EDGE;
+      for (const b of lonelyBlocks) addVisibleCell(b, true);
       ctx.stroke();
       ctx.restore();
     }
 
     // Стена заливается тонами по классам цвета: каждый слой — своей
     // плоской заливкой под клипом по силуэту, стыки между слоями
-    // скруглены дугой, а верхняя половина верхних клеток подсвечена.
+    // скруглены дугой, а открытые грани подсвечены.
     if (cachedPath) {
       const paths = wallClassPathsFor(
         now, cell, cols, rows, topY, radius, classMap, occ, win
@@ -2677,29 +2733,25 @@ window.Jumper = window.Jumper || {};
       const list = durableGroups[i];
       if (list.length === 0) continue;
       ctx.beginPath();
-      for (const b of list) {
-        addBlockCellPath(b, cam, cell, cols, rows, topY, radius, occ);
-      }
       ctx.fillStyle = durableColor(i + 2);
+      for (const b of list) addVisibleCell(b, false);
       ctx.fill();
     }
 
     // Заражённые блоки: поверх силуэта своим цветом.
     if (infected.length > 0) {
       ctx.beginPath();
+      ctx.fillStyle = COLOR_INFECTED;
       let count = 0;
       for (const e of infected) {
         const b = e.block;
         if (!b || b.unit) continue;
         if (b.appearAt && now < b.appearAt) continue;
         if (b.x + b.width < viewL || b.x > viewR) continue;
-        addBlockCellPath(b, cam, cell, cols, rows, topY, radius, occ);
+        addVisibleCell(b, false);
         count += 1;
       }
-      if (count > 0) {
-        ctx.fillStyle = COLOR_INFECTED;
-        ctx.fill();
-      }
+      if (count > 0) ctx.fill();
     }
 
     // Вспышка жёлтым — поверх всех блоков: блоки, что остались вокруг
@@ -2740,8 +2792,8 @@ window.Jumper = window.Jumper || {};
     const viewR = world.cameraX + world.canvasW + cell;
     const radius = stripCornerRadius();
     const cols = Jumper.utils.colsCount();
-    const rows = world.fieldRows;
-    const topY = world.groundTopY;
+    const rows = world.blockRows ?? world.fieldRows;
+    const topY = world.blockTopY ?? world.groundTopY;
     const depth = typeof Jumper.utils.wallDepth === 'function'
       ? Jumper.utils.wallDepth()
       : null;
@@ -2754,7 +2806,9 @@ window.Jumper = window.Jumper || {};
       if (b.x + b.width < viewL || b.x > viewR) continue;
       const t = (b.flashYellowUntil - now) / FLASH_LIFE_MS;
       const step = Math.min(FLASH_STEPS - 1, Math.max(0, Math.floor(t * FLASH_STEPS)));
-      flashBuckets[step].push(b);
+      const alpha = blockVisibility(b);
+      if (!alpha) continue;
+      flashBuckets[Math.ceil((step + 1) * alpha) - 1].push(b);
     }
 
     ctx.fillStyle = FLASH_YELLOW_COLOR;
@@ -2782,14 +2836,6 @@ window.Jumper = window.Jumper || {};
     const num = parseInt(hex, 16);
     if (!Number.isFinite(num)) return null;
     return { r: (num >> 16) & 255, g: (num >> 8) & 255, b: num & 255 };
-  }
-
-  // Затемняет цвет без исключений: для фона и внутренней рамки ящика.
-  function darkenColor(color, factor) {
-    const rgb = parseColor(color);
-    if (!rgb) return color;
-    return 'rgb(' + Math.round(rgb.r * factor) + ',' + Math.round(rgb.g * factor) + ',' +
-      Math.round(rgb.b * factor) + ')';
   }
 
   // Цвет мигания: тёмный оттенок своего цвета, чтобы во время
@@ -2823,66 +2869,32 @@ window.Jumper = window.Jumper || {};
       Math.round(dark.b) + ')';
   }
 
-  // Рисует техно-ящики.
+  // === Ящики: символ виден и во время предупреждения о смене типа.
+  function drawBoxTile(g,id,x,y,w,alpha) {
+    if (Jumper.tiles && Jumper.tiles.catalog[id]) {
+      g.drawImage(Jumper.tiles.sprite(id),x,y,w,w);
+    } else {
+      g.fillStyle = Jumper.boxes.types[id]?.color || BOX_COLOR_ACCENT;
+      g.fillRect(x,y,w,w);
+    }
+    if (alpha < 1) {
+      g.fillStyle = 'rgba(10,12,32,' + (1-alpha) + ')';
+      g.fillRect(x,y,w,w);
+    }
+  }
+
   function drawBoxes(cam) {
     for (const box of level.boxes) {
-      // Взведённая бомба рисуется отдельно: с миганием и шкалой фитиля.
       if (fx.bomb && fx.bomb.box === box) continue;
-
-      const x = box.x;
-      const y = box.y + cam;
-      const w = box.width;
-      const h = box.height;
-      const type = Jumper.boxes.types[box.type];
-      const ownColor = type ? type.color : BOX_COLOR_ACCENT;
-      let accent = ownColor;
-      let fill = BOX_COLOR_FILL;
-      let inner = BOX_COLOR_INNER;
-
-      // Приближается смена цвета: ящик мигает СВОИМ цветом (чуть темнее),
-      // поэтому во время предупреждения его тип остаётся узнаваемым.
-      // Мигание начинается редко и ускоряется к моменту смены типа.
+      const x = box.x, w = box.width;
+      if (x + w < world.cameraX || x > world.cameraX + world.canvasW) continue;
       const left = Jumper.boxes.timeToChange(box);
+      let alpha = 1;
       if (left !== null && left <= BOX_COLOR_WARN_MS) {
-        // Фон и внутренняя рамка всегда чуть темнее — видно, что ящик
-        // предупреждает о смене, даже когда не мигает.
-        fill = darkenColor(fill, BOX_DIM_FACTOR);
-        inner = darkenColor(inner, BOX_DIM_FACTOR);
-        // Фаза мигания копится по темпу (см. updateBoxes): тёмная половина
-        // цикла — тёмный акцент, светлая — обычный. У каждого ящика свой
-        // сдвиг фазы, поэтому ящики не мигают в унисон.
         const phase = ((box.blinkPhase || 0) + (box.blinkOffset || 0)) % 1;
-        if (phase < 0.5) {
-          accent = blinkColor(ownColor, BOX_BLINK_FACTOR);
-        }
+        alpha = phase < .5 ? BOX_BLINK_FACTOR : BOX_DIM_FACTOR;
       }
-
-      ctx.fillStyle = fill;
-      ctx.fillRect(x, y, w, h);
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = accent;
-      ctx.strokeRect(x + 1.5, y + 1.5, w - 3, h - 3);
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = inner;
-      ctx.strokeRect(x + 6, y + 6, w - 12, h - 12);
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = accent;
-      ctx.beginPath();
-      ctx.moveTo(x + 8, y + 8);
-      ctx.lineTo(x + w - 8, y + h - 8);
-      ctx.moveTo(x + w - 8, y + 8);
-      ctx.lineTo(x + 8, y + h - 8);
-      ctx.stroke();
-      ctx.fillStyle = accent;
-      const rivets = [
-        [x + 5, y + 5], [x + w - 5, y + 5],
-        [x + 5, y + h - 5], [x + w - 5, y + h - 5],
-      ];
-      for (const [rx, ry] of rivets) {
-        ctx.beginPath();
-        ctx.arc(rx, ry, 2.2, 0, Math.PI * 2);
-        ctx.fill();
-      }
+      drawBoxTile(ctx,box.type,x,box.y + cam,w,alpha);
     }
   }
 
@@ -3450,7 +3462,7 @@ window.Jumper = window.Jumper || {};
   //    политикой CORS), но только если сервер отдаёт .svg как image/svg+xml;
   // 2) если <img> не справился (сервер отдаёт .svg как application/octet-stream)
   //    — читаем файл через fetch и отдаём Image как Blob с правильным типом.
-  // Если не загрузился ни так, ни так — остаётся обычный красный круг.
+  // Если не загрузился ни так, ни так — остаётся стальная основа.
   const ballSvg = { img: null, loading: false, failed: false };
   const ballFrames = { img: null, loading: false, failed: false };
 
@@ -3506,6 +3518,8 @@ window.Jumper = window.Jumper || {};
     const framesUrl = Jumper.config.BALL_FRAMES_SVG_URL;
     if (framesUrl) loadSvgImage(ballFrames, framesUrl);
   }
+
+  loadBallSvg();
 
   // Прямоугольник содержимого SVG-картинки: у файла из редактора шар занимает
   // малую часть полотна 800×600, поэтому ищем непрозрачные пиксели и обрезаем
@@ -3639,8 +3653,7 @@ window.Jumper = window.Jumper || {};
 
   // Рисует основной шарик.
   function drawBall(cam) {
-    // Новый SVG-шарик. Пока он не загрузился, рисуется обычный круг.
-    loadBallSvg();
+    // На первом кадре до загрузки SVG остаётся стальная основа.
     const r = ball.radius;
     const x = ball.x - r;
     const y = ball.y + cam - r;
@@ -4219,128 +4232,78 @@ window.Jumper = window.Jumper || {};
     }
   }
 
-  // Рисует кольцевой индикатор оставшихся прыжков прямо на шарике.
-  // Кольцо концентрично с шаром и целиком помещается на нём: внешний радиус
-  // меньше радиуса шарика, поэтому шкала лежит на самом шаре. Кольцо
-  // разделено на четыре сектора примерно по 90° — как шкала на приборной
-  // панели. Секторы заполняются по часовой стрелке от нижнего левого;
-  // размеры взяты от радиуса шарика, поэтому индикатор не зависит от
-  // размера экрана. Шкала рисуется всегда: и в воздухе, и на земле, и в
-  // фиолетовом режиме — индикатор никогда не пропадает.
-  //
-  // Секторы нарисованы как **лампочки**: под ними тёмная панель-ободок,
-  // само «стекло» — полоса с закруглёнными концами, внутри неё горячее
-  // ядро (нить накала), а у внешнего края — маленький блик. Объём дают
-  // вложенные плоские слои: ни градиентов, ни наложений. Включённые
-  // лампочки ещё и **светятся**: жёлтый неоновый ореол вокруг «стекла»
-  // (drawLampGlow ниже).
-  function drawJumpGauge(cam) {
-    const r = ball.radius;
-    const outerRadius = r * JUMP_GAUGE_RADIUS_RATIO;
-    const thickness = r * JUMP_GAUGE_WIDTH_RATIO;
-    const innerRadius = Math.max(0, outerRadius - thickness);
-    const cx = ball.x;
-    const cy = ball.y + cam;
-    const sectorAngle = Math.PI * 2 / MAX_JUMPS;
-    const sectorGap = JUMP_GAUGE_SECTOR_GAP_DEG * Math.PI / 180;
-    const startAngle = Math.PI * 0.75;
-    const active = Math.max(0, Math.min(MAX_JUMPS, ball.jumpsLeft));
-    const bezel = thickness * JUMP_GAUGE_BEZEL_RATIO;
-    const coreInset = thickness * JUMP_GAUGE_CORE_INSET_RATIO;
-
-    // Панель-ободок под лампочками: тёмное кольцо, в котором сидят сектора.
-    ctx.beginPath();
-    ctx.arc(cx, cy, outerRadius + bezel, 0, Math.PI * 2);
-    ctx.arc(cx, cy, Math.max(0, innerRadius - bezel), 0, Math.PI * 2, true);
-    ctx.fillStyle = COLOR_JUMP_LAMP_BEZEL;
-    ctx.fill();
-
-    // Свечение включённых лампочек — под «стеклом», но поверх ободка:
-    // ореол выходит наружу за край шкалы и тёплым светом ложится на шар.
-    for (let i = 0; i < active; i++) {
-      const a0 = startAngle + i * sectorAngle + sectorGap * 0.5;
-      const a1 = startAngle + (i + 1) * sectorAngle - sectorGap * 0.5;
-      drawLampGlow(cx, cy, a0, a1, thickness, outerRadius, i);
+  // === Обод шара. Кэш по числу зарядов, анимированная линза остаётся под ним.
+  const jumpGaugeSprites = [];
+  const gaugeRadius = 52;
+  function makeJumpGauge(active) {
+    const sprite = document.createElement('canvas');
+    sprite.width = sprite.height = 128;
+    const g = sprite.getContext('2d');
+    g.translate(sprite.width / 2, sprite.height / 2);
+    g.scale(gaugeRadius, gaugeRadius);
+    const tau = Math.PI * 2;
+    function band(inner, outer, color, from = 0, to = tau) {
+      g.beginPath();
+      g.arc(0, 0, outer, from, to);
+      g.arc(0, 0, inner, to, from, true);
+      g.closePath();
+      g.fillStyle = color;
+      g.fill();
     }
 
+    // Яркость короны зависит от запаса прыжков. Радиус столкновений прежний.
+    const charge = active / MAX_JUMPS;
+    for (let i = 0; i < JUMP_GAUGE_GLOW_WIDTHS.length; i++) {
+      g.globalAlpha = JUMP_GAUGE_GLOW_ALPHAS[i] * (0.24 + 0.76 * charge);
+      band(0.99, 1 + JUMP_GAUGE_GLOW_WIDTHS[i], COLOR_JUMP_LAMP_GLOW);
+    }
+    g.globalAlpha = 1;
+    const outer = JUMP_GAUGE_RADIUS_RATIO;
+    const width = JUMP_GAUGE_WIDTH_RATIO;
+    const inner = outer - width;
+    const bevel = width * JUMP_GAUGE_BEZEL_RATIO;
+    band(0.555, 1, COLOR_JUMP_LAMP_BEZEL);
+    band(0.969, 1.012, active ? '#ffe65a' : '#a67547');
+    band(0.979, 1.009, '#fffad0', 3.55, 5.47);
+    band(0.91, 0.938, '#ffffff99', 3.66, 5.57);
+    band(0.905, 0.943, '#ffffff', 3.97, 4.34);
+
+    // Хромированная кромка и цветные отражения на стекле.
+    band(0.548, 0.59, '#96a8be');
+    band(0.555, 0.59, '#f7fcff', 3.43, 5.18);
+    band(0.522, 0.554, '#28dfff', 2.67, 3.73);
+    band(0.522, 0.554, '#ff379c', -0.48, 0.67);
+
+    const step = tau / MAX_JUMPS;
+    const gap = JUMP_GAUGE_SECTOR_GAP_DEG * Math.PI / 360;
+    const inset = width * JUMP_GAUGE_CORE_INSET_RATIO;
     for (let i = 0; i < MAX_JUMPS; i++) {
-      const a0 = startAngle + i * sectorAngle + sectorGap * 0.5;
-      const a1 = startAngle + (i + 1) * sectorAngle - sectorGap * 0.5;
+      const start = Math.PI / 2 + step * i;
+      const a = start + gap;
+      const b = start + step - gap;
       const lit = i < active;
-
-      // Стекло лампочки.
-      lampBandPath(cx, cy, innerRadius, outerRadius, a0, a1);
-      ctx.fillStyle = lit ? COLOR_JUMP_LAMP_ON : COLOR_JUMP_LAMP_OFF;
-      ctx.fill();
-
-      // Горячее ядро — нить накала.
-      const coreInner = innerRadius + coreInset;
-      const coreOuter = outerRadius - coreInset;
-      if (coreOuter > coreInner) {
-        lampBandPath(cx, cy, coreInner, coreOuter, a0, a1);
-        ctx.fillStyle = lit ? COLOR_JUMP_LAMP_ON_CORE : COLOR_JUMP_LAMP_OFF_CORE;
-        ctx.fill();
-      }
-
-      // Блик на стекле — только у включённой лампочки.
+      band(inner, outer, lit ? COLOR_JUMP_LAMP_ON : COLOR_JUMP_LAMP_OFF, a, b);
       if (lit) {
-        const glintAngle = a0 + (a1 - a0) * 0.3;
-        const glintRadius = outerRadius - thickness * 0.22;
-        ctx.beginPath();
-        ctx.arc(
-          cx + Math.cos(glintAngle) * glintRadius,
-          cy + Math.sin(glintAngle) * glintRadius,
-          Math.max(0.6, thickness * JUMP_GAUGE_GLINT_RATIO),
-          0,
-          Math.PI * 2
-        );
-        ctx.fillStyle = COLOR_JUMP_LAMP_GLINT;
-        ctx.fill();
+        band(inner, inner + bevel, '#a72c0099', a, b);
+        band(outer - bevel, outer, '#ffdf42', a, b);
+      }
+      band(inner + inset, outer - inset,
+        lit ? COLOR_JUMP_LAMP_ON_CORE : COLOR_JUMP_LAMP_OFF_CORE, a + 0.05, b - 0.05);
+      if (lit) {
+        const edge = outer - inset;
+        band(edge - width * JUMP_GAUGE_GLINT_RATIO, edge + bevel,
+          COLOR_JUMP_LAMP_GLINT, a + 0.22, a + 0.59);
       }
     }
+    return sprite;
   }
 
-  // Жёлтый неоновый ореол вокруг включённой лампочки. Несколько плоских
-  // обводок с круглыми концами вместо градиента: дёшево (без shadowBlur),
-  // а ступенчатый переход читается как мягкое свечение. Ореол смещён
-  // наружу: внутренняя половина всё равно закрыта непрозрачным «стеклом».
-  // Поверх всего — лёгкое мерцание неона, у каждой лампочки своя фаза.
-  function drawLampGlow(cx, cy, a0, a1, thickness, outerRadius, seed) {
-    const radius = outerRadius + thickness * JUMP_GAUGE_GLOW_OUTWARD;
-    const flicker = 1 - JUMP_GAUGE_GLOW_FLICKER
-      + JUMP_GAUGE_GLOW_FLICKER * (0.5 + 0.5 * Math.sin(ui.nowMs / 110 + seed * 1.9));
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.lineCap = 'round';
-    ctx.strokeStyle = COLOR_JUMP_LAMP_GLOW;
-    for (let k = 0; k < JUMP_GAUGE_GLOW_WIDTHS.length; k++) {
-      const width = thickness * JUMP_GAUGE_GLOW_WIDTHS[k];
-      if (!(width > 0)) continue;
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius, a0, a1);
-      ctx.lineWidth = width;
-      ctx.globalAlpha = JUMP_GAUGE_GLOW_ALPHAS[k] * flicker;
-      ctx.stroke();
-    }
-    ctx.restore();
-  }
-
-  // Путь кольцевой полосы с закруглёнными концами — «стекло» лампочки.
-  // Полоса идёт по дуге от a0 до a1, а концы закрыты полукругами радиуса
-  // в половину толщины: получается «стадион» — капсула по дуге.
-  function lampBandPath(cx, cy, ri, ro, a0, a1) {
-    const half = (ro - ri) / 2;
-    const rm = (ro + ri) / 2;
-    const c0x = cx + Math.cos(a0) * rm;
-    const c0y = cy + Math.sin(a0) * rm;
-    const c1x = cx + Math.cos(a1) * rm;
-    const c1y = cy + Math.sin(a1) * rm;
-    ctx.beginPath();
-    ctx.arc(cx, cy, ro, a0, a1, false);
-    ctx.arc(c1x, c1y, half, a1, a1 + Math.PI, false);
-    ctx.arc(cx, cy, ri, a1, a0, true);
-    ctx.arc(c0x, c0y, half, a0 + Math.PI, a0 + Math.PI * 2, false);
-    ctx.closePath();
+  function drawJumpGauge(cam) {
+    const active = Math.max(0, Math.min(MAX_JUMPS, ball.jumpsLeft));
+    if (!jumpGaugeSprites[active]) jumpGaugeSprites[active] = makeJumpGauge(active);
+    const sprite = jumpGaugeSprites[active];
+    const half = ball.radius * sprite.width / (2 * gaugeRadius);
+    ctx.drawImage(sprite, ball.x - half, ball.y + cam - half, half * 2, half * 2);
   }
 
   // Рисует радиус разрушения вокруг шарика. Круг рисуется **под шариком**,
@@ -4487,11 +4450,7 @@ window.Jumper = window.Jumper || {};
       const rowY = layout.rowsTop + i * layout.rowH;
       const cy = rowY + layout.rowH / 2;
 
-      g.fillStyle = item.color;
-      g.fillRect(layout.x + layout.pad, cy - 7, 14, 14);
-      g.lineWidth = 1;
-      g.strokeStyle = COLOR_PANEL_BORDER;
-      g.strokeRect(layout.x + layout.pad + 0.5, cy - 6.5, 13, 13);
+      drawBoxTile(g,item.id,layout.x + layout.pad,cy - 9,18,1);
 
       g.textAlign = 'left';
       g.textBaseline = 'middle';
@@ -4908,21 +4867,31 @@ window.Jumper = window.Jumper || {};
     // островами и стеной.
     drawGroundGrid(cam, camX);
     drawMapEdges(camX);
-    // Всё, что попало в конус тени затемнителя, становится невидимым: слои
-    // мира рисуются с вырезанными конусами. Фон (земля, сетка, небо) под
-    // конусом остаётся и лишь слегка темнеет. Шарик, хвост и интерфейс идут
-    // после теней и остаются видимыми.
-    ctx.save();
-    if (Jumper.enemies && Jumper.enemies.clipOutsideShadows) {
-      Jumper.enemies.clipOutsideShadows(ctx, cam);
+    const shadows = Jumper.enemies?.hasActiveShadows?.();
+    const darkener = Jumper.enemies?.darkener;
+    wallShadows.length = 0;
+    shadowKey = '';
+    if (shadows && darkener.blockAlpha) {
+      for (const e of level.enemies) {
+        if (e.type === 'darkener' && darkener.isShadowActive(e)) {
+          const shape = darkener.shadowShape(e);
+          wallShadows.push(shape);
+          shadowKey += [e.id, shape.revision, shape.cx, shape.topY, shape.bottomY].join(',') + '|';
+        }
+      }
     }
+    ctx.save();
+    if (shadows) Jumper.enemies.clipOutsideShadows(cam);
     drawIslands(cam);
+    ctx.restore();
     prepareHitAnim();
     // Стена — единый силуэт с полем цвета; юниты и их призраки рисуются
     // поверх (рамка, сетка, число жизней).
     drawBlocks(cam);
     drawUnits(cam);
     drawUnitGhosts(cam);
+    ctx.save();
+    if (shadows) Jumper.enemies.clipOutsideShadows(cam);
     drawBoxes(cam);
     Jumper.boxes.bomb.drawBomb(cam);
     // Противники — поверх стены и ящиков, но под шарами и их хвостом.
@@ -4994,5 +4963,5 @@ window.Jumper = window.Jumper || {};
     drawMenuButton();
   }
 
-  Jumper.render = { draw };
+  Jumper.render = { draw, drawBoxTile };
 })();

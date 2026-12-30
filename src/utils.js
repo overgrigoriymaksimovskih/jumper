@@ -107,8 +107,8 @@ window.Jumper = window.Jumper || {};
     const dmg = damage === undefined ? Infinity : damage;
     const cell = cellSize();
     const cols = colsCount();
-    const rows = world.fieldRows;
-    const topY = world.groundTopY;
+    const rows = world.blockRows ?? world.fieldRows;
+    const topY = world.blockTopY ?? world.groundTopY;
     const blocks = level.blocks;
     const removedCols = new Set();
     // Попадания по составным юнитам: юнит и число накрытых клеток.
@@ -599,7 +599,7 @@ window.Jumper = window.Jumper || {};
   // Пустая клетка — 0, занятая — число слоёв до края.
   function computeWallDepth(cols, rows) {
     const cell = cellSize();
-    const topY = world.groundTopY;
+    const topY = world.blockTopY ?? world.groundTopY;
     const size = cols * rows;
     // Буфер глубины переиспользуется между пересчётами (без мусора).
     if (!depthMap.data || depthMap.data.length !== size) {
@@ -704,7 +704,7 @@ window.Jumper = window.Jumper || {};
   // Карта глубин стены: пересчитывается при изменении стены.
   function wallDepth() {
     const cols = colsCount();
-    const rows = world.fieldRows;
+    const rows = world.blockRows ?? world.fieldRows;
     if (!depthMap.data
       || depthMap.cols !== cols
       || depthMap.rows !== rows
@@ -782,7 +782,7 @@ window.Jumper = window.Jumper || {};
   // Карта «сколько блоков над блоком»: пересчитывается при изменении стены.
   function wallAboveCount() {
     const cols = colsCount();
-    const rows = world.fieldRows;
+    const rows = world.blockRows ?? world.fieldRows;
     if (!aboveState.data
       || aboveState.cols !== cols
       || aboveState.rows !== rows
@@ -838,7 +838,7 @@ window.Jumper = window.Jumper || {};
   // Маска накрытых клеток стены: пересчитывается при изменении стены.
   function wallCovered() {
     const cols = colsCount();
-    const rows = world.fieldRows;
+    const rows = world.blockRows ?? world.fieldRows;
     if (!coveredState.data
       || coveredState.cols !== cols
       || coveredState.rows !== rows
@@ -890,7 +890,7 @@ window.Jumper = window.Jumper || {};
 
   function computeMaps(cols, rows) {
     const cell = cellSize();
-    const topY = world.groundTopY;
+    const topY = world.blockTopY ?? world.groundTopY;
     const size = blockSize();
     const total = cols * rows;
     if (mapsBuf.size !== total) {
@@ -1053,7 +1053,7 @@ window.Jumper = window.Jumper || {};
   // Карта занятости стены: пересчитывается при изменении стены.
   function occupiedMap() {
     const cols = colsCount();
-    const rows = world.fieldRows;
+    const rows = world.blockRows ?? world.fieldRows;
     if (!lonelyState.occupied
       || lonelyState.cols !== cols
       || lonelyState.rows !== rows

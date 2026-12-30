@@ -8,7 +8,9 @@ window.Jumper = window.Jumper || {};
 
   // Включает сквозной режим.
   // level — уровень прокачки ящика: шире бьёт и ниже прыгает от дна.
+  const hitRoots = new Set();
   function activatePurpleMode(level) {
+    hitRoots.clear();
     const size = boxLevelSizeScale(level);
     // Время действия всегда одинаковое: прокачка не продлевает режим.
     fx.purpleDurationMs = PURPLE_DURATION_MS;
@@ -36,6 +38,7 @@ window.Jumper = window.Jumper || {};
   function updatePurpleMode(dt) {
     if (!fx.purpleActive) return;
 
+    Jumper.enemies?.hitPlants?.(ball.x, ball.y, fx.purpleRadiusPx, fx.purpleRadiusPx, hitRoots);
     Jumper.utils.removeBlocks((b) => {
       const bx = b.x + b.width / 2;
       const by = b.y + b.height / 2;

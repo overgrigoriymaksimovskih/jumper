@@ -10,7 +10,11 @@ window.Jumper = window.Jumper || {};
   // Размеры мира, камера и кэш фона.
   // fieldRows задаётся один раз и больше не меняется:
   // карта не перестраивается при изменении размера окна.
+  // Запас над стеной не влияет на стартовую высоту и параллакс.
+  const blockRows = Jumper.config.fieldRowsForLevel(Jumper.config.LEVEL_MAX) + 1 + 5;
   const world = {
+    blockRows,
+    get blockTopY() { return this.groundTopY - (blockRows - this.fieldRows) * this.cell; },
     // Размер экрана в CSS-пикселях: столько пикселей на самом экране.
     screenW: 0,
     screenH: 0,

@@ -725,6 +725,13 @@ window.Jumper = window.Jumper || {};
     if (candidates.length > ABILITY_LIGHTNING_MAX_BLOCKS) {
       candidates.length = ABILITY_LIGHTNING_MAX_BLOCKS;
     }
+    // Разряд задевает каждый корень один раз, отдельно от лимита блоков.
+    for (const root of level.enemies || []) {
+      if (root.type !== 'plant' || !stripHit(root, path, boxes.keys(), boxes)) continue;
+      const m = pointOnPath(root.x + root.width/2, root.y + root.height/2, path, segLen);
+      candidates.push({ root, along: m.along });
+    }
+    candidates.sort((p, q) => p.along - q.along);
     a.lightning = {
       path,
       segLen,
@@ -753,7 +760,9 @@ window.Jumper = window.Jumper || {};
     // Блоки, до которых молния уже дошла, ломаются.
     const batch = [];
     while (L.pending.length > 0 && L.pending[0].along <= L.head) {
-      batch.push(L.pending.shift().block);
+      const target = L.pending.shift();
+      if (target.root) Jumper.enemies?.onBallLand?.(target.root);
+      else batch.push(target.block);
     }
     if (batch.length > 0) {
       const doomed = new Set(batch);

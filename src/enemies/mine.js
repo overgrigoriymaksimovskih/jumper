@@ -5,37 +5,20 @@ window.Jumper = window.Jumper || {};
   const { world, fx, ui, ball } = Jumper.state;
   const { ctx } = Jumper;
 
-  const SIZE = cfg.ENEMY_SIZE_CELLS || 2;
+  const SIZE = cfg.ENEMY_SIZE_CELLS || 3;
   const FLIGHT_MS = cfg.ENEMY_MINE_FLIGHT_MS || 900;
   const THROW_VX_MIN = cfg.ENEMY_MINE_THROW_VX_MIN || 10;
   const THROW_VX_MAX = cfg.ENEMY_MINE_THROW_VX_MAX || 15;
   const THROW_VY_MIN = cfg.ENEMY_MINE_THROW_VY_MIN || 9;
   const THROW_VY_MAX = cfg.ENEMY_MINE_THROW_VY_MAX || 13;
-  const BODY_COLOR = cfg.ENEMY_COLOR_MINE_BODY || '#252833';
-  const LIGHT_COLOR = cfg.ENEMY_COLOR_MINE_LIGHT || '#70778d';
-  const EDGE_COLOR = cfg.ENEMY_COLOR_MINE_EDGE || '#ff5d5d';
-  const CORE_COLOR = cfg.ENEMY_COLOR_MINE_CORE || '#ffd166';
+  const EDGE_COLOR = '#ff1066';
+  const CORE_COLOR = '#fff0fe';
 
   Jumper.enemies = Jumper.enemies || {};
 
   let nextId = 1;
 
-  function roundedRect(g, x, y, w, h, r) {
-    const rr = Math.min(r, w / 2, h / 2);
-    g.beginPath();
-    g.moveTo(x + rr, y);
-    g.lineTo(x + w - rr, y);
-    g.arcTo(x + w, y, x + w, y + rr, rr);
-    g.lineTo(x + w, y + h - rr);
-    g.arcTo(x + w, y + h, x + w - rr, y + h, rr);
-    g.lineTo(x + rr, y + h);
-    g.arcTo(x, y + h, x, y + h - rr, rr);
-    g.lineTo(x, y + rr);
-    g.arcTo(x, y, x + rr, y, rr);
-    g.closePath();
-  }
-
-  // Создаёт мину 2×2. Она появляется снизу и летит к клетке (col, row),
+  // Создаёт мину 3×3. Она появляется снизу и летит к клетке (col, row),
   // расталкивая блоки на своём пути. Пока летит — не твёрдая.
   function create(col, row) {
     const cell = Jumper.utils.cellSize();
@@ -61,8 +44,7 @@ window.Jumper = window.Jumper || {};
     };
   }
 
-  // Обновляет вылет мины. Когда её верх пересекает очередной ряд, блоки
-  // этого ряда выталкиваются: в итоге под миной и в её клетках пусто.
+  // Освобождаем сразу все пересечённые за шаг ряды.
   function update(enemy, dt) {
     if (enemy.state !== 'flying') return;
     const cell = Jumper.utils.cellSize();
@@ -79,17 +61,15 @@ window.Jumper = window.Jumper || {};
       enemy.targetRow,
       Math.min(rows, Math.floor((enemy.y - topY) / cell))
     );
-    while (enemy.clearedRow > curRow) {
-      enemy.clearedRow -= 1;
-      if (field) field.clearRect(enemy.col, enemy.clearedRow, SIZE, SIZE);
+    const first = Math.max(0, curRow);
+    if (first < enemy.clearedRow) {
+      if (field && field.ejectRows) field.ejectRows(enemy.col, first, SIZE, enemy.clearedRow - first);
+      else if (field) field.clearRect(enemy.col, first, SIZE, enemy.clearedRow - first);
+      enemy.clearedRow = first;
     }
-
     if (t >= 1) {
       enemy.y = enemy.targetY;
-      while (enemy.clearedRow > enemy.targetRow) {
-        enemy.clearedRow -= 1;
-        if (field) field.clearRect(enemy.col, enemy.clearedRow, SIZE, SIZE);
-      }
+      field?.releaseShaftField?.();
       enemy.state = 'armed';
       enemy.armedAt = ui.nowMs;
     }
@@ -144,107 +124,19 @@ window.Jumper = window.Jumper || {};
     const h = enemy.height;
     const x = enemy.x;
     const y = enemy.y + cam;
-    const inset = Math.max(1.2, w * 0.055);
-    const bx = x + inset;
-    const by = y + inset;
-    const bw = w - inset * 2;
-    const bh = h - inset * 2;
-    const cx = x + w / 2;
-    const cy = y + h / 2;
-
-    // Огненный след снизу, пока мина летит.
+    const cx = x + w * .5, cy = y + h * .5;
     if (enemy.state === 'flying') {
-      ctx.save();
-      ctx.globalAlpha = 0.75;
       ctx.fillStyle = EDGE_COLOR;
-      for (let i = -1; i <= 1; i++) {
-        const fx0 = cx + i * bw * 0.24;
-        const len = h * (0.42 + 0.18 * Math.abs(i));
-        ctx.beginPath();
-        ctx.moveTo(fx0 - bw * 0.07, y + h - inset);
-        ctx.lineTo(fx0 + bw * 0.07, y + h - inset);
-        ctx.lineTo(fx0, y + h + len);
-        ctx.closePath();
-        ctx.fill();
-      }
-      ctx.globalAlpha = 0.9;
+      ctx.fillRect(cx-w*.046,y+h*.94,w*.092,h*.58);
       ctx.fillStyle = CORE_COLOR;
-      for (let i = -1; i <= 1; i += 2) {
-        const fx0 = cx + i * bw * 0.16;
-        ctx.beginPath();
-        ctx.moveTo(fx0 - bw * 0.035, y + h - inset);
-        ctx.lineTo(fx0 + bw * 0.035, y + h - inset);
-        ctx.lineTo(fx0, y + h + h * 0.24);
-        ctx.closePath();
-        ctx.fill();
-      }
-      ctx.restore();
+      ctx.fillRect(cx-w*.03,y+h*.94,w*.06,h*.4);
     }
-
-    // Шипы по сторонам.
-    ctx.fillStyle = LIGHT_COLOR;
-    const tip = Math.max(2.5, w * 0.09);
+    if (Jumper.tiles) ctx.drawImage(Jumper.tiles.sprite('mine'),x,y,w,h);
+    else { ctx.fillStyle = '#ff564e'; ctx.fillRect(x,y,w,h); }
+    const radius = w * (.043 + .017 * Math.sin(ui.nowMs / 110 + enemy.pulse));
+    ctx.fillStyle = '#ff5365';
     ctx.beginPath();
-    ctx.moveTo(cx - bw * 0.22, by);
-    ctx.lineTo(cx + bw * 0.22, by);
-    ctx.lineTo(cx, by - tip);
-    ctx.closePath();
-    ctx.moveTo(cx - bw * 0.22, by + bh);
-    ctx.lineTo(cx + bw * 0.22, by + bh);
-    ctx.lineTo(cx, by + bh + tip);
-    ctx.closePath();
-    ctx.moveTo(bx, cy - bh * 0.22);
-    ctx.lineTo(bx, cy + bh * 0.22);
-    ctx.lineTo(bx - tip, cy);
-    ctx.closePath();
-    ctx.moveTo(bx + bw, cy - bh * 0.22);
-    ctx.lineTo(bx + bw, cy + bh * 0.22);
-    ctx.lineTo(bx + bw + tip, cy);
-    ctx.closePath();
-    ctx.fill();
-
-    roundedRect(ctx, bx, by, bw, bh, w * 0.13);
-    ctx.fillStyle = BODY_COLOR;
-    ctx.fill();
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = EDGE_COLOR;
-    ctx.stroke();
-
-    roundedRect(ctx, bx + bw * 0.15, by + bh * 0.15, bw * 0.7, bh * 0.7, w * 0.07);
-    ctx.lineWidth = 1.4;
-    ctx.strokeStyle = LIGHT_COLOR;
-    ctx.stroke();
-
-    // Болты по углам.
-    ctx.fillStyle = LIGHT_COLOR;
-    const bolts = [
-      [bx + bw * 0.2, by + bh * 0.2],
-      [bx + bw * 0.8, by + bh * 0.2],
-      [bx + bw * 0.2, by + bh * 0.8],
-      [bx + bw * 0.8, by + bh * 0.8],
-    ];
-    for (const [px, py] of bolts) {
-      ctx.beginPath();
-      ctx.arc(px, py, Math.max(1, w * 0.035), 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Пульсирующее красное ядро.
-    const pulse = 0.5 + 0.5 * Math.sin(ui.nowMs / 150 + (enemy.pulse || 0));
-    const coreR = w * (0.13 + 0.025 * pulse);
-    ctx.globalAlpha = 0.32 + 0.25 * pulse;
-    ctx.fillStyle = EDGE_COLOR;
-    ctx.beginPath();
-    ctx.arc(cx, cy, coreR * 1.8, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = EDGE_COLOR;
-    ctx.beginPath();
-    ctx.arc(cx, cy, coreR, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = CORE_COLOR;
-    ctx.beginPath();
-    ctx.arc(cx - coreR * 0.2, cy - coreR * 0.2, coreR * 0.5, 0, Math.PI * 2);
+    ctx.arc(cx,cy,radius,0,Math.PI*2);
     ctx.fill();
   }
 

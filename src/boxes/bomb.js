@@ -160,6 +160,7 @@ window.Jumper = window.Jumper || {};
     // Центры кругов распределены полосой: по горизонтали — равномерными
     // долями с небольшим случайным сдвигом, по вертикали — случайно, но у
     // краёв полосы разброс меньше, поэтому облако плоское.
+    const hitRoots = new Set();
     const slots = [];
     for (let i = 0; i < circleCount; i++) {
       slots.push(((i + 0.5) / circleCount) * 2 - 1);
@@ -182,6 +183,7 @@ window.Jumper = window.Jumper || {};
         BOMB_CIRCLE_SIZE_MIN + Math.random() * (BOMB_CIRCLE_SIZE_MAX - BOMB_CIRCLE_SIZE_MIN);
 
       fx.bombCircles.push({
+        hitRoots,
         x: cx + fxOffset,
         y: cy + fyOffset,
         radius: 0,
@@ -331,6 +333,7 @@ window.Jumper = window.Jumper || {};
       const radius = circle.maxRadius * (1 - Math.pow(1 - t, BOMB_CIRCLE_GROWTH_EXP));
       if (radius > circle.radius) {
         circle.radius = radius;
+        Jumper.enemies?.hitPlants?.(circle.x, circle.y, radius, radius, circle.hitRoots);
         grown = true;
       }
       activeCircles.push(circle);
@@ -642,6 +645,15 @@ window.Jumper = window.Jumper || {};
     const w = box.width;
     const h = box.height;
 
+    if (Jumper.render.drawBoxTile) {
+      Jumper.render.drawBoxTile(ctx,'bomb',x,y,w,bomb.blinkOn ? 1 : .55);
+      const left = Math.max(0, 1 - bomb.elapsed / BOMB_FUSE_MS);
+      ctx.fillStyle = '#11132c';
+      ctx.fillRect(x+w*.1,y+h*.82,w*.8,h*.1);
+      ctx.fillStyle = '#fffbea';
+      ctx.fillRect(x+w*.1,y+h*.82,w*.8*left,h*.1);
+      return;
+    }
     ctx.fillStyle = BOX_COLOR_FILL;
     ctx.fillRect(x, y, w, h);
 

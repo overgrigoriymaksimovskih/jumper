@@ -25,10 +25,7 @@ window.Jumper = window.Jumper || {};
 
   function blockGradient(ctx, x, y, w, h, size) {
     const pair = colors.BLOCK_GRADIENTS[size] || colors.BLOCK_GRADIENTS[1];
-    const g = ctx.createLinearGradient(x, y, x + w, y + h);
-    g.addColorStop(0, pair.start);
-    g.addColorStop(1, pair.end);
-    return g;
+    return pair.start;
   }
 
   // Рисует блок/юнит в Liquid Glass стиле
@@ -62,13 +59,10 @@ window.Jumper = window.Jumper || {};
 
   function renderBall(ctx, x, y, radius) {
     ctx.save();
-    ctx.shadowColor = colors.BALL_GLOW;
-    ctx.shadowBlur = radius * 0.7;
     ctx.fillStyle = colors.BALL_FILL;
     ctx.beginPath();
     ctx.arc(x, y, radius, 0, Math.PI * 2);
     ctx.fill();
-    ctx.shadowBlur = 0;
     ctx.lineWidth = 2.5;
     ctx.strokeStyle = colors.BALL_STROKE;
     ctx.stroke();

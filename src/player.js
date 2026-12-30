@@ -135,7 +135,9 @@ window.Jumper = window.Jumper || {};
     for (const b of list) {
       const horiz = ball.x + ball.radius > b.x && ball.x - ball.radius < b.x + b.width;
       const vert = support.prevBottom <= b.y + b.height && support.bottom >= b.y;
-      if (horiz && vert && (!support.block || b.y < support.block.y)) {
+      if (horiz && vert && (!support.block || b.y < support.block.y ||
+          (kind === 'enemy' && b.y === support.block.y &&
+           ball.x >= b.x && ball.x < b.x + b.width))) {
         support.block = b;
         support.kind = kind;
       }
@@ -144,6 +146,13 @@ window.Jumper = window.Jumper || {};
 
   // Обновляет полёт, силу, хвост и столкновения шарика.
   function updateBall() {
+    const x = ball.x, y = ball.y;
+    moveBall();
+    // После отскока траектория заканчивается на опоре.
+    Jumper.enemies?.passThroughCells?.(x, y);
+  }
+
+  function moveBall() {
     // Оглушённый шарик не прыгает, но летает и рулит как обычно.
     if (fx.ballStunned) ball.jumpsLeft = 0;
 

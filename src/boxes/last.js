@@ -374,6 +374,7 @@ window.Jumper = window.Jumper || {};
     const cell = Jumper.utils.cellSize();
     const topY = world.groundTopY;
     const stack = bomb.stack;
+    Jumper.enemies?.hitPlants?.(cx, cy, rx, ry);
 
     Jumper.utils.removeBlocks((b) => {
       // Ряд блока определяется по его верхней кромке.

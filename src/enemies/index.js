@@ -4,7 +4,8 @@ window.Jumper = window.Jumper || {};
   const cfg = Jumper.config;
   const { world, level, fx, ui } = Jumper.state;
 
-  const SIZE = cfg.ENEMY_SIZE_CELLS || 2;
+  const SIZE = cfg.ENEMY_SIZE_CELLS || 3;
+  const reach = cfg.DARKENER_SIDE_CELLS || 10;
   const CELLS_PER_ENEMY = cfg.ENEMY_CELLS_PER_ENEMY || 70;
   const COUNT_MIN = cfg.ENEMY_COUNT_MIN || 1;
   const COUNT_MAX = cfg.ENEMY_COUNT_MAX || 3;
@@ -101,7 +102,7 @@ window.Jumper = window.Jumper || {};
     const field = enemies.field;
     const free = (col, row, w, h) => field.rectFreeWith(col, row, w, h, occupied);
 
-    // --- Растения: корень 2×2 в самом низу поля ---
+    // --- Растения: корень 3×3 в самом низу поля ---
     if (types.includes('plant')) {
       const row = rows - SIZE;
       for (let i = 0; i < count; i++) {
@@ -144,29 +145,24 @@ window.Jumper = window.Jumper || {};
 
     // --- Затемнители: самостоятельная зона выше мин, через пустой зазор ---
     if (types.includes('darkener')) {
-      // Желаемая зона: на SIZE рядов выше зазора над зоной мин.
-      const wantedMaxRow = mineMinRow - DARKENER_GAP_ROWS - SIZE;
+      const wantedMaxRow = mineMinRow - DARKENER_GAP_ROWS - 2;
       const wantedMinRow = wantedMaxRow - (DARKENER_ZONE_ROWS - 1);
-      // Потолок неба: сколько рядов над верхним краем стены помещается в
-      // кадр при камере в покое. Выше него затемнитель ушёл бы за верхний
-      // край экрана, поэтому зона прижимается к потолку неба, а не выходит
-      // за него; при нехватке места зона сжимается, но остаётся выше мин.
-      const skyRows = Math.max(SIZE, Math.floor((topY - cell) / cell));
-      const darkMinRow = Math.min(-SIZE, Math.max(wantedMinRow, -skyRows));
-      const darkMaxRow = Math.min(-SIZE, Math.max(darkMinRow, wantedMaxRow));
+      const skyRows = Math.max(2, Math.floor((topY - cell) / cell));
+      const darkMinRow = Math.min(-2, Math.max(wantedMinRow, -skyRows));
+      const darkMaxRow = Math.min(-2, Math.max(darkMinRow, wantedMaxRow));
       for (let i = 0; i < count; i++) {
         const candidates = [];
         for (let r = darkMinRow; r <= darkMaxRow; r++) {
-          for (let c = 0; c <= cols - SIZE; c++) {
-            if (free(c, r, SIZE, SIZE)) candidates.push({ col: c, row: r });
+          for (let c = reach; c < cols - reach; c++) {
+            if (free(c - reach, r - 1, 1 + 2 * reach, 3)) candidates.push({ col: c, row: r });
           }
         }
         if (candidates.length === 0) break;
         const spot = candidates[Math.floor(random() * candidates.length)];
-        const enemy = enemies.darkener.create(spot.col, spot.row);
+        const enemy = enemies.darkener.create(spot.col, spot.row, random);
         prepareEnemy(enemy);
         level.enemies.push(enemy);
-        markLocal(occupied, cols, rows, spot.col, spot.row, SIZE, SIZE);
+        markLocal(occupied, cols, rows, spot.col - reach, spot.row - 1, 1 + 2 * reach, 3);
       }
     }
 
@@ -186,8 +182,7 @@ window.Jumper = window.Jumper || {};
   }
 
   // Переиспользуемый список твёрдых частей противников для поиска опоры
-  // шарика. У растения твёрдые — каждый сегмент 2×2, у мины и
-  // затемнителя — сам блок 2×2. Летящая мина не твёрдая.
+  // шарика. У затемнителя опорой служит только живое красное ядро.
   const solidScratch = [];
   function solidList() {
     solidScratch.length = 0;
@@ -196,7 +191,7 @@ window.Jumper = window.Jumper || {};
         for (const seg of enemy.segments) solidScratch.push(seg);
       } else if (enemy.type === 'mine') {
         if (enemy.state === 'armed') solidScratch.push(enemy);
-      } else {
+      } else if (enemy.type === 'darkener' && enemy.hp > 0) {
         solidScratch.push(enemy);
       }
     }
@@ -223,9 +218,10 @@ window.Jumper = window.Jumper || {};
     }
 
     if (enemy.type === 'darkener') {
+      if (enemies.darkener.hit && !enemies.darkener.hit(enemy, piece)) return false;
       const cx = enemy.x + enemy.width / 2;
       const cy = enemy.y + enemy.height / 2;
-      for (let i = 0; i < 16; i++) {
+      for (let i = 0; i < 5; i++) {
         const angle = Math.random() * Math.PI * 2;
         const speed = 40 + Math.random() * 120;
         fx.particles.push({
@@ -236,24 +232,55 @@ window.Jumper = window.Jumper || {};
           life: 460,
           born: ui.nowMs,
           size: 1.5 + Math.random() * 2.5,
-          color: cfg.ENEMY_COLOR_DARKENER_EDGE || '#b388ff',
+          color: '#ff243d',
         });
       }
-      removeEnemy(enemy);
+      if (!enemy.count) removeEnemy(enemy);
       return false;
     }
     return false;
   }
 
-  // Обновляет растения и летящие мины. Затемнитель статичен.
+  function passThroughCells(x, y) {
+    for (let i = level.enemies.length - 1; i >= 0; i--) {
+      const enemy = level.enemies[i];
+      if (enemy.type !== 'darkener') continue;
+      enemies.darkener.passThrough(enemy, x, y);
+      if (!enemy.hp && !enemy.count) removeEnemy(enemy);
+    }
+  }
+
+  // Проверка по ближайшей точке корня, включая касание угла.
+  function hitPlants(cx, cy, rx, ry = rx, source) {
+    if (!(rx > 0 && ry > 0)) return;
+    for (let i = level.enemies.length - 1; i >= 0; i--) {
+      const e = level.enemies[i];
+      if (e.type !== 'plant' || source?.has(e)) continue;
+      const dx = Math.max(0, e.x-cx, cx-e.x-e.width) / rx;
+      const dy = Math.max(0, e.y-cy, cy-e.y-e.height) / ry;
+      if (dx*dx + dy*dy > 1) continue;
+      source?.add(e);
+      onBallLand(e);
+    }
+  }
+
+  // Обновляем вылет мин и восстановление секций до роста растений.
   function updateEnemies(dt) {
     const list = level.enemies;
     if (!list || list.length === 0) return;
     for (let i = list.length - 1; i >= 0; i--) {
       const enemy = list[i];
-      if (enemy.type === 'plant' && enemies.plant) enemies.plant.update(enemy, dt);
-      else if (enemy.type === 'mine' && enemies.mine) enemies.mine.update(enemy, dt);
+      if (enemy.type === 'mine' && enemies.mine) enemies.mine.update(enemy, dt);
+      if (enemy.type === 'darkener') enemies.darkener.update?.(enemy, dt);
     }
+    // После вылета мин все корни используют одну карту за шаг.
+    let field;
+    for (const enemy of list) {
+      if (enemy.type !== 'plant' || !enemies.plant) continue;
+      if (!field && enemy.growTimer <= dt) field = enemies.field.buildField();
+      enemies.plant.update(enemy, dt, field);
+    }
+    if (field?.changed) enemies.field.rebuildColumnCounts();
   }
 
   // Сдвигает всех противников вместе с миром при изменении размера окна.
@@ -263,6 +290,7 @@ window.Jumper = window.Jumper || {};
       if (enemy.type === 'plant') {
         enemy.y += deltaY;
         for (const seg of enemy.segments) seg.y += deltaY;
+        if (enemy.vines) for (const v of enemy.vines) v.y += deltaY;
       } else if (enemy.type === 'mine') {
         enemy.y += deltaY;
         enemy.targetY += deltaY;
@@ -289,27 +317,18 @@ window.Jumper = window.Jumper || {};
     return false;
   }
 
-  // Исключает конусы активных теней из области отрисовки мира: всё, что
-  // попало в конус, становится невидимым. Прямоугольник и конусы лежат в
-  // мировых координатах кадра (как и отрисовка мира), конусы обходятся в
-  // обратную сторону — правило nonzero вырезает их из прямоугольника.
-  function clipOutsideShadows(ctx, cam) {
-    if (!hasActiveShadows()) return;
-    ctx.beginPath();
-    ctx.rect(-100000, -100000, 200000, 200000);
+  // Отдельный клип на каждый конус: пересечения тоже скрыты.
+  function clipOutsideShadows(cam) {
+    const darkener = enemies.darkener;
+    if (!darkener?.addShadowPath) return;
+    const g = Jumper.ctx;
     for (const enemy of level.enemies || []) {
-      if (enemy.type !== 'darkener') continue;
-      if (!enemies.darkener.isShadowActive(enemy)) continue;
-      const s = enemies.darkener.shadowShape(enemy);
-      const topY = s.topY + cam;
-      const bottomY = s.bottomY + cam;
-      ctx.moveTo(s.cx - s.halfTop, topY);
-      ctx.lineTo(s.cx + s.lean - s.halfBottom, bottomY);
-      ctx.lineTo(s.cx + s.lean + s.halfBottom, bottomY);
-      ctx.lineTo(s.cx + s.halfTop, topY);
-      ctx.closePath();
+      if (enemy.type !== 'darkener' || !darkener.isShadowActive(enemy)) continue;
+      g.beginPath();
+      g.rect(world.cameraX - 2, -2, world.canvasW + 4, world.canvasH + 4);
+      darkener.addShadowPath(enemy, cam);
+      g.clip('evenodd');
     }
-    ctx.clip();
   }
 
   function drawShadows(cam) {
@@ -325,7 +344,9 @@ window.Jumper = window.Jumper || {};
       col: enemy.col,
       row: enemy.row,
       state: enemy.state || 'idle',
-      segments: enemy.type === 'plant' ? enemy.segments.length : undefined,
+      hp: enemy.hp,
+      cells: enemy.count,
+      segments: enemy.vines ? enemy.vines.length + 1 : undefined,
     }));
   }
 
@@ -333,6 +354,8 @@ window.Jumper = window.Jumper || {};
   enemies.spawnLevel = spawnLevel;
   enemies.solidList = solidList;
   enemies.onBallLand = onBallLand;
+  enemies.passThroughCells = passThroughCells;
+  enemies.hitPlants = hitPlants;
   enemies.updateEnemies = updateEnemies;
   enemies.shiftY = shiftY;
   enemies.drawEnemies = drawEnemies;

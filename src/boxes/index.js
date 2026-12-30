@@ -41,7 +41,7 @@ window.Jumper = window.Jumper || {};
     },
     purple: {
       color: COLOR_PURPLE,
-      label: 'Фиолетовый',
+      label: 'Сквозной режим',
       onOpen(box) {
         Jumper.boxes.purple.activatePurpleMode(box.level);
       },
@@ -55,7 +55,7 @@ window.Jumper = window.Jumper || {};
     },
     white: {
       color: COLOR_WHITE,
-      label: 'Белый',
+      label: 'Бур',
       onOpen(box) {
         Jumper.boxes.white.activateWhiteMode(box.level);
       },
