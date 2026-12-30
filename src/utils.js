@@ -598,24 +598,15 @@ window.Jumper = window.Jumper || {};
   // Расстояние до ближайшей пустой клетки для каждой клетки стены.
   // Пустая клетка — 0, занятая — число слоёв до края.
   function computeWallDepth(cols, rows) {
-    const cell = cellSize();
-    const topY = world.blockTopY ?? world.groundTopY;
     const size = cols * rows;
     // Буфер глубины переиспользуется между пересчётами (без мусора).
     if (!depthMap.data || depthMap.data.length !== size) {
       depthMap.data = new Uint8Array(size);
     }
     const dist = depthMap.data;
-    dist.fill(0);
-
-    // Пустые клетки — расстояние 0, занятые — пока бесконечность:
-    // расстояние до края стены ещё не посчитано.
-    for (const b of level.blocks) {
-      const c = Math.round(b.x / cell);
-      const r = Math.round((b.y - topY) / cell);
-      if (c < 0 || c >= cols || r < 0 || r >= rows) continue;
-      dist[r * cols + c] = 255;
-    }
+    // Карта занятости общая для глубины, одиноких блоков и отрисовки.
+    const occupied = occupiedMap();
+    for (let i = 0; i < size; i++) dist[i] = occupied[i] ? 255 : 0;
 
     // Закрытые пустоты (ящики, каверны в два ряда блоков) — не край.
     sealClosedPockets(dist, cols, rows);
@@ -886,7 +877,7 @@ window.Jumper = window.Jumper || {};
   // Все карты считаются за один проход по блокам.
   // Буферы карт переиспользуются между пересчётами, чтобы разрушения не
   // аллоцировали новые массивы на каждом кадре.
-  const mapsBuf = { size: 0, occupied: null, plain: null, single: null };
+  const mapsBuf = { size: 0, blocks: null, occupied: null, plain: null, single: null };
 
   function computeMaps(cols, rows) {
     const cell = cellSize();
@@ -898,10 +889,12 @@ window.Jumper = window.Jumper || {};
       mapsBuf.occupied = new Uint8Array(total);
       mapsBuf.plain = new Uint8Array(total);
       mapsBuf.single = new Uint8Array(total);
+      mapsBuf.blocks = new Array(total).fill(null);
     } else {
       mapsBuf.occupied.fill(0);
       mapsBuf.plain.fill(0);
       mapsBuf.single.fill(0);
+      mapsBuf.blocks.fill(null);
     }
     const occupied = mapsBuf.occupied;
     const plain = mapsBuf.plain;
@@ -910,6 +903,7 @@ window.Jumper = window.Jumper || {};
       const c = Math.round(b.x / cell);
       const r = Math.round((b.y - topY) / cell);
       if (c < 0 || c >= cols || r < 0 || r >= rows) continue;
+      mapsBuf.blocks[r * cols + c] = b;
       occupied[r * cols + c] = 1;
       if (!b.unit) plain[r * cols + c] = 1;
       // Одиночная клетка: обычный блок в одну клетку и точно по сетке.
@@ -1130,5 +1124,11 @@ window.Jumper = window.Jumper || {};
     return ui.trail[(ui.trailHead + ui.trailCount - 1) % ui.trail.length];
   }
 
-  Jumper.utils = { cellSize, blockSize, blockGap, bonusRadius, colsCount, flightDirection, cameraMapMargin, cameraHeadroom, cameraXBounds, removeBlocks, wallDepth, wallDepthCorner, wallDepthRamp, wallCovered, wallAboveCount, wallAboveMax, occupiedMap, lonelyMap, plainSingleMap, lonelyMultiplier, pushTrailPoint, trimTrail, lastTrailPoint };
+  // Ссылки действуют до следующего изменения стены.
+  function wallBlocks() {
+    occupiedMap();
+    return mapsBuf.blocks;
+  }
+
+  Jumper.utils = { wallBlocks, cellSize, blockSize, blockGap, bonusRadius, colsCount, flightDirection, cameraMapMargin, cameraHeadroom, cameraXBounds, removeBlocks, wallDepth, wallDepthCorner, wallDepthRamp, wallCovered, wallAboveCount, wallAboveMax, occupiedMap, lonelyMap, plainSingleMap, lonelyMultiplier, pushTrailPoint, trimTrail, lastTrailPoint };
 })();

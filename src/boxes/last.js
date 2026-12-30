@@ -491,7 +491,7 @@ window.Jumper = window.Jumper || {};
   }
 
   // Рисует падающие бомбы и короткие вспышки их подрыва.
-  function drawBombs(cam) {
+  function drawBombs(cam, visibilityAt) {
     const strike = fx.lastStrike;
     if (!strike || strike.phase !== PHASE_RAIN) return;
 
@@ -500,7 +500,8 @@ window.Jumper = window.Jumper || {};
       const y = bomb.y + cam;
 
       // Светящийся след над падающей бомбой.
-      ctx.globalAlpha = 0.35;
+      const alpha = visibilityAt ? visibilityAt(x, bomb.y) : 1;
+      ctx.globalAlpha = 0.35 * alpha;
       ctx.strokeStyle = COLOR_LAST_BOMB;
       ctx.lineWidth = bomb.radius * 0.8;
       ctx.lineCap = 'round';
@@ -509,7 +510,7 @@ window.Jumper = window.Jumper || {};
       ctx.lineTo(x, y - bomb.radius * 3.2);
       ctx.stroke();
       ctx.lineCap = 'butt';
-      ctx.globalAlpha = 1;
+      ctx.globalAlpha = alpha;
 
       // Корпус бомбы: бирюзовый круг с тёмным сердцевиной.
       ctx.fillStyle = COLOR_LAST_BOMB;
@@ -531,19 +532,20 @@ window.Jumper = window.Jumper || {};
       const t = Math.min(1, blast.age / blast.life);
 
       // Подрыв — короткая яркая вспышка, а не круг на поле.
-      ctx.globalAlpha = (1 - t) * 0.85;
+      const fade = (1 - t) * (visibilityAt ? visibilityAt(blast.x, blast.y) : 1);
+      ctx.globalAlpha = fade * 0.85;
       ctx.fillStyle = COLOR_LAST_BOMB;
       ctx.beginPath();
       ctx.arc(blast.x, blast.y + cam, blast.radius, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.globalAlpha = 1 - t;
+      ctx.globalAlpha = fade;
       ctx.fillStyle = COLOR_BOMB_CIRCLE;
       ctx.beginPath();
       ctx.arc(blast.x, blast.y + cam, blast.radius * 0.45, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.globalAlpha = (1 - t) * 0.9;
+      ctx.globalAlpha = fade * 0.9;
       ctx.lineWidth = Math.max(2, 5 * (1 - t));
       ctx.strokeStyle = COLOR_BOMB_CIRCLE;
       ctx.beginPath();

@@ -634,54 +634,24 @@ window.Jumper = window.Jumper || {};
     if (fx.bombFlash > 0) fx.bombFlash = Math.max(0, fx.bombFlash - dt);
   }
 
-  // Рисует мигающую бомбу с уменьшающимся центральным квадратом.
-  function drawBomb(cam) {
+  // Собираем фитиль и корпус в одном слое для общей прозрачности в тени.
+  function drawBomb(cam, target) {
     const bomb = fx.bomb;
     if (!bomb) return;
-
-    const box = bomb.box;
-    const x = box.x;
-    const y = box.y + cam;
-    const w = box.width;
-    const h = box.height;
-
-    if (Jumper.render.drawBoxTile) {
-      Jumper.render.drawBoxTile(ctx,'bomb',x,y,w,bomb.blinkOn ? 1 : .55);
-      const left = Math.max(0, 1 - bomb.elapsed / BOMB_FUSE_MS);
-      ctx.fillStyle = '#11132c';
-      ctx.fillRect(x+w*.1,y+h*.82,w*.8,h*.1);
-      ctx.fillStyle = '#fffbea';
-      ctx.fillRect(x+w*.1,y+h*.82,w*.8*left,h*.1);
-      return;
-    }
-    ctx.fillStyle = BOX_COLOR_FILL;
-    ctx.fillRect(x, y, w, h);
-
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = bomb.blinkOn ? COLOR_BOMB_CIRCLE : COLOR_BOMB;
-    ctx.strokeRect(x + 1.5, y + 1.5, w - 3, h - 3);
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = BOX_COLOR_INNER;
-    ctx.strokeRect(x + 6, y + 6, w - 12, h - 12);
-
-    // Квадрат в центре показывает остаток фитиля и уменьшается к взрыву.
+    const g = target || ctx;
+    const x = target ? 0 : bomb.box.x;
+    const y = target ? 0 : bomb.box.y + cam;
+    const w = target ? target.canvas.width : Jumper.config.BOX_CELLS * world.cell;
+    Jumper.render.drawBoxTile(g, 'bomb', x, y, w, bomb.blinkOn ? 1 : .55);
     const left = Math.max(0, 1 - bomb.elapsed / BOMB_FUSE_MS);
-    const squareSize = Math.min(w, h) * 0.56 * left;
-    const centerX = x + w / 2;
-    const centerY = y + h / 2;
-    ctx.globalAlpha = bomb.blinkOn ? 0.95 : 0.4;
-    ctx.fillStyle = COLOR_BOMB;
-    ctx.fillRect(
-      centerX - squareSize / 2,
-      centerY - squareSize / 2,
-      squareSize,
-      squareSize
-    );
-    ctx.globalAlpha = 1;
+    g.fillStyle = '#11132c';
+    g.fillRect(x + w * .1, y + w * .82, w * .8, w * .1);
+    g.fillStyle = '#fffbea';
+    g.fillRect(x + w * .1, y + w * .82, w * .8 * left, w * .1);
   }
 
   // Рисует круги взрыва: залитые диски, которые быстро разлетаются.
-  function drawCircles(cam) {
+  function drawCircles(cam, visibilityAt) {
     for (const circle of fx.bombCircles) {
       if (circle.age < circle.delay) continue;
       const t = Math.min(1, (circle.age - circle.delay) / circle.life);
@@ -691,7 +661,7 @@ window.Jumper = window.Jumper || {};
       // потом быстро гаснет, чтобы не заливался весь экран.
       // Перекрывающиеся круги складываются в облако.
       const fade = t < 0.35 ? 1 : (1 - t) / 0.65;
-      ctx.globalAlpha = 0.85 * fade;
+      ctx.globalAlpha = 0.85 * fade * (visibilityAt ? visibilityAt(circle.x, circle.y) : 1);
       // Цвет — из палитры хвоста: по размеру круга.
       ctx.fillStyle = circleColor(circle.sizeFactor);
       ctx.beginPath();
@@ -703,7 +673,7 @@ window.Jumper = window.Jumper || {};
 
   // Рисует осколки ракетами: острый корпус направлен по вектору скорости,
   // сзади остаётся бирюзовый выхлоп.
-  function drawShards(cam) {
+  function drawShards(cam, visibilityAt) {
     for (const shard of fx.bombShards) {
       const grow = Math.min(1, shard.age / BOMB_SHARD_FADE_MS);
       // Осколок горит на всю жизнь и гаснет у внешней границы разлёта.
@@ -712,7 +682,7 @@ window.Jumper = window.Jumper || {};
         1,
         Math.max(0, (shard.maxRadius - shard.travel) / (shard.maxRadius * 0.12))
       );
-      const alpha = grow * tail * edgeFade;
+      const alpha = grow * tail * edgeFade * (visibilityAt ? visibilityAt(shard.x, shard.y) : 1);
       const size = shard.size * grow;
 
       // Мягкий ореол вокруг ракеты, чтобы её было видно на тёмном фоне.

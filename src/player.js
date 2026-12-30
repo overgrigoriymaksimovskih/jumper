@@ -233,7 +233,8 @@ window.Jumper = window.Jumper || {};
       support.kind = null;
       support.prevBottom = prevBottom;
       support.bottom = bottom;
-      findSupport(level.blocks, 'block');
+      // Выше предельной строки стены возможны только другие опоры.
+      if (bottom >= (world.blockTopY ?? -Infinity)) findSupport(level.blocks, 'block');
       findSupport(level.boxes, 'box');
       // Противники тоже твёрдые: стебли растения, севшая мина и затемнитель.
       if (Jumper.enemies && Jumper.enemies.solidList) {

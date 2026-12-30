@@ -53,6 +53,7 @@ window.Jumper = window.Jumper || {};
   function flashTarget(target) {
     if (!target) return;
     target.flashYellowUntil = ui.nowMs + FLASH_LIFE_MS;
+    fx.wallFlashUntil = target.flashYellowUntil;
   }
 
   // Подсвечивает всё, что попало в эллипс: блоки, что остались вокруг
