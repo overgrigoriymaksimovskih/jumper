@@ -2,7 +2,7 @@ window.Jumper = window.Jumper || {};
 (() => {
   const { world, ball } = Jumper.state;
   const { ctx } = Jumper;
-  const reach = Jumper.config.DARKENER_SIDE_CELLS || 14;
+  const reach = Jumper.config.DARKENER_SIDE_CELLS || 10;
   const growMs = Jumper.config.DARKENER_GROW_MS || 200;
   const restoreMs = Jumper.config.DARKENER_RESTORE_MS || 6000;
   const hexHeight = Math.sqrt(3) / 2;
@@ -27,28 +27,11 @@ window.Jumper = window.Jumper || {};
       return slot;
     }
     const core = add(0, 0);
-    // Контур задаём один раз. Естественные просветы не попадают в очередь восстановления.
-    for (const side of [-1, 1]) {
-      let skipped = 0;
-      const gapAt = Math.floor(steps * (.65 + random() * .2));
-      for (let i = 1; i <= steps; i++) {
-        const t = i / steps;
-        if (i < steps && skipped < 2 && (i === gapAt || random() < Math.max(0, t - .48))) {
-          skipped++;
-          continue;
-        }
-        skipped = 0;
-        const sign = random() < .5 ? -1 : 1;
-        if (i % 2) {
-          add(i * side, sign * .5);
-          if (i === 1 || random() < 1 - t * t) add(i * side, -sign * .5);
-        } else {
-          add(i * side, 0);
-          if (t < .55 && random() < 1 - t * 1.6) {
-            add(i * side, sign);
-            if (t < .35 && random() < .55) add(i * side, -sign);
-          }
-        }
+    for (let i = 1; i <= steps; i++) {
+      for (let side = -1; side <= 1; side += 2) {
+        const shift = i % 2 ? (random() < .5 ? -.5 : .5) : 0;
+        add(i * side, shift);
+        if (shift && random() < .62) add(i * side, -shift);
       }
     }
     // Порядок сот по X нужен для объединения теней, в крыльях — для роста.
@@ -57,13 +40,13 @@ window.Jumper = window.Jumper || {};
       type: 'darkener', id: nextId++, col, row, hp: 3,
       x: col * cell, y: world.groundTopY + row * cell, width: cell, height: cell,
       cells, core, wings, random, count: 0, timer: growMs,
-      shape: { runs: [], revision: 0, cell, strength: 0 }
+      shape: { runs: [], revision: 0, cell }
     };
     rebuildRuns(enemy);
     return enemy;
   }
 
-  // Соты одной колонки дают общую проекцию до удаления последней.
+  // У сдвоенных сот общая проекция. Просвет появляется после удаления обеих.
   function rebuildRuns(enemy) {
     const { runs, cell } = enemy.shape;
     runs.length = 0;
@@ -101,7 +84,7 @@ window.Jumper = window.Jumper || {};
 
   function passThrough(enemy, x0, y0) {
     const cy = enemy.y + enemy.height / 2;
-    const range = ball.radius + enemy.height * 1.5;
+    const range = ball.radius + enemy.height;
     if (!enemy.count || Math.min(y0, ball.y) > cy + range || Math.max(y0, ball.y) < cy - range) return;
     let changed = false;
     for (const slot of enemy.cells) {
@@ -118,8 +101,8 @@ window.Jumper = window.Jumper || {};
   function nextSlot(enemy, wing) {
     for (const slot of wing) {
       if (slot.active) continue;
-      // Соседние соты растут и за временной пробоиной.
-      if (slot.cooldown > 0 || touches(enemy, slot, ball.x, ball.y)) continue;
+      // За пробоиной не растим отдельные островки.
+      if (slot.cooldown > 0 || touches(enemy, slot, ball.x, ball.y)) return null;
       return slot;
     }
     return null;
@@ -134,18 +117,7 @@ window.Jumper = window.Jumper || {};
     return enemy.random() < .5 ? left : right;
   }
 
-  // Плавный переход вокруг ряда сот. Ограничение скорости сглаживает быстрый пролёт.
-  function updateShadow(enemy, dt) {
-    const s = enemy.shape;
-    const height = (enemy.y + enemy.height / 2 - ball.y) / s.cell;
-    const t = Math.max(0, Math.min(1, (height + 6) / 11));
-    const target = t * t * (3 - 2 * t);
-    const limit = dt / 220;
-    s.strength += Math.max(-limit, Math.min(limit, target - s.strength));
-  }
-
   function update(enemy, dt) {
-    updateShadow(enemy, dt);
     if (!enemy.hp || enemy.count === enemy.cells.length - 1) return;
     for (const slot of enemy.cells) {
       if (slot.cooldown > 0) slot.cooldown = Math.max(0, slot.cooldown - dt);
@@ -164,48 +136,48 @@ window.Jumper = window.Jumper || {};
   function shadowShape(enemy) {
     const s = enemy.shape;
     s.cx = enemy.x + enemy.width / 2;
-    // Нижняя сота может быть смещена на целую высоту от центра ядра.
-    s.topY = enemy.y + enemy.height * (.5 + 1.5 * hexHeight);
+    s.topY = enemy.y + enemy.height * (1 / 2 + hexHeight);
     s.bottomY = world.groundY;
     return s;
   }
 
   function isShadowActive(enemy) {
-    return enemy.shape.strength > 0 && (enemy.hp > 0 || enemy.count > 0);
+    return ball.y < enemy.y && (enemy.hp > 0 || enemy.count > 0);
   }
 
+  const spread = .35;
   function addShadowPath(enemy, cam) {
     const s = shadowShape(enemy);
     for (const run of s.runs) {
-      ctx.rect(run.left, s.topY + cam, run.right - run.left, s.bottomY - s.topY);
+      ctx.moveTo(run.left, s.topY + cam);
+      ctx.lineTo(run.right, s.topY + cam);
+      ctx.lineTo(run.right + (run.right - s.cx) * spread, s.bottomY + cam);
+      ctx.lineTo(run.left + (run.left - s.cx) * spread, s.bottomY + cam);
+      ctx.closePath();
     }
   }
 
   function blockAlpha(s, x, y) {
-    const half = s.cell / 2;
-    if (y + half <= s.topY || y - half >= s.bottomY) return 1;
-    // Любое перекрытие скрывает клетку целиком. Три ступени идут наружу от тени.
-    let nearest = 3;
+    if (y < s.topY || y >= s.bottomY) return 1;
+    const scale = 1 + spread * (y - s.topY) / (s.bottomY - s.topY);
+    const localX = (x - s.cx) / scale + s.cx;
     for (const run of s.runs) {
-      const gap = (Math.max(run.left - x, x - run.right) - half) / s.cell;
-      // Общая граница без перекрытия относится к первой видимой колонке.
-      const distance = Math.floor(gap + 1e-7);
-      if (distance < 0) return 0;
-      nearest = Math.min(nearest, distance);
-      if (x < run.left) break;
+      if (localX < run.left) break;
+      if (localX >= run.right) continue;
+      // Две колонки перехода с каждого края. Одиночная сота сохраняет тёмную середину.
+      const edge = Math.min(localX - run.left, run.right - localX) * scale;
+      const bands = Math.max(0, Math.min(2, Math.floor((run.right - run.left) / (2 * s.cell) - .5)));
+      return Math.max(0, bands - Math.floor(edge / s.cell)) / 3;
     }
-    return (nearest + 1) / 4;
+    return 1;
   }
 
   function drawShadow(enemy, cam) {
     if (!isShadowActive(enemy)) return;
-    ctx.save();
-    ctx.globalAlpha *= enemy.shape.strength;
     ctx.fillStyle = 'rgba(3,2,12,0.18)';
     ctx.beginPath();
     addShadowPath(enemy, cam);
     ctx.fill();
-    ctx.restore();
   }
 
   function draw(enemy, cam) {

@@ -120,12 +120,11 @@ window.Jumper = window.Jumper || {};
   }
 
   function draw(enemy, cam) {
-    // Вместе с шипами мина занимает визуально две клетки внутри прежних трёх.
-    const w = enemy.width * 2 / 3;
-    const h = enemy.height * 2 / 3;
-    const cx = enemy.x + enemy.width / 2;
-    const cy = enemy.y + cam + enemy.height / 2;
-    const x = cx - w / 2, y = cy - h / 2;
+    const w = enemy.width;
+    const h = enemy.height;
+    const x = enemy.x;
+    const y = enemy.y + cam;
+    const cx = x + w * .5, cy = y + h * .5;
     if (enemy.state === 'flying') {
       ctx.fillStyle = EDGE_COLOR;
       ctx.fillRect(cx-w*.046,y+h*.94,w*.092,h*.58);

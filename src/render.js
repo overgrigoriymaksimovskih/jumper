@@ -1280,21 +1280,6 @@ window.Jumper = window.Jumper || {};
     const profileHalf = profileSteps * cell / 2;
 
     ctx.save();
-    // Остров уже шага сетки. Сектор с его серединой получает большую часть ширины.
-    // Проецируем и дальние сектора: их вершины видны до появления самого острова.
-    ctx.fillStyle = '#51ffe0';
-    ctx.globalAlpha = .12;
-    ctx.beginPath();
-    for (const isl of level.islands) {
-      const left = Math.floor((isl.x + isl.width / 2) / cell) * cell;
-      const right = left + cell;
-      ctx.moveTo(left, viewH);
-      ctx.lineTo(vpX + (left - vpX) * farRatio, horizon);
-      ctx.lineTo(vpX + (right - vpX) * farRatio, horizon);
-      ctx.lineTo(right, viewH);
-      ctx.closePath();
-    }
-    ctx.fill();
     ctx.fillStyle = color;
 
     // Клин линии: трапеция от основания на нижнем краю экрана (ширина
@@ -1540,104 +1525,32 @@ window.Jumper = window.Jumper || {};
     ctx.restore();
   }
 
-  // Монолит рисуем один раз, чтобы металл и блики исчезали одним слоем.
-  const islandSprites = new WeakMap();
-  function makeIslandSprite(isl) {
-    const w = isl.width, h = isl.height, cell = world.cell;
-    const image = document.createElement('canvas');
-    image.width = Math.ceil(w);
-    image.height = Math.ceil(h);
-    const g = image.getContext('2d');
-    g.scale(image.width / w, image.height / h);
-    const r = Math.min(stripCornerRadius(), w / 2, h / 2);
-    g.beginPath();
-    addRadiiRectOn(g, 0, 0, w, h, r, r, r, r);
-    g.clip();
-    g.fillStyle = COLOR_ISLAND;
-    g.fillRect(0, 0, w, h);
-
-    // Боковые грани и сплошной верх отличают монолит от разбиваемой стены.
-    const edge = cell * .62;
-    g.fillStyle = '#f7d637';
-    g.fillRect(0, 0, edge, h);
-    g.fillStyle = '#b68b12';
-    g.fillRect(w - edge, 0, edge, h);
-    g.fillStyle = '#ffe449';
-    g.fillRect(0, 0, w, cell);
-    g.fillStyle = COLOR_ISLAND_EDGE;
-    g.fillRect(0, 0, w, cell * .28);
-    g.fillRect(0, 0, cell * .12, h);
-    g.fillStyle = '#795611';
-    g.fillRect(w - cell * .14, cell * .28, cell * .14, h);
-    g.fillRect(0, h - cell * .14, w, cell * .14);
-
-    // Косой блик на металле и тонкая светлая линия на кромке.
-    g.fillStyle = '#fffac436';
-    g.beginPath();
-    g.moveTo(0, w * .55);
-    g.lineTo(w * .55, 0);
-    g.lineTo(w, 0);
-    g.lineTo(0, w);
-    g.fill();
-    g.fillStyle = '#fffcd2';
-    g.fillRect(0, 0, w, cell * .11);
-
-    // Утопленная метка на металле.
-    g.translate(w / 2, h / 2);
-    g.rotate(Math.PI / 4);
-    const a = cell * 1.12;
-    g.strokeStyle = '#98700b';
-    g.lineWidth = cell * .12;
-    g.strokeRect(-a, -a, 2 * a, 2 * a);
-    g.fillStyle = '#604612';
-    g.fillRect(-a * .43, -a * .43, a * .86, a * .86);
-    islandSprites.set(isl, image);
-    return image;
-  }
-
-  function drawIslands(cam, camX, scale) {
+  // Рисует неразрушаемые острова: сплошные колонны во всю высоту поля.
+  // Острова стоят в мире, поэтому рисуются со сдвигом камеры по вертикали,
+  // иначе они «плыли» бы относительно блоков.
+  function drawIslands(cam) {
     for (const isl of level.islands) {
-      const x = isl.x, y = isl.y + cam, w = isl.width, h = isl.height;
-      if (x + w < camX || x > camX + world.canvasW || y + h < 0 || y > world.canvasH) continue;
-      const image = islandSprites.get(isl) || makeIslandSprite(isl);
-      drawShadedSprite(isl, image, w, h, isl.widthCells, cam, camX, scale);
+      const y = isl.y + cam;
+      const r = Math.min(
+        stripCornerRadius(),
+        isl.width / 2,
+        isl.height / 2
+      );
+      // Скруглённые углы — как у клеток стены: остров не торчит острыми
+      // углами над стеной и под ней.
+      ctx.beginPath();
+      addRadiiRect(isl.x, y, isl.width, isl.height, r, r, r, r);
+      ctx.fillStyle = COLOR_ISLAND;
+      ctx.fill();
+      // Светлая кромка делает остров заметным среди блоков; она режется
+      // по скруглённому силуэту, чтобы не вылезать за углы.
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = COLOR_ISLAND_EDGE;
+      ctx.fillRect(isl.x, y, 2, isl.height);
+      ctx.fillRect(isl.x + isl.width - 2, y, 2, isl.height);
+      ctx.restore();
     }
-  }
-
-  // Видимость привязана к объекту и сохраняется при смене значка или запуске фитиля.
-  const spriteFades = new WeakMap();
-  function drawShadedSprite(object, image, w, h, cols, cam, camX, scale) {
-    const x = object.x, y = object.y + cam;
-    let sprite = spriteFades.get(object);
-    if (!sprite) {
-      sprite = { alpha: new Float64Array(cols), time: ui.nowMs - 360 };
-      spriteFades.set(object, sprite);
-    }
-    const alpha = sprite.alpha;
-    const limit = Math.max(0, ui.nowMs - sprite.time) / 360;
-    sprite.time = ui.nowMs;
-    const cell = w / alpha.length;
-    const cy = object.y + h / 2;
-    for (let i = 0; i < alpha.length; i++) {
-      const target = visibilityAt(x + (i + .5) * cell, cy);
-      alpha[i] += Math.max(-limit, Math.min(limit, target - alpha[i]));
-    }
-
-    // Общие границы полос округляем до пикселя экрана, чтобы не было щелей.
-    ctx.save();
-    let start = 0;
-    for (let i = 1; i <= alpha.length; i++) {
-      if (alpha[i] === alpha[start]) continue;
-      if (alpha[start] > 0) {
-        const left = Math.round((x - camX + start * cell) * scale) / scale + camX;
-        const right = Math.round((x - camX + i * cell) * scale) / scale + camX;
-        const step = image.width / alpha.length;
-        ctx.globalAlpha = alpha[start];
-        ctx.drawImage(image, start * step, 0, (i - start) * step, image.height, left, y, right - left, h);
-      }
-      start = i;
-    }
-    ctx.restore();
   }
 
   // Группы прочных блоков по текущей прочности: массивы переиспользуются,
@@ -1698,6 +1611,16 @@ window.Jumper = window.Jumper || {};
   const WALL_DEEP_COLOR = typeof Jumper.config.WALL_DEEP_COLOR === 'string'
     ? Jumper.config.WALL_DEEP_COLOR
     : '#0a1428';
+  // Рамка составного юнита: отделяет юнит от обычных блоков стены —
+  // те же цвета, но рамка и сетка клеток показывают, где он.
+  const UNIT_WALL_EDGE = typeof Jumper.config.UNIT_WALL_EDGE === 'string'
+    ? Jumper.config.UNIT_WALL_EDGE
+    : 'rgba(255, 255, 255, 0.45)';
+  // Сетка клеток внутри юнита: по ней видно, из чего он собран.
+  const UNIT_WALL_GRID = typeof Jumper.config.UNIT_WALL_GRID === 'string'
+    ? Jumper.config.UNIT_WALL_GRID
+    : 'rgba(255, 255, 255, 0.16)';
+
   // Прозрачность клетки по её глубине: depth — расстояние до ближайшей
   // пустой клетки (1 — пустая клетка рядом). У края кладки блок
   // непрозрачный, чем дальше пустая клетка, тем прозрачнее, а глубже
@@ -1939,7 +1862,6 @@ window.Jumper = window.Jumper || {};
         }
       }
     }
-    buildWallCurves(occ, cols, rows);
     cache.data = data;
     cache.version = level.blocksVersion;
     cache.cols = cols;
@@ -2045,75 +1967,6 @@ window.Jumper = window.Jumper || {};
     return fallback > 0 ? fallback : 0;
   }
 
-  // === Рельеф. В каждой половине байта — тип стыка с соседней колонкой.
-  // 1 и 2 — спуск и подъём на клетку, 3 и 4 — верх и низ отвесной грани.
-  // 5 и 6 — крутой склон на две клетки. На стыке общие высота и касательная.
-  let wallCurves = new Uint8Array(0);
-  function buildWallCurves(occ, cols, rows) {
-    const size = cols * rows;
-    if (wallCurves.length !== size) wallCurves = new Uint8Array(size);
-    else wallCurves.fill(0);
-    for (let i = 0; i < size; i++) {
-      if (!occ[i] || occ[i - cols]) continue;
-      const c = i % cols;
-      for (let dir = -1; dir <= 1; dir += 2) {
-        if (dir < 0 ? !c : c === cols - 1) continue;
-        const j = i + dir;
-        let side = 0;
-        if (!occ[j]) {
-          if (occ[i + cols] && occ[j + cols]) side = 1;
-          else if (occ[i + cols] && occ[i + 2 * cols] && occ[j + 2 * cols] &&
-                   !occ[j - cols]) side = 5;
-          else side = 3;
-        } else if (occ[j - cols]) {
-          if (!occ[j - 2 * cols]) side = 2;
-          else if (!occ[j - 3 * cols] && !occ[i - 2 * cols] && !occ[i - 3 * cols]) side = 6;
-          else side = 4;
-        }
-        if (!side) continue;
-        const shift = dir < 0 ? 0 : 4;
-        wallCurves[i] |= side << shift;
-        // Повторяем склон на трёх внутренних границах, только пока обе
-        // колонки непрерывны. Через пустоты и навесы цвет не переносится.
-        if (side === 3 || side === 4) continue;
-        const offset = dir + (side === 1 ? 1 : side === 2 ? -1 : side === 5 ? 2 : -2) * cols;
-        for (let k = i + cols; k <= i + 3 * cols; k += cols) {
-          // Оставляем ровную опору над пустотой и квадратными ящиками.
-          if (!occ[k] || !occ[k + offset] ||
-              !occ[k + cols] || !occ[k + offset + cols]) break;
-          wallCurves[k] |= side << shift;
-        }
-      }
-    }
-  }
-
-  // Высоты концов и управляющих точек в долях клетки. У обрыва касательная
-  // вертикальна, на пологом участке две половины склона переходят друг в друга.
-  const reliefEnd = [0, .5, -.5, .5, -.5, 1, -1];
-  const reliefControl = [0, .13, -.13, -.12, .12, .26, -.26];
-  function reliefEdge(g, x, y, cell, code, reverse, move) {
-    const a = reverse ? code >> 4 : code & 15;
-    const b = reverse ? code & 15 : code >> 4;
-    const start = reverse ? x + cell : x;
-    const end = reverse ? x : x + cell;
-    const dx = (end - start) * .37;
-    const first = y + reliefEnd[a] * cell;
-    if (move) g.moveTo(start, first);
-    else g.lineTo(start, first);
-    if (!code) g.lineTo(end, y);
-    else g.bezierCurveTo(
-      start + (a === 3 || a === 4 ? 0 : dx), y + reliefControl[a] * cell,
-      end - (b === 3 || b === 4 ? 0 : dx), y + reliefControl[b] * cell,
-      end, y + reliefEnd[b] * cell
-    );
-  }
-
-  function reliefBand(g, x, y, cell, top, bottom, height) {
-    reliefEdge(g, x, y, cell, top, false, true);
-    reliefEdge(g, x, y + height, cell, bottom, true, false);
-    g.closePath();
-  }
-
   // Собирает пути цветовых классов стены.
   // groups — пути по видимости и классу цвета, state — состояние клеток
   // (0 — пусто, -1 — занято, но в кадр не попало, >0 — класс цвета),
@@ -2125,7 +1978,8 @@ window.Jumper = window.Jumper || {};
         const i = base + c;
         const cls = state[i];
         if (cls <= 0) continue;
-        const step = wallShadows.length ? wallVisibility[i] : 0;
+        const step = wallShadows.length ? wallVisibility[i] : 3;
+        if (!step) continue;
         const paths = groups[step] || (groups[step] = []);
         const path = wallTonePath(paths, cls);
         const x = c * cell;
@@ -2146,39 +2000,20 @@ window.Jumper = window.Jumper || {};
         // другого тона, срезается дугой, а этот тон заполняет срез — прямого
         // угла на стыке слоёв не остаётся. Диагональ того же тона — это
         // «перехват» двух полос, его не трогаем.
-        // Закрытые карманы в карте глубин считаются толщей. В самом рисунке
-        // пустой слот ящика должен остаться квадратным с обеих сторон.
-        const crest = up <= 0 && r && occ[i - cols] ? 0 : wallCurves[i];
-        const foot = down > 0 ? wallCurves[i + cols] : 0;
-        // Сплошные полосы глубины не требуют отдельных контуров каждой клетки.
-        if (!shiftOf && cls === 4 && !crest && !foot && left === cls &&
-            right === cls && up === cls && down === cls) {
-          let end = c + 1;
-          while (end + 1 < col1) {
-            const j = base + end;
-            if (state[j + 1] !== cls || state[j - cols] !== cls || state[j + cols] !== cls ||
-                wallCurves[j] || wallCurves[j + cols] ||
-                (wallShadows.length && wallVisibility[j] !== step)) break;
-            end++;
-          }
-          path.rect(x, y, (end - c) * cell, cell);
-          c = end - 1;
-          continue;
-        }
         let bits = 0;
-        if (!crest && !foot && up > 0 && left > 0 && up === left && up !== cls && upLeft !== cls) {
+        if (up > 0 && left > 0 && up === left && up !== cls && upLeft !== cls) {
           bits |= 1;
           addCornerPieceOn(wallTonePath(paths, up), 0, x, y, cell, seamR);
         }
-        if (!crest && !foot && up > 0 && right > 0 && up === right && up !== cls && upRight !== cls) {
+        if (up > 0 && right > 0 && up === right && up !== cls && upRight !== cls) {
           bits |= 2;
           addCornerPieceOn(wallTonePath(paths, up), 1, x, y, cell, seamR);
         }
-        if (!crest && !foot && down > 0 && right > 0 && down === right && down !== cls && downRight !== cls) {
+        if (down > 0 && right > 0 && down === right && down !== cls && downRight !== cls) {
           bits |= 4;
           addCornerPieceOn(wallTonePath(paths, down), 2, x, y, cell, seamR);
         }
-        if (!crest && !foot && down > 0 && left > 0 && down === left && down !== cls && downLeft !== cls) {
+        if (down > 0 && left > 0 && down === left && down !== cls && downLeft !== cls) {
           bits |= 8;
           addCornerPieceOn(wallTonePath(paths, down), 3, x, y, cell, seamR);
         }
@@ -2191,8 +2026,7 @@ window.Jumper = window.Jumper || {};
         const tr = (bits & 2) ? seamR : ((!upOcc && !rightOcc) ? radius : 0);
         const br = (bits & 4) ? seamR : ((!downOcc && !rightOcc) ? radius : 0);
         const bl = (bits & 8) ? seamR : ((!downOcc && !leftOcc) ? radius : 0);
-        if (crest || foot) reliefBand(path, x, y, cell, crest, foot, cell);
-        else addRadiiRectOn(path, x, y, cell, cell, tl, tr, br, bl);
+        addRadiiRectOn(path, x, y, cell, cell, tl, tr, br, bl);
         // Общая диагональная грань пересекает сразу несколько рядов стопки.
         const band = (c + r) % 17;
         if (band < 4 && (cls <= 3 || cls === WALL_CLASS_TOP_ROW)) {
@@ -2212,28 +2046,25 @@ window.Jumper = window.Jumper || {};
           const lower = wallTonePath(paths, WALL_LOWER_SLOT);
           const line = cell * .14;
           if (!upOcc) {
-            if (crest) {
-              reliefBand(rim, x, y, cell, crest, crest, line * 2);
-              reliefBand(gloss, x, y, cell, crest, crest, line * .9);
-            } else {
-              rim.rect(x, y, cell, line * 2);
-              gloss.rect(x, y, cell, line * .9);
-            }
+            rim.rect(x, y, cell, line * 2);
+            gloss.rect(x, y, cell, line * .9);
           }
-          // На спуске в две клетки вертикальный край уже закрывает дуга.
-          const above = upOcc ? wallCurves[i - cols] : 0;
-          if (!leftOcc && (upOcc ? (above & 15) !== 5 : (crest & 15) === 3)) {
-            rim.rect(x, y, line, cell);
-          }
-          if (!rightOcc && (upOcc ? (above >> 4) !== 5 : (crest >> 4) === 3)) {
-            lower.rect(x + cell - line, y, line, cell);
-          }
+          if (!leftOcc) rim.rect(x, y, line, cell);
+          if (!rightOcc) lower.rect(x + cell - line, y, line, cell);
           if (!downOcc) lower.rect(x, y + cell - line, cell, line);
         }
         // Вогнутые углы силуэта: заплатка в пустой диагональной клетке. Тон
         // заплатки — у клеток, которые образуют этот угол: если они одного
         // тона, берётся он, иначе — тот, с которым заплатка делит общую
         // сторону (иначе у выреза появляется чужой клиныш).
+        if (upOcc && leftOcc && c > 0 && !(occ[i - cols - 1] > 0)) {
+          const p = wallTonePath(paths, wallFilletClass(up, left, left, cls));
+          if (p) addConcaveFilletOn(p, 0, x, y, cell, radius);
+        }
+        if (upOcc && rightOcc && c < cols - 1 && !(occ[i - cols + 1] > 0)) {
+          const p = wallTonePath(paths, wallFilletClass(up, right, right, cls));
+          if (p) addConcaveFilletOn(p, 1, x, y, cell, radius);
+        }
         if (downOcc && rightOcc && c < cols - 1 && !(occ[i + cols + 1] > 0)) {
           const p = wallTonePath(paths, wallFilletClass(down, right, right, cls));
           if (p) addConcaveFilletOn(p, 2, x, y, cell, radius);
@@ -2259,7 +2090,6 @@ window.Jumper = window.Jumper || {};
     return {
       moveTo: function (x, y) { cmds.push(['M', x, y]); },
       lineTo: function (x, y) { cmds.push(['L', x, y]); },
-      bezierCurveTo: function (...args) { cmds.push(['C', ...args]); },
       arcTo: function (x, y, a, b, r) { cmds.push(['T', x, y, a, b, r]); },
       arc: function (cx, cy, r, a0, a1, ccw) {
         cmds.push(['A', cx, cy, r, a0, a1, !!ccw]);
@@ -2271,7 +2101,6 @@ window.Jumper = window.Jumper || {};
           const cmd = cmds[i];
           if (cmd[0] === 'M') g.moveTo(cmd[1], cmd[2]);
           else if (cmd[0] === 'L') g.lineTo(cmd[1], cmd[2]);
-          else if (cmd[0] === 'C') g.bezierCurveTo(cmd[1], cmd[2], cmd[3], cmd[4], cmd[5], cmd[6]);
           else if (cmd[0] === 'T') g.arcTo(cmd[1], cmd[2], cmd[3], cmd[4], cmd[5]);
           else if (cmd[0] === 'A') g.arc(cmd[1], cmd[2], cmd[3], cmd[4], cmd[5], cmd[6]);
           else if (cmd[0] === 'R') g.rect(cmd[1], cmd[2], cmd[3], cmd[4]);
@@ -2284,16 +2113,14 @@ window.Jumper = window.Jumper || {};
   // Заливает стену путями цветовых классов: каждый тон — своей плоской
   // заливкой и своей прозрачностью. Последним рисуется голубой кант.
   function paintWallClassPaths(groups, styles) {
-    for (let step = 0; step < groups.length; step++) {
+    for (let step = 1; step <= 3; step++) {
       const paths = groups[step];
       if (!paths) continue;
-      const alpha = shadowVisibility(step);
-      if (!alpha) continue;
       for (let cls = 1; cls < paths.length; cls++) {
         const path = paths[cls];
         const style = styles[cls];
         if (!path || !style) continue;
-        ctx.globalAlpha = style.alpha * alpha;
+        ctx.globalAlpha = style.alpha * step / 3;
         ctx.fillStyle = style.color;
         if (typeof Path2D === 'function') ctx.fill(path);
         else {
@@ -2354,7 +2181,7 @@ window.Jumper = window.Jumper || {};
       const i = r * cols + c;
       const cls = classMap[i];
       if (cls > 0) state[i] = cls;
-      if (wallShadows.length) wallVisibility[i] = shadowBands(b.x + cell / 2, b.y + cell / 2);
+      if (wallShadows.length) wallVisibility[i] = blockVisibility(b.unit || b) * 3;
     }
     const seamR = Math.min(cell * WALL_SEAM_RADIUS_RATIO, cell * 0.45);
     buildWallClassPaths(
@@ -2413,9 +2240,7 @@ window.Jumper = window.Jumper || {};
     const rightOcc = c >= cols - 1 ? true : occ[base + c + 1] > 0;
     const upOcc = r <= 0 ? false : occ[base - cols + c] > 0;
     const downOcc = r >= rows - 1 ? false : occ[base + cols + c] > 0;
-    const crest = !upOcc && wallCurves[base + c];
-    if (crest) reliefBand(g, x, y, cell, crest, 0, cell);
-    else addRadiiRectOn(
+    addRadiiRectOn(
       g, x, y, cell, cell,
       (!upOcc && !leftOcc) ? radius : 0,
       (!upOcc && !rightOcc) ? radius : 0,
@@ -2424,6 +2249,12 @@ window.Jumper = window.Jumper || {};
     );
     // Вогнутые углы: две соседние по стороне клетки заняты, а диагональная
     // между ними пуста. Индексы диагонали проверяются только внутри поля.
+    if (upOcc && leftOcc && c > 0 && !(occ[base - cols + c - 1] > 0)) {
+      addConcaveFilletOn(g, 0, x, y, cell, radius);
+    }
+    if (upOcc && rightOcc && c < cols - 1 && !(occ[base - cols + c + 1] > 0)) {
+      addConcaveFilletOn(g, 1, x, y, cell, radius);
+    }
     if (downOcc && rightOcc && c < cols - 1 && !(occ[base + cols + c + 1] > 0)) {
       addConcaveFilletOn(g, 2, x, y, cell, radius);
     }
@@ -2455,34 +2286,9 @@ window.Jumper = window.Jumper || {};
   // Рисует один юнит: рамка, сетка клеток и число жизней поверх общего
   // бесшовного силуэта стены. У «призрака» (standalone) заливки в общем
   // силуэте уже нет — её рисуем здесь тем же плавным полем цвета.
-  // На границе вертикальной тени объединяем соседние колонки одной видимости.
   function drawUnit(unit, cam, standalone) {
-    if (!wallShadows.length) return paintUnit(unit, cam, standalone, 1);
-    const cell = world.cell;
-    const cy = unit.y + unit.height / 2;
-    let start = 0;
-    let alpha = visibilityAt(unit.x + cell / 2, cy);
-    for (let i = 1; i <= unit.size; i++) {
-      const next = i === unit.size ? -1 : visibilityAt(unit.x + (i + .5) * cell, cy);
-      if (next === alpha) continue;
-      if (alpha > 0) {
-        if (!start && i === unit.size) return paintUnit(unit, cam, standalone, alpha);
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(unit.x + start * cell, unit.y + cam - cell, (i - start) * cell, unit.height + 2 * cell);
-        ctx.clip();
-        paintUnit(unit, cam, standalone, alpha);
-        ctx.restore();
-      }
-      start = i;
-      alpha = next;
-    }
-  }
-
-  function paintUnit(unit, cam, standalone, alpha) {
     // Юнита неизвестного размера нет в таблице юнитов — рисовать нечего.
-    const tier = UNIT_BY_SIZE.get(unit.size);
-    if (!tier) return;
+    if (!UNIT_BY_SIZE.get(unit.size)) return;
     // Дети разрушенного юнита появляются после того, как отыграет импульс
     // родителя. Из старого utils.js поля нет — рисуем сразу.
     if (unit.appearAt && ui.nowMs < unit.appearAt) return;
@@ -2520,6 +2326,8 @@ window.Jumper = window.Jumper || {};
     const height = unit.height;
     const y = unit.y + cam + hitShift;
 
+    const alpha = blockVisibility(unit);
+    if (!alpha) return;
     ctx.globalAlpha = alpha;
     // Контур плиты совпадает с границами юнита.
     ctx.save();
@@ -2537,11 +2345,6 @@ window.Jumper = window.Jumper || {};
     // Рамка есть только у составных юнитов: одиночный блок выглядит
     // так же, как в основной игре. Толщина одна для всех размеров.
     if (unit.size > 1) {
-      // Через цвет размера видны глубина стены и светлый край.
-      ctx.globalAlpha = alpha * 0.46;
-      ctx.fillStyle = tier.fill;
-      ctx.fillRect(unit.x, y, unit.width, height);
-      ctx.globalAlpha = alpha;
       const inset = UNIT_EDGE_WIDTH / 2;
       ctx.beginPath();
       addBlockRect(
@@ -2552,23 +2355,23 @@ window.Jumper = window.Jumper || {};
         Math.max(0, radius - inset)
       );
       ctx.lineWidth = UNIT_EDGE_WIDTH;
-      ctx.strokeStyle = tier.edge;
+      ctx.strokeStyle = UNIT_WALL_EDGE;
       ctx.stroke();
       const l = unit.x, w = unit.width;
-      ctx.fillStyle = tier.grid;
+      ctx.fillStyle = '#f523832e';
       ctx.beginPath();
       ctx.moveTo(l,y+height*.48);
       ctx.lineTo(l+w*.53,y);
       ctx.lineTo(l+w*.8,y);
       ctx.lineTo(l,y+height*.66);
       ctx.fill();
-      ctx.fillStyle = '#ffffffcf';
+      ctx.fillStyle = '#ffc7ee';
       ctx.fillRect(l+w*.16,y+.35,w*.32,1);
     }
 
     // Сетка клеток внутри юнита: видно, из чего он собран.
     if (unit.size > 1) {
-      ctx.strokeStyle = tier.grid;
+      ctx.strokeStyle = UNIT_WALL_GRID;
       ctx.lineWidth = UNIT_EDGE_WIDTH;
       ctx.beginPath();
       for (let k = 1; k < unit.size; k++) {
@@ -2763,87 +2566,13 @@ window.Jumper = window.Jumper || {};
 
   function blockVisibility(block) {
     if (!wallShadows.length) return 1;
-    return visibilityAt(block.x + world.cell / 2, block.y + world.cell / 2);
-  }
-
-  // У каждого из трёх облаков пять зон. Код 0…124 помещается в байт.
-  // Кэш путей зависит от зон, а силу тени учитываем только при заливке.
-  function shadowBands(x, y) {
-    let code = 0;
+    let alpha = 1;
     for (const shape of wallShadows) {
-      const visibility = Jumper.enemies.darkener.blockAlpha(shape, x, y);
-      code = code * 5 + (1 - visibility) * 4;
+      alpha = Math.min(alpha, Jumper.enemies.darkener.blockAlpha(
+        shape, block.x + block.width / 2, block.y + block.height / 2
+      ));
     }
-    return code;
-  }
-
-  function shadowVisibility(code) {
-    let opacity = 0;
-    for (let i = wallShadows.length - 1; i >= 0 && code; i--) {
-      opacity = Math.max(opacity, (code % 5) * .25 * wallShadows[i].strength);
-      code = Math.floor(code / 5);
-    }
-    return 1 - opacity;
-  }
-
-  function visibilityAt(x, y) {
-    return shadowVisibility(shadowBands(x, y));
-  }
-
-  // Противники и эффекты состоят из нескольких слоёв. Во время перехода возвращаем
-  // под ними часть фона одним проходом, без повторной отрисовки объектов.
-  let shadowBuffer = null;
-  const fadingShadows = [];
-  function saveShadowBackground(cam, camX, scale) {
-    fadingShadows.length = 0;
-    let left = world.canvasW, right = 0, top = world.canvasH, bottom = 0;
-    for (const s of wallShadows) {
-      if (s.strength >= 1 || s.topY + cam >= world.canvasH || s.bottomY + cam <= 0) continue;
-      for (const run of s.runs) {
-        if (run.right <= camX || run.left >= camX + world.canvasW) continue;
-        left = Math.min(left, run.left - camX);
-        right = Math.max(right, run.right - camX);
-        top = Math.min(top, s.topY + cam);
-        bottom = Math.max(bottom, s.bottomY + cam);
-        if (fadingShadows[fadingShadows.length - 1] !== s) fadingShadows.push(s);
-      }
-    }
-    if (!fadingShadows.length) return;
-    const x = Math.max(0, Math.floor(left * scale));
-    const y = Math.max(0, Math.floor(top * scale));
-    const w = Math.min(ctx.canvas.width, Math.ceil(right * scale)) - x;
-    const h = Math.min(ctx.canvas.height, Math.ceil(bottom * scale)) - y;
-    if (w <= 0 || h <= 0) { fadingShadows.length = 0; return; }
-    if (!shadowBuffer) shadowBuffer = document.createElement('canvas');
-    if (shadowBuffer.width < w) shadowBuffer.width = Math.ceil(w / 128) * 128;
-    if (shadowBuffer.height < h) shadowBuffer.height = Math.ceil(h / 128) * 128;
-    const g = shadowBuffer.getContext('2d');
-    g.globalCompositeOperation = 'copy';
-    g.drawImage(ctx.canvas, x, y, w, h, 0, 0, w, h);
-    fadingShadows.sort((a, b) => b.strength - a.strength);
-    return { x, y, w, h };
-  }
-
-  function blendShadowBackground(region, cam) {
-    if (!region) return;
-    const { x, y, w, h } = region;
-    ctx.save();
-    for (const s of fadingShadows) {
-      ctx.beginPath();
-      for (const run of s.runs) {
-        ctx.rect(run.left, s.topY + cam, run.right - run.left, s.bottomY - s.topY);
-      }
-      ctx.save();
-      ctx.clip();
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.globalAlpha = s.strength;
-      ctx.drawImage(shadowBuffer, 0, 0, w, h, x, y, w, h);
-      ctx.restore();
-      // В пересечениях уже применена самая сильная тень.
-      ctx.rect(world.cameraX - 2, -2, world.canvasW + 4, world.canvasH + 4);
-      ctx.clip('evenodd');
-    }
-    ctx.restore();
+    return alpha;
   }
 
   function drawBlocks(cam) {
@@ -2922,7 +2651,7 @@ window.Jumper = window.Jumper || {};
       }
 
       if (wallShadows.length && !cachedPath) {
-        wallVisibility[r * cols + c] = shadowBands(b.x + cell / 2, b.y + cell / 2);
+        wallVisibility[r * cols + c] = blockVisibility(b.unit || b) * 3;
       }
 
       if (!b.unit && !(infectedSet.size > 0 && infectedSet.has(b))) {
@@ -3154,32 +2883,18 @@ window.Jumper = window.Jumper || {};
     }
   }
 
-  // Один переиспользуемый буфер для мигания и полоски фитиля.
-  let boxBuffer;
-  function drawBoxes(cam, camX, scale) {
-    const cols = Jumper.config.BOX_CELLS;
-    const w = cols * world.cell;
+  function drawBoxes(cam) {
     for (const box of level.boxes) {
-      if (box.x + w < camX || box.x > camX + world.canvasW ||
-          box.y + cam + w < 0 || box.y + cam > world.canvasH) continue;
-      const armed = fx.bomb && fx.bomb.box === box;
+      if (fx.bomb && fx.bomb.box === box) continue;
+      const x = box.x, w = box.width;
+      if (x + w < world.cameraX || x > world.cameraX + world.canvasW) continue;
       const left = Jumper.boxes.timeToChange(box);
-      let image = Jumper.tiles.sprite(box.type);
-      if (armed || (left !== null && left <= BOX_COLOR_WARN_MS)) {
-        if (!boxBuffer) {
-          boxBuffer = document.createElement('canvas');
-          boxBuffer.width = boxBuffer.height = image.width;
-        }
-        const g = boxBuffer.getContext('2d');
-        if (armed) {
-          Jumper.boxes.bomb.drawBomb(cam, g);
-        } else {
-          const phase = ((box.blinkPhase || 0) + (box.blinkOffset || 0)) % 1;
-          drawBoxTile(g, box.type, 0, 0, boxBuffer.width, phase < .5 ? BOX_BLINK_FACTOR : BOX_DIM_FACTOR);
-        }
-        image = boxBuffer;
+      let alpha = 1;
+      if (left !== null && left <= BOX_COLOR_WARN_MS) {
+        const phase = ((box.blinkPhase || 0) + (box.blinkOffset || 0)) % 1;
+        alpha = phase < .5 ? BOX_BLINK_FACTOR : BOX_DIM_FACTOR;
       }
-      drawShadedSprite(box, image, w, w, cols, cam, camX, scale);
+      drawBoxTile(ctx,box.type,x,box.y + cam,w,alpha);
     }
   }
 
@@ -5165,17 +4880,20 @@ window.Jumper = window.Jumper || {};
         }
       }
     }
+    ctx.save();
+    if (shadows) Jumper.enemies.clipOutsideShadows(cam);
+    drawIslands(cam);
+    ctx.restore();
     prepareHitAnim();
     // Стена — единый силуэт с полем цвета; юниты и их призраки рисуются
     // поверх (рамка, сетка, число жизней).
     drawBlocks(cam);
     drawUnits(cam);
     drawUnitGhosts(cam);
-    drawIslands(cam, camX, dpr * world.viewScale);
-    drawBoxes(cam, camX, dpr * world.viewScale);
-    const region = shadows && saveShadowBackground(cam, camX, dpr * world.viewScale);
     ctx.save();
     if (shadows) Jumper.enemies.clipOutsideShadows(cam);
+    drawBoxes(cam);
+    Jumper.boxes.bomb.drawBomb(cam);
     // Противники — поверх стены и ящиков, но под шарами и их хвостом.
     if (Jumper.enemies && Jumper.enemies.drawEnemies) {
       Jumper.enemies.drawEnemies(cam);
@@ -5195,7 +4913,6 @@ window.Jumper = window.Jumper || {};
     Jumper.boxes.last.drawBombs(cam);
     drawBonuses(cam);
     ctx.restore();
-    if (region) blendShadowBackground(region, cam);
     if (Jumper.enemies && Jumper.enemies.drawShadows) {
       Jumper.enemies.drawShadows(cam);
     }
