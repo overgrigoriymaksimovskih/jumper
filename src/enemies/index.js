@@ -5,13 +5,13 @@ window.Jumper = window.Jumper || {};
   const { world, level, fx, ui } = Jumper.state;
 
   const SIZE = cfg.ENEMY_SIZE_CELLS || 3;
-  const reach = cfg.DARKENER_SIDE_CELLS || 10;
+  const reach = cfg.DARKENER_SIDE_CELLS || 14;
   const CELLS_PER_ENEMY = cfg.ENEMY_CELLS_PER_ENEMY || 70;
   const COUNT_MIN = cfg.ENEMY_COUNT_MIN || 1;
   const COUNT_MAX = cfg.ENEMY_COUNT_MAX || 3;
   const MINE_ZONE_ROWS = cfg.ENEMY_MINE_ZONE_ROWS || 3;
-  const DARKENER_GAP_ROWS = cfg.ENEMY_DARKENER_GAP_ROWS || 2;
-  const DARKENER_ZONE_ROWS = cfg.ENEMY_DARKENER_ZONE_ROWS || 3;
+  const DARKENER_GAP_ROWS = cfg.ENEMY_DARKENER_GAP_ROWS || 9;
+  const DARKENER_ZONE_ROWS = cfg.ENEMY_DARKENER_ZONE_ROWS || 10;
   const ALL_TYPES = ['plant', 'mine', 'darkener'];
 
   Jumper.enemies = Jumper.enemies || {};
@@ -145,20 +145,36 @@ window.Jumper = window.Jumper || {};
 
     // --- Затемнители: самостоятельная зона выше мин, через пустой зазор ---
     if (types.includes('darkener')) {
-      const wantedMaxRow = mineMinRow - DARKENER_GAP_ROWS - 2;
-      const wantedMinRow = wantedMaxRow - (DARKENER_ZONE_ROWS - 1);
-      const skyRows = Math.max(2, Math.floor((topY - cell) / cell));
-      const darkMinRow = Math.min(-2, Math.max(wantedMinRow, -skyRows));
-      const darkMaxRow = Math.min(-2, Math.max(darkMinRow, wantedMaxRow));
+      // Под низким потолком сдвигаем всю полосу вниз, сохраняя перепад высот.
+      // Нижний край кнопки меню — 72 экранных пикселя. При тесном небе приоритет у зазора над минами.
+      const hud = 76 / (world.viewScale || 1);
+      const available = Math.floor((topY - hud) / cell) - 1;
+      const skyRows = Math.max(2, Math.min(Math.floor(topY / cell) - 1, Math.max(2 - mineMinRow, available)));
+      const target = mineMinRow - DARKENER_GAP_ROWS - 2;
+      const highest = Math.max(-skyRows, target - DARKENER_ZONE_ROWS + 1);
+      const lowest = Math.max(highest, Math.min(mineMinRow - 2, Math.max(target, highest + 3)));
+      const spots = [];
       for (let i = 0; i < count; i++) {
-        const candidates = [];
-        for (let r = darkMinRow; r <= darkMaxRow; r++) {
-          for (let c = reach; c < cols - reach; c++) {
-            if (free(c - reach, r - 1, 1 + 2 * reach, 3)) candidates.push({ col: c, row: r });
-          }
+        const heights = [];
+        for (let r = highest; r <= lowest; r++) {
+          let separation = 3;
+          for (const used of spots) separation = Math.min(separation, Math.abs(r - used.row));
+          heights.push({ row: r, score: separation + random() });
         }
-        if (candidates.length === 0) break;
-        const spot = candidates[Math.floor(random() * candidates.length)];
+        heights.sort((a, b) => b.score - a.score);
+        let spot = null;
+        for (const { row } of heights) {
+          const candidates = [];
+          for (let c = reach; c < cols - reach; c++) {
+            if (spots.some(p => Math.abs(c - p.col) <= reach)) continue;
+            if (free(c - reach, row - 1, 1 + 2 * reach, 3)) candidates.push(c);
+          }
+          if (!candidates.length) continue;
+          spot = { col: candidates[Math.floor(random() * candidates.length)], row };
+          break;
+        }
+        if (!spot) break;
+        spots.push(spot);
         const enemy = enemies.darkener.create(spot.col, spot.row, random);
         prepareEnemy(enemy);
         level.enemies.push(enemy);
@@ -317,13 +333,13 @@ window.Jumper = window.Jumper || {};
     return false;
   }
 
-  // Отдельный клип на каждый конус: пересечения тоже скрыты.
+  // Клип только для полной тени. При переходе объекты плавно смешиваются с фоном.
   function clipOutsideShadows(cam) {
     const darkener = enemies.darkener;
     if (!darkener?.addShadowPath) return;
     const g = Jumper.ctx;
     for (const enemy of level.enemies || []) {
-      if (enemy.type !== 'darkener' || !darkener.isShadowActive(enemy)) continue;
+      if (enemy.type !== 'darkener' || !darkener.isShadowActive(enemy) || enemy.shape.strength < 1) continue;
       g.beginPath();
       g.rect(world.cameraX - 2, -2, world.canvasW + 4, world.canvasH + 4);
       darkener.addShadowPath(enemy, cam);

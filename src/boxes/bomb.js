@@ -634,50 +634,20 @@ window.Jumper = window.Jumper || {};
     if (fx.bombFlash > 0) fx.bombFlash = Math.max(0, fx.bombFlash - dt);
   }
 
-  // Рисует мигающую бомбу с уменьшающимся центральным квадратом.
-  function drawBomb(cam) {
+  // Собираем фитиль и корпус в одном слое для общей прозрачности в тени.
+  function drawBomb(cam, target) {
     const bomb = fx.bomb;
     if (!bomb) return;
-
-    const box = bomb.box;
-    const x = box.x;
-    const y = box.y + cam;
-    const w = box.width;
-    const h = box.height;
-
-    if (Jumper.render.drawBoxTile) {
-      Jumper.render.drawBoxTile(ctx,'bomb',x,y,w,bomb.blinkOn ? 1 : .55);
-      const left = Math.max(0, 1 - bomb.elapsed / BOMB_FUSE_MS);
-      ctx.fillStyle = '#11132c';
-      ctx.fillRect(x+w*.1,y+h*.82,w*.8,h*.1);
-      ctx.fillStyle = '#fffbea';
-      ctx.fillRect(x+w*.1,y+h*.82,w*.8*left,h*.1);
-      return;
-    }
-    ctx.fillStyle = BOX_COLOR_FILL;
-    ctx.fillRect(x, y, w, h);
-
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = bomb.blinkOn ? COLOR_BOMB_CIRCLE : COLOR_BOMB;
-    ctx.strokeRect(x + 1.5, y + 1.5, w - 3, h - 3);
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = BOX_COLOR_INNER;
-    ctx.strokeRect(x + 6, y + 6, w - 12, h - 12);
-
-    // Квадрат в центре показывает остаток фитиля и уменьшается к взрыву.
+    const g = target || ctx;
+    const x = target ? 0 : bomb.box.x;
+    const y = target ? 0 : bomb.box.y + cam;
+    const w = target ? target.canvas.width : Jumper.config.BOX_CELLS * world.cell;
+    Jumper.render.drawBoxTile(g, 'bomb', x, y, w, bomb.blinkOn ? 1 : .55);
     const left = Math.max(0, 1 - bomb.elapsed / BOMB_FUSE_MS);
-    const squareSize = Math.min(w, h) * 0.56 * left;
-    const centerX = x + w / 2;
-    const centerY = y + h / 2;
-    ctx.globalAlpha = bomb.blinkOn ? 0.95 : 0.4;
-    ctx.fillStyle = COLOR_BOMB;
-    ctx.fillRect(
-      centerX - squareSize / 2,
-      centerY - squareSize / 2,
-      squareSize,
-      squareSize
-    );
-    ctx.globalAlpha = 1;
+    g.fillStyle = '#11132c';
+    g.fillRect(x + w * .1, y + w * .82, w * .8, w * .1);
+    g.fillStyle = '#fffbea';
+    g.fillRect(x + w * .1, y + w * .82, w * .8 * left, w * .1);
   }
 
   // Рисует круги взрыва: залитые диски, которые быстро разлетаются.
