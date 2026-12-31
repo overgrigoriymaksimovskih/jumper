@@ -4270,9 +4270,7 @@ window.Jumper = window.Jumper || {};
     g.font = 'bold 20px Arial, sans-serif';
     g.fillStyle = COLOR_TEXT;
     g.fillText('Уровень ' + level.number + ' завершён', layout.x + layout.pad, layout.titleY);
-    g.textAlign = 'right';
-    g.fillStyle = COLOR_INDICATOR;
-    g.fillText(Math.round(ui.levelPercent) + '%', layout.x + layout.w - layout.pad, layout.titleY);
+
 
     // Полоса прогресса уровня.
     const barW = layout.w - layout.pad * 2;
@@ -4430,10 +4428,56 @@ window.Jumper = window.Jumper || {};
     return levelPanelCache;
   }
 
-  // Рисует экран завершения уровня: процент и панель прокачки ящиков.
   // === Задания кампании
   function missionLabel(m) {
-    return m.title + '   ' + m.count + ' / ' + m.target + (m.kind === 'wall' ? '%' : '');
+    if (m.kind !== 'wall') return m.title + '   ' + m.count + ' / ' + m.target;
+    return m.target === 100 ? 'Зачистить стену' : 'Разрушить стену до метки';
+  }
+
+  function scaleRect(x, y, w, h, color) {
+    if (w <= 0) return;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(x, y, w, h, Math.min(w, h, 8) / 2);
+    else ctx.rect(x, y, w, h);
+    ctx.fill();
+  }
+
+  // Общая шкала линейная. Для наград растягиваем каждый этап до одной ячейки.
+  function drawWallScale(x, y, w, h, value, target) {
+    scaleRect(x, y, w, h, '#453f63');
+    scaleRect(x, y, w * value / 100, h, value === 100 ? '#ffda77' : '#60e1ff');
+    if (target && target < 100) {
+      const mark = x + w * target / 100;
+      scaleRect(mark - 1.5, y - 3, 3, h + 6, value >= target ? '#81ffbf' : '#fff');
+    }
+  }
+
+  function drawProgress(m, x, y, w) {
+    const exact = 100 * level.destroyedThisLevel / Math.max(1, level.totalBlocks);
+    const value = m.percent === 100 ? 100 : Math.min(99.9, Math.max(m.percent, exact));
+    drawWallScale(x, y, w, 7, value, m.kind === 'wall' ? m.target : 0);
+    const steps = Jumper.missions.milestones;
+    const width = (w + 4) / steps.length;
+    const locked = m.best === 100 && !m.reward;
+    const reward = locked ? 0 : Jumper.missions.rewardFor(m.percent);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 12px Arial';
+    for (let i = 0; i < steps.length; i++) {
+      const { threshold, points } = steps[i];
+      const start = i ? steps[i - 1].threshold : 0;
+      const left = x + width * i;
+      const active = reward === points;
+      const reached = m.percent >= threshold;
+      scaleRect(left, y + 14, width - 4, 20, active ? '#ffda77' : reached ? '#225c73' : '#332e50');
+      if (!locked && !reached && value > start) {
+        const fraction = (value - start) / (threshold - start);
+        scaleRect(left, y + 31, (width - 4) * fraction, 3, '#ffda77');
+      }
+      ctx.fillStyle = active ? '#22162e' : reached ? '#aaf6ff' : '#cec8e5';
+      ctx.fillText('+' + points, left + (width - 4) / 2, y + 24);
+    }
   }
 
   function drawMission(m) {
@@ -4441,21 +4485,14 @@ window.Jumper = window.Jumper || {};
     const x = (world.screenW - w) / 2;
     const y = world.screenW >= 760 ? 10 : 82;
     ctx.save();
-    ctx.fillStyle = 'rgba(13, 10, 36, .9)';
-    ctx.fillRect(x, y, w, 44);
+    scaleRect(x, y, w, 66, 'rgba(13, 10, 36, .92)');
     ctx.fillStyle = '#fff';
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'center';
-    ctx.font = 'bold 14px Arial';
-    ctx.fillText(missionLabel(m), x + w / 2, y + 13, w - 12);
-    ctx.fillStyle = '#ffda77';
-    ctx.font = 'bold 12px Arial';
-    const reward = Jumper.missions.rewardFor(m.percent);
-    const goal = m.best === 100 ? 'Награда получена'
-      : reward ? 'Очки навыков +' + reward : '90% → +1   ·   100% → +10';
-    ctx.fillText('Стена ' + m.percent + '%   ·   ' + goal, x + w / 2, y + 31, w - 10);
-    ctx.fillStyle = '#70e6ff';
-    ctx.fillRect(x, y + 42, w * m.percent / 100, 2);
+    ctx.font = 'bold 13px Arial';
+    const label = (m.count >= m.target ? '✓ ' : '') + missionLabel(m);
+    ctx.fillText(m.best === 100 ? '✓ Награда уже получена' : label, x + w / 2, y + 12, w - 12);
+    drawProgress(m, x + 10, y + 24, w - 20);
     ctx.restore();
   }
 
@@ -4475,14 +4512,16 @@ window.Jumper = window.Jumper || {};
       ctx.fillStyle = color;
       ctx.fillText(text, mid, y + h * pos, w - 20);
     }
-    line('УРОВЕНЬ ' + level.number, .075, 13, '#a3e7ff');
-    line(m.percent === 100 ? 'Полная зачистка!' : 'Разрушено', .17, 22, '#fff');
-    line(m.percent + '%', .29, 34, '#ffda77');
-    line('Рекорд ' + m.best + '%   ·   Осталось клеток ' + level.blocks.length, .39, 14, '#a3e7ff');
-    if (m.target !== 100) line((m.count >= m.target ? '✓ ' : '') + missionLabel(m), .47, 14, '#fff');
+    const task = m.target === 100 ? '' : '   ·   ' + (m.count >= m.target ? '✓ ' : '') + missionLabel(m);
+    line('Уровень ' + level.number + task, .075, 13, '#a3e7ff');
+    line(m.percent === 100 ? 'Полная зачистка!' : 'Осталось клеток  ·  ' + level.blocks.length,
+      .17, 20, '#fff');
+    drawProgress(m, x + 16, y + h * .235, w - 32);
+    line('Рекорд', .41, 12, '#a3e7ff');
+    drawWallScale(x + 16, y + h * .44, w - 32, 5, m.best);
     line(m.reward ? 'Очки навыков +' + m.reward : m.best === 100
-      ? 'Награда за зачистку уже получена' : '90% → +1   ·   99% → +5   ·   100% → +10',
-      .55, 14, '#70e6ff');
+      ? 'Награда за зачистку уже получена' : 'До первой награды заполните ячейку +1',
+      .53, 14, '#70e6ff');
     ui.boxLevelButtons = [];
     function button(action, left, top, width, label) {
       const b = { action, x: left, y: y + h * top, w: width, h: h * .12 };
@@ -4496,7 +4535,7 @@ window.Jumper = window.Jumper || {};
       const start = m.page * 10 + 1;
       const last = Jumper.missions.getUnlocked();
       line('Уровни   ' + start + ' – ' + Math.min(start + 9, last), .08, 20, '#fff');
-      line('Личный рекорд   ·   100% → +10', .17, 14, '#ffda77');
+      line('Личные рекорды', .17, 14, '#ffda77');
       const step = (w - 18) / 5;
       for (let i = 0; i < 10 && start + i <= last; i++) {
         const number = start + i;
@@ -4508,9 +4547,7 @@ window.Jumper = window.Jumper || {};
         ctx.fillStyle = '#fff';
         ctx.font = 'bold 17px Arial';
         ctx.fillText(String(number), b.x + b.w / 2, b.y + b.h * .33);
-        ctx.fillStyle = best === 100 ? '#ffda77' : '#a3e7ff';
-        ctx.font = 'bold 12px Arial';
-        ctx.fillText(best + '%', b.x + b.w / 2, b.y + b.h * .72);
+        drawWallScale(b.x + 6, b.y + b.h * .68, b.w - 12, 5, best);
         ui.boxLevelButtons.push(b);
       }
       if (start > 1) button('prevPage', x + 12, .69, half, '←');

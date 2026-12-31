@@ -14,6 +14,9 @@ window.Jumper = window.Jumper || {};
 
   // === Очки навыков за попытку, начиная с 90%.
   const rewards = [1, 1, 1, 1, 2, 2, 2, 3, 3, 5, 10];
+  const milestones = rewards.flatMap((points, i) =>
+    points === rewards[i - 1] ? [] : [{ threshold: 90 + i, points }]
+  );
   function rewardFor(percent) {
     return rewards[percent - 90] ?? 0;
   }
@@ -80,7 +83,7 @@ window.Jumper = window.Jumper || {};
   }
 
   Jumper.missions = {
-    stages, begin, record, update, finish, rewardFor,
+    stages, begin, record, update, finish, rewardFor, milestones,
     getBest: n => best[n],
     getUnlocked: () => unlocked,
   };
