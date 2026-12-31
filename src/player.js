@@ -148,6 +148,7 @@ window.Jumper = window.Jumper || {};
   function updateBall() {
     const x = ball.x, y = ball.y;
     moveBall();
+    Jumper.wave?.touch();
     // После отскока траектория заканчивается на опоре.
     Jumper.enemies?.passThroughCells?.(x, y);
   }
@@ -277,6 +278,16 @@ window.Jumper = window.Jumper || {};
             Jumper.combat.destroyCrater(cx, cy, hitPower, m.rxIndex, m.ryIndex, 1, fallHeightPxValue);
             Jumper.boxes.arcade.spawnArcadeBall(cx, cy);
           }
+          if (firstContact) Jumper.ability.onImpact(ball.x, topBlock);
+          bonuses.on = null;
+          ball.power = POWER_MIN;
+          bounceAfterImpact();
+          return;
+        }
+
+        if (topKind === 'block' && Jumper.wave?.touch(topBlock)) {
+          ball.y = topBlock.y - ball.radius;
+          prepareImpact();
           if (firstContact) Jumper.ability.onImpact(ball.x, topBlock);
           bonuses.on = null;
           ball.power = POWER_MIN;
@@ -460,6 +471,7 @@ window.Jumper = window.Jumper || {};
     // Меню улучшений: игра стоит на месте, пока открыто меню.
     if (ui.gameState === 'menu') return;
 
+    Jumper.wave?.update(stepMs ?? FIXED_STEP_MS);
     if (ball.airborne) {
       updateBall();
     }

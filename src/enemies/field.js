@@ -83,12 +83,12 @@ window.Jumper = window.Jumper || {};
     // (от мины до низа поля) заняты.
     for (const enemy of level.enemies || []) {
       if (enemy.type === 'plant') {
-        for (const seg of enemy.segments) markRect(seg.col, seg.row, SIZE, SIZE, mark);
+        for (const seg of enemy.segments) markRect(seg.col, seg.row, Math.round(seg.width/cell), Math.round(seg.height/cell), mark);
       } else if (enemy.type === 'mine') {
         markRect(enemy.col, enemy.targetRow, SIZE, rows - enemy.targetRow, mark);
       } else if (enemy.type === 'darkener') {
         for (const slot of enemy.cells) {
-          if (!slot.active && !enemy.hp) continue;
+          if (!slot.active) continue;
           const left = Math.floor(slot.x / cell - .5);
           const right = Math.ceil(slot.x / cell - .5);
           for (let c = left; c <= right; c++) {

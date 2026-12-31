@@ -217,8 +217,8 @@ Jumper.ctx = Jumper.canvas ? Jumper.canvas.getContext('2d', { alpha: false }) : 
   // ISLAND_MAX_COUNT: на широкой карте островов больше, но не слишком много.
   const ISLAND_CELLS_PER_ISLAND = 60;
   const ISLAND_MAX_COUNT = 4;
-  const COLOR_ISLAND = '#dfb51b';
-  const COLOR_ISLAND_EDGE = '#fff467';
+  const COLOR_ISLAND = '#8124bc';
+  const COLOR_ISLAND_EDGE = '#e7aeff';
   // Тень от острова: треугольник от основания острова к точке схода у
   // горизонта — той же, к которой сходятся вертикальные линии сетки (центр
   // кадра). Раньше тень сводилась к невидимой дальней копии острова с

@@ -319,6 +319,8 @@ window.Jumper = window.Jumper || {};
 
   // Генерирует блоки, ящики и оффскрин-фон.
   function buildLevel() {
+    level.wave = null;
+    level.waveRetry = 0;
     level.blocks = [];
     level.units = [];
     level.boxes = [];

@@ -14,15 +14,15 @@ h2{margin:32px 0 0}
 <small>ТЕСТ МЕХАНИК · 0.3</small><h1>Jumper</h1>
 <a href="#guide" style="--c:#ffdf45">Ящики и эффекты<span>11 значков · выбери один для теста</span></a>
 <a href="index.html?level=5&seed=42&enemies=all">Все противники<span>Одна карта для сравнения механик</span></a>
-<a style="--c:#39dbff" href="index.html?level=5&seed=42&enemies=plant">Растение<span>Накрой корень тремя ударами по площади</span></a>
-<a style="--c:#b48cff" href="index.html?level=5&seed=42&enemies=darkener">Затемнитель<span>Выбей соты и проверь, как зарастают пробоины</span></a>
+<a style="--c:#39dbff" href="index.html?level=5&seed=42&enemies=plant">Бомбардировщик<span>Сбей корабль до сброса растения</span></a>
+<a style="--c:#b48cff" href="index.html?level=5&seed=42&enemies=darkener">Затемнитель<span>Сбей фиолетовый корабль и пробей просвет в сотах</span></a>
 <a style="--c:#ff1066" href="index.html?level=5&seed=42&enemies=mine">Мина<span>Проверь насыпи по краям шахты</span></a>
 <a href="index.html?level=5&seed=42&enemies=none">Без противников<span>Контрольный запуск</span></a>
 <a href="index.html?level=50&seed=42&enemies=all">Уровень 50<span>Предел высоты и нагрузка</span></a>
 <label><input type="checkbox"> Показать FPS</label>
 <p>Назад — выбор теста. Обновить страницу — повторить запуск.</p>
 <section id="guide"><h2>Ящики и эффекты</h2><span>Нажми на эффект, чтобы играть только с этим типом ящиков.</span></section>
-<script src="src/models/tiles.js?v=371"></script>
+<script src="src/models/tiles.js?v=389"></script>
 <script>
 for (const [id, [,name,description]] of Object.entries(Jumper.tiles.catalog)) {
   const link = document.createElement('a');

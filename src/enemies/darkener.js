@@ -3,8 +3,6 @@ window.Jumper = window.Jumper || {};
   const { world, ball } = Jumper.state;
   const { ctx } = Jumper;
   const reach = Jumper.config.DARKENER_SIDE_CELLS || 14;
-  const growMs = Jumper.config.DARKENER_GROW_MS || 200;
-  const restoreMs = Jumper.config.DARKENER_RESTORE_MS || 6000;
   const hexHeight = Math.sqrt(3) / 2;
   let nextId = 1;
 
@@ -15,19 +13,12 @@ window.Jumper = window.Jumper || {};
     const pitch = cell * .75;
     const steps = Math.floor(reach * cell / pitch);
     const cells = [];
-    const wings = [[], []];
     function add(offset, shift) {
       const x = (col + .5) * cell + offset * pitch;
-      const slot = {
-        x, dy: shift * h, rank: Math.abs(offset), active: !offset,
-        damaged: false, cooldown: 0
-      };
-      cells.push(slot);
-      if (offset) wings[offset < 0 ? 0 : 1].push(slot);
-      return slot;
+      if (x >= 0 && x < world.mapW) cells.push({ x, dy: shift*h, active: false });
     }
-    const core = add(0, 0);
-    // Контур задаём один раз. Естественные просветы не попадают в очередь восстановления.
+    add(0, 0);
+    // Контур задаём один раз на весь пролёт.
     for (const side of [-1, 1]) {
       let skipped = 0;
       const gapAt = Math.floor(steps * (.65 + random() * .2));
@@ -54,9 +45,9 @@ window.Jumper = window.Jumper || {};
     // Порядок сот по X нужен для объединения теней, в крыльях — для роста.
     cells.sort((a, b) => a.x - b.x);
     const enemy = {
-      type: 'darkener', id: nextId++, col, row, hp: 3,
+      type: 'darkener', id: nextId++, col, row,
       x: col * cell, y: world.groundTopY + row * cell, width: cell, height: cell,
-      cells, core, wings, random, visible: [], count: 0, timer: growMs,
+      cells, visible: [], count: 0, emitting: true,
       shape: { runs: [], revision: 0, cell, strength: 0 }
     };
     rebuildRuns(enemy);
@@ -88,18 +79,28 @@ window.Jumper = window.Jumper || {};
     }
     if (count) finishRun();
     visible.length = count;
+    preparePieces(enemy);
     if (changed || spans !== runs.length) enemy.shape.revision++;
     runs.length = spans;
   }
 
-  function hit(enemy) {
-    if (!enemy.hp || --enemy.hp > 0) return false;
-    enemy.core.active = false;
-    rebuildRuns(enemy);
-    return true;
+  // Корабль открывает только новые столбцы сот. Пробоины за ним остаются.
+  function emit(enemy, dir, x) {
+    const cells = enemy.cells;
+    let i = enemy.cursor ?? (dir > 0 ? 0 : cells.length-1);
+    const before = enemy.count;
+    for (; i >= 0 && i < cells.length; i += dir) {
+      const slot = cells[i];
+      if ((slot.x-x)*dir > 0) break;
+      if (touches(enemy, slot, ball.x, ball.y)) continue;
+      slot.active = true;
+      enemy.count++;
+    }
+    enemy.cursor = i;
+    if (enemy.count !== before) rebuildRuns(enemy);
+    enemy.emitting = i >= 0 && i < cells.length;
   }
 
-  // Проверяем весь отрезок перемещения, даже если за шаг шар пересёк ряд насквозь.
   function touches(enemy, slot, x0, y0) {
     const cy = enemy.y + enemy.height / 2 + slot.dy;
     const dx = ball.x - x0, dy = ball.y - y0;
@@ -119,37 +120,15 @@ window.Jumper = window.Jumper || {};
     for (const slot of enemy.cells) {
       if (slot.x > right) break;
       if (slot.x < left) continue;
-      if (slot === enemy.core || !slot.active || !touches(enemy, slot, x0, y0)) continue;
+      if (!slot.active || !touches(enemy, slot, x0, y0)) continue;
       slot.active = false;
-      slot.damaged = true;
-      slot.cooldown = restoreMs;
       enemy.count--;
       changed = true;
     }
     if (changed) rebuildRuns(enemy);
   }
 
-  function nextSlot(enemy, wing) {
-    for (const slot of wing) {
-      if (slot.active) continue;
-      // Соседние соты растут и за временной пробоиной.
-      if (slot.cooldown > 0 || touches(enemy, slot, ball.x, ball.y)) continue;
-      return slot;
-    }
-    return null;
-  }
-
-  function chooseSlot(enemy) {
-    const left = nextSlot(enemy, enemy.wings[0]);
-    const right = nextSlot(enemy, enemy.wings[1]);
-    if (!left || !right) return left || right;
-    if (left.damaged !== right.damaged) return left.damaged ? left : right;
-    if (left.rank !== right.rank) return left.rank < right.rank ? left : right;
-    return enemy.random() < .5 ? left : right;
-  }
-
-  // Плавный переход вокруг ряда сот. Ограничение скорости сглаживает быстрый пролёт.
-  function updateShadow(enemy, dt) {
+  function update(enemy, dt) {
     const s = enemy.shape;
     const height = (enemy.y + enemy.height / 2 - ball.y) / s.cell;
     const t = Math.max(0, Math.min(1, (height + 6) / 11));
@@ -158,34 +137,17 @@ window.Jumper = window.Jumper || {};
     s.strength += Math.max(-limit, Math.min(limit, target - s.strength));
   }
 
-  function update(enemy, dt) {
-    updateShadow(enemy, dt);
-    if (!enemy.hp || enemy.count === enemy.cells.length - 1) return;
-    for (const slot of enemy.cells) {
-      if (slot.cooldown > 0) slot.cooldown = Math.max(0, slot.cooldown - dt);
-    }
-    enemy.timer -= dt;
-    if (enemy.timer > .00001) return;
-    enemy.timer = growMs + Math.min(0, enemy.timer % growMs);
-    const slot = chooseSlot(enemy);
-    if (!slot) return;
-    slot.active = true;
-    slot.damaged = false;
-    enemy.count++;
-    rebuildRuns(enemy);
-  }
-
   function shadowShape(enemy) {
     const s = enemy.shape;
     s.cx = enemy.x + enemy.width / 2;
-    // Нижняя сота может быть смещена на целую высоту от центра ядра.
+    // Нижняя сота может быть смещена на целую высоту от оси облака.
     s.topY = enemy.y + enemy.height * (.5 + 1.5 * hexHeight);
     s.bottomY = world.groundY;
     return s;
   }
 
   function isShadowActive(enemy) {
-    return enemy.shape.strength > 0 && (enemy.hp > 0 || enemy.count > 0);
+    return enemy.shape.strength > 0 && enemy.count > 0;
   }
 
   function addShadowPath(enemy, cam) {
@@ -228,34 +190,66 @@ window.Jumper = window.Jumper || {};
     ctx.restore();
   }
 
-  // Общая текстура для полных групп. При пробоинах она остаётся неизменной.
-  const GROUP_SIZE = 6;
-  function buildAtlas(enemy, side, core) {
-    const w = enemy.width, h = w * hexHeight;
-    const scale = Math.min(2, Math.max(1, (world.dpr || 1) * world.viewScale));
-    const cells = enemy.cells;
-    const image = document.createElement('canvas');
-    let offset = 0;
-    for (let i = 0; i < cells.length; i += GROUP_SIZE) {
-      const first = cells[i], end = Math.min(i + GROUP_SIZE, cells.length);
-      const last = cells[end - 1];
-      const width = last.x - first.x + w;
-      const pixels = Math.ceil(width * scale);
-      first.group = { offset, pixels, width, last, count: end - i };
-      offset += pixels + 2;
+  // Целые колонки соседствуют на общей картинке. На границе пробоины
+  // отрезаем полсоты и дорисовываем её из чистого спрайта без соседей.
+  function preparePieces(enemy) {
+    const cells = enemy.cells, w = enemy.width;
+    const pieces = enemy.pieces || (enemy.pieces = []);
+    let n = 0;
+    function piece(index, left, right) {
+      const p = pieces[n] || (pieces[n] = {});
+      p.index = index;
+      p.left = left;
+      p.right = right;
+      n++;
     }
-    image.width = offset;
-    image.height = Math.ceil(3 * h * scale);
-    const g = image.getContext('2d');
-    for (let i = 0; i < cells.length; i += GROUP_SIZE) {
-      const first = cells[i], group = first.group;
-      g.setTransform(group.pixels / group.width, 0, 0, image.height / (3 * h), group.offset, 0);
-      for (let k = i; k < i + group.count; k++) {
-        const slot = cells[k];
-        g.drawImage(slot === enemy.core ? core : side, slot.x - first.x, h + slot.dy, w, h);
+    for (let i = 0; i < cells.length;) {
+      if (!cells[i].active) { i++; continue; }
+      let first = i;
+      while (i < cells.length && cells[i].active) i++;
+      let last = i - 1;
+      // Неполные колонки выводим поштучно, соседние целые остаются в полосе.
+      while (first <= last && cells[first - 1]?.x === cells[first].x) {
+        piece(first, cells[first].x - w / 2, cells[first].x + w / 2);
+        first++;
       }
+      while (last >= first && cells[last + 1]?.x === cells[last].x) last--;
+      if (last - first < 3) {
+        for (let k = first; k < i; k++) piece(k, cells[k].x - w / 2, cells[k].x + w / 2);
+        continue;
+      }
+      const x = cells[first].x, end = cells[last].x;
+      const trimLeft = first > 0 && x - cells[first - 1].x < w;
+      const trimRight = last + 1 < cells.length && cells[last + 1].x - end < w;
+      if (trimLeft) {
+        for (let k = first; k <= last && cells[k].x === x; k++) piece(k, x - w / 2, x);
+      }
+      piece(-1, trimLeft ? x : x - w / 2, trimRight ? end : end + w / 2);
+      if (trimRight) {
+        for (let k = last; k >= first && cells[k].x === end; k--) piece(k, end, end + w / 2);
+      }
+      for (let k = last + 1; k < i; k++) piece(k, cells[k].x - w / 2, cells[k].x + w / 2);
     }
-    return image;
+    enemy.pieceCount = n;
+  }
+
+  // Неизменяемая полоса всего облака. Шаг колонок кратен целому числу
+  // пикселей, поэтому соседние фрагменты используют одну и ту же границу.
+  function buildAtlas(enemy, side) {
+    const w = enemy.width, h = w * hexHeight;
+    const cells = enemy.cells;
+    const origin = cells[0].x - w / 2;
+    const density = Math.min(2, Math.max(1, (world.dpr || 1) * world.viewScale));
+    const scale = Math.ceil(w * density / 4) * 4 / w;
+    const image = document.createElement('canvas');
+    image.width = Math.round((cells[cells.length - 1].x + w / 2 - origin) * scale);
+    image.height = Math.ceil(3 * h * density);
+    const g = image.getContext('2d');
+    g.scale(scale, image.height / (3 * h));
+    for (const slot of cells) {
+      g.drawImage(side, slot.x - w / 2 - origin, h + slot.dy, w, h);
+    }
+    return { image, origin, scale };
   }
 
   function draw(enemy, cam) {
@@ -263,33 +257,28 @@ window.Jumper = window.Jumper || {};
     const center = enemy.y + cam + w / 2;
     const slots = enemy.visible;
     if (!slots.length || center + 1.5 * h < 0 || center - 1.5 * h > world.canvasH) return;
-    const left = world.cameraX - w / 2, right = world.cameraX + world.canvasW + w / 2;
-    if (slots[0].x > right || slots[slots.length - 1].x < left) return;
+    const left = world.cameraX, right = left + world.canvasW;
+    if (slots[0].x - w / 2 > right || slots[slots.length - 1].x + w / 2 < left) return;
     const side = Jumper.tiles.sprite('darkenerCell');
-    const core = Jumper.tiles.sprite('darkener');
-    const atlas = enemy.atlas || (enemy.atlas = buildAtlas(enemy, side, core));
-    for (let i = 0; i < slots.length; i++) {
-      const slot = slots[i];
-      if (slot.x < left) continue;
-      if (slot.x > right) break;
-      const group = slot.group;
-      // Активные соты отсортированы по X в порядке исходного массива.
-      if (group && slots[i + group.count - 1] === group.last) {
-        ctx.drawImage(atlas, group.offset, 0, group.pixels, atlas.height,
-          slot.x - w / 2, center - 1.5 * h, group.width, 3 * h);
-        i += group.count - 1;
+    for (let i = 0; i < enemy.pieceCount; i++) {
+      const p = enemy.pieces[i];
+      if (p.right <= left) continue;
+      if (p.left >= right) break;
+      const width = p.right - p.left;
+      if (p.index < 0) {
+        const atlas = enemy.atlas || (enemy.atlas = buildAtlas(enemy, side));
+        ctx.drawImage(atlas.image, (p.left - atlas.origin) * atlas.scale, 0, width * atlas.scale,
+          atlas.image.height, p.left, center - 1.5 * h, width, 3 * h);
       } else {
-        ctx.drawImage(slot === enemy.core ? core : side, slot.x - w / 2, center + slot.dy - h / 2, w, h);
-      }
-    }
-    if (enemy.hp > 0) {
-      ctx.fillStyle = '#ffdfd9';
-      for (let i = 0; i < enemy.hp; i++) {
-        ctx.fillRect(enemy.x + w * (.24 + i * .2), center + h * .12, w * .12, h * .08);
+        const slot = enemy.cells[p.index];
+        const sprite = side;
+        const ratio = sprite.width / w;
+        ctx.drawImage(sprite, (p.left - slot.x + w / 2) * ratio, 0, width * ratio, sprite.height,
+          p.left, center + slot.dy - h / 2, width, h);
       }
     }
   }
 
-  Jumper.enemies.darkener = { create, hit, passThrough, update, draw, blockAlpha,
+  Jumper.enemies.darkener = { create, emit, passThrough, update, draw, blockAlpha,
     drawShadow, addShadowPath, shadowShape, isShadowActive };
 })();

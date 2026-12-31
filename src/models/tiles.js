@@ -58,7 +58,6 @@ window.Jumper = window.Jumper || {};
       poly('#ffffff99',19,30,30,30,30,23,31,22,31,31,18,31);
     };
     if (catalog[id]) boxFrame(catalog[id][0]);
-    else if (id === 'plant') boxFrame('#2f7bff');
     // === Полированный тёмный металл. Два источника света по краям.
     const shell = '#07051c', cyan = '#39dbff', pink = '#ff137e';
     const arc = (x,y,r,a,b,width,color) => {
@@ -93,22 +92,51 @@ window.Jumper = window.Jumper || {};
         g.restore();
         break;
       case 'plant':
-        // Синий ящик-источник: тёмный росток с двумя листьями.
-        rect(ink,15.1,13,2.5,14);
-        poly(ink,15.1,20.5,9,19,5.5,14,10.5,14,14.6,16.5);
-        poly(ink,17.6,17,17.2,11,21.5,6.2,26.5,6.5,25,12,20.8,15.8);
-        poly(ink,16.3,13.5,14,9.5,16.3,5.5,18.6,9.5);
-        poly(ink,11,27.5,21.2,27.5,18.8,24.5,13.4,24.5);
+        // Ореол запекаем в спрайт. Сам блок занимает центральные 16×16.
+        tile('#20ff7224',0,0,32,32,8);
+        tile('#32ff8855',4,4,28,28,5);
+        tile('#aaffbc',8,8,24,24,2);
+        tile('#15f567',9,9,23,23,1);
+        rect('#04ae52',10,21,12,2);
+        rect('#edfff0',10,8,9,1.5);
+        rect('#053628',15,15,2,6);
+        poly('#053628',16,18,12,17,10,13,14,13,16,15);
+        poly('#053628',16,16,17,12,22,11,21,15,17,17);
         break;
+      case 'bomber':
+      case 'shadowShip': {
+        const shadow = id === 'shadowShip';
+        const hull = shadow ? '#8242ea' : '#25e779';
+        const rim = shadow ? '#59efff' : '#26ff81';
+        const base = shadow ? '#351458' : '#024636';
+        for (const side of [-1,1]) {
+          const bar = (color,x,y,w,h) => rect(color,16+(side>0 ? x : -x-w)*1.6,y*4,w*1.6,h*4);
+          bar(base,0,2,9,4);
+          bar(base,8,1,2,6);
+          bar(hull,0,1,5,4);
+          bar(hull,0,0,3,1);
+          bar(rim,4,3,5,2);
+          bar(rim,8,1,2,4);
+          bar(shadow ? '#e8fdff' : '#b9ffd2',8,1,2,1);
+          bar(shadow ? '#e4caff' : '#b9ffd2',0,0,3,1);
+          bar('#072436',0,2,4,2);
+          bar(shadow ? '#ff4ea9' : '#d5fff1',0,2,3,1);
+          if (shadow) {
+            bar(hull,4,5,4,2);
+            bar('#ff208c',6,7,2,1);
+            bar('#59efff',0,6,2,1);
+            bar('#edffff',0,7,1,1);
+          } else {
+            bar('#05ac58',3,5,2,3);
+            bar('#77ff9c',2,7,2,1);
+            bar('#a7ff96',6,6,2,1);
+          }
+        }
+        break;
+      }
       case 'darkener':
       case 'darkenerCell': {
-        const core = id === 'darkener';
-        poly(shell,0,16,8,0,24,0,32,16,24,32,8,32);
-        poly(core ? '#ae0028' : '#180c2c',1,16,8.5,1,23.5,1,31,16,23.5,31,8.5,31);
-        poly(core ? '#ff233e' : '#302050',1,16,8.5,1,23.5,1,31,16);
-        poly('#ffffff14',1,16,8.5,1,23,1,11,18,3,20);
-        poly(core ? '#ff8690' : '#59efff',0,16,8,0,24,0,32,16,23,2.5,9,2.5);
-        poly(core ? '#990021' : '#fc1581',0,16,8,32,24,32,32,16,23,29.5,9,29.5);
+        poly('#ad83ff',1,16,8.5,1,23.5,1,31,16,23.5,31,8.5,31);
         break;
       }
       // Единый трафарет: тёмные грани и открытые прорези цвета корпуса.
