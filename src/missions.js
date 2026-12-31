@@ -3,13 +3,13 @@ window.Jumper = window.Jumper || {};
 (() => {
   const { level } = Jumper.state;
 
-  // === Вводные задания первых пяти уровней.
+  // === Настройки генерации первых пяти уровней.
   const stages = {
-    1: { wall: 30, boxes: 0, bonuses: false, wallLevel: 1 },
-    2: { wall: 40, boxes: 0, wallLevel: 1 },
-    3: { boxesOpened: 2, boxes: 3, wallLevel: 1 },
+    1: { boxes: 0, bonuses: false, wallLevel: 1 },
+    2: { boxes: 0, wallLevel: 1 },
+    3: { boxes: 3, wallLevel: 1 },
     4: { units: 3, boxes: 0 },
-    5: { wall: 60, enemies: true },
+    5: { enemies: true },
   };
 
   // === Очки навыков за попытку, начиная с 90%.
@@ -42,21 +42,10 @@ window.Jumper = window.Jumper || {};
   Jumper.upgrades.restore(earned);
 
   function begin() {
-    const stage = stages[level.number];
-    const boxes = Math.min(stage?.boxesOpened || 0, level.boxes.length);
-    const units = Math.min(stage?.units || 0, level.units.length);
     level.mission = {
-      best: best[level.number], count: 0, percent: 0, reward: 0, finished: false,
-      kind: boxes ? 'boxes' : units ? 'units' : 'wall',
-      title: boxes ? 'Открыть ящики' : units ? 'Разбить юниты' : 'Разрушить стену',
-      target: boxes || units || stage?.wall || 100,
+      best: best[level.number], percent: 0, reward: 0, finished: false,
       panel: 'result', page: Math.floor((level.number - 1) / 10),
     };
-  }
-
-  function record(kind, amount = 1) {
-    const m = level.mission;
-    if (m && m.kind === kind) m.count += amount;
   }
 
   function update() {
@@ -66,7 +55,6 @@ window.Jumper = window.Jumper || {};
     m.percent = level.blocks.length === 0 && level.destroyedThisLevel > 0
       ? 100
       : Math.min(99, Math.floor(100 * level.destroyedThisLevel / Math.max(1, level.totalBlocks)));
-    if (m.kind === 'wall') m.count = m.percent;
   }
 
   // Результат фиксируется после падения и всех эффектов «Последнего удара».
@@ -83,7 +71,7 @@ window.Jumper = window.Jumper || {};
   }
 
   Jumper.missions = {
-    stages, begin, record, update, finish, rewardFor, milestones,
+    stages, begin, update, finish, rewardFor, milestones,
     getBest: n => best[n],
     getUnlocked: () => unlocked,
   };
