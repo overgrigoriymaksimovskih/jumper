@@ -26,13 +26,53 @@ window.Jumper = window.Jumper || {};
     return UPGRADE_LEVEL_MIN;
   }
 
-  // Ставит уровень улучшения по идентификатору.
-  function setLevel(id, value) {
-    const lv = clampLevel(value);
+  // === Цена растёт на 10 очков каждые две ступени.
+  const saveKey = 'jumper.v2.skills';
+
+  function cost(level) {
+    return 10 * Math.ceil((level - UPGRADE_LEVEL_MIN) / 2);
+  }
+
+  function spent(level) {
+    let total = 0;
+    for (let n = UPGRADE_LEVEL_MIN + 1; n <= level; n++) total += cost(n);
+    return total;
+  }
+
+  function available() {
+    return upgrades.earned - UPGRADE_IDS.reduce(
+      (sum, id) => sum + spent(getLevel(id)), 0
+    );
+  }
+
+  function restore(earned) {
+    upgrades.earned = earned;
+    try {
+      const saved = JSON.parse(localStorage.getItem(saveKey));
+      if (!saved) return;
+      for (const id of UPGRADE_IDS) {
+        setLevel(id, saved[id], false);
+      }
+    } catch {}
+  }
+
+  // Ставит уровень в пределах заработанных очков.
+  function setLevel(id, value, save = true) {
+    let lv = clampLevel(value);
+    const budget = available() + spent(getLevel(id));
+    while (lv > UPGRADE_LEVEL_MIN && spent(lv) > budget) lv--;
+    if (lv === getLevel(id)) return lv;
     if (id === 'radius') upgrades.radiusLevel = lv;
     else if (id === 'damage') upgrades.damageLevel = lv;
     else return UPGRADE_LEVEL_MIN;
     upgrades.version += 1;
+    if (save) {
+      try {
+        localStorage.setItem(saveKey, JSON.stringify({
+          radius: getLevel('radius'), damage: getLevel('damage'),
+        }));
+      } catch {}
+    }
     return lv;
   }
 
@@ -89,6 +129,9 @@ window.Jumper = window.Jumper || {};
 
   Jumper.upgrades = {
     UPGRADE_IDS,
+    available,
+    cost,
+    restore,
     getLevel,
     setLevel,
     changeLevel,

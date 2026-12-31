@@ -230,6 +230,7 @@ window.Jumper = window.Jumper || {};
 
   // Улучшения игрока: задаются в меню и действуют всегда.
   const upgrades = {
+    earned: 0,
     // Увеличитель радиуса: +RADIUS_UPGRADE_STEP_PX к радиусу за пункт.
     radiusLevel: UPGRADE_LEVEL_MIN,
     // Сила разрушения: столько прочности снимает один удар.

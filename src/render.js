@@ -4348,26 +4348,13 @@ window.Jumper = window.Jumper || {};
         cy
       );
     }
-    // Кнопка перехода к следующему уровню.
+    // Возврат к результату попытки.
     const contW = Math.min(180, layout.w - layout.pad * 2);
     const contH = 28;
     const contX = layout.x + (layout.w - contW) / 2;
     const contY = layout.footerY - contH / 2;
-    drawPanelButton(g, contX, contY, contW, contH, 'Продолжить');
-    buttons.push({ action: 'continue', x: contX, y: contY, w: contW, h: contH });
-
-    // Подсказка под панелью: вне панели тоже можно продолжить.
-    const hintY = layout.y + layout.h + 18;
-    if (hintY < world.screenH - 8) {
-      g.textAlign = 'center';
-      g.font = '13px Arial, sans-serif';
-      g.fillStyle = COLOR_HINT;
-      g.fillText(
-        'Нажмите вне панели, чтобы продолжить',
-        layout.x + layout.w / 2,
-        hintY
-      );
-    }
+    drawPanelButton(g, contX, contY, contW, contH, 'Назад');
+    buttons.push({ action: 'result', x: contX, y: contY, w: contW, h: contH });
 
     return {
       buttons,
@@ -4463,24 +4450,18 @@ window.Jumper = window.Jumper || {};
     ctx.fillText(missionLabel(m), x + w / 2, y + 13, w - 12);
     ctx.fillStyle = '#ffda77';
     ctx.font = 'bold 12px Arial';
-    const next = m.stars === 3 ? 'Все звёзды' : m.stars
-      ? 'Стена ' + m.percent + '% → ' + m.extra[m.stars - 1] + '%'
-      : 'Цель уровня';
-    ctx.fillText('★'.repeat(m.stars) + '☆'.repeat(3 - m.stars) + '   ' + next, x + w / 2, y + 31, w - 10);
+    const reward = Jumper.missions.rewardFor(m.percent);
+    const goal = m.best === 100 ? 'Награда получена'
+      : reward ? 'Очки навыков +' + reward : '90% → +1   ·   100% → +10';
+    ctx.fillText('Стена ' + m.percent + '%   ·   ' + goal, x + w / 2, y + 31, w - 10);
     ctx.fillStyle = '#70e6ff';
-    ctx.fillRect(x, y + 42, w * Math.min(1, m.count / m.target), 2);
-    m.finishButton = null;
-    if (m.stars && !Jumper.boxes.last.isRaining()) {
-      const b = { x: x + w / 2 - 76, y: y + 49, w: 152, h: 40 };
-      m.finishButton = b;
-      drawPanelButton(ctx, b.x, b.y, b.w, b.h, 'Завершить');
-    }
+    ctx.fillRect(x, y + 42, w * m.percent / 100, 2);
     ctx.restore();
   }
 
   function drawMissionResult(m) {
     const w = Math.min(340, world.screenW - 24);
-    const h = Math.min(264, world.screenH - 16);
+    const h = Math.min(320, world.screenH - 16);
     const x = (world.screenW - w) / 2;
     const y = (world.screenH - h) / 2;
     const mid = world.screenW / 2;
@@ -4494,20 +4475,56 @@ window.Jumper = window.Jumper || {};
       ctx.fillStyle = color;
       ctx.fillText(text, mid, y + h * pos, w - 20);
     }
-    line('УРОВЕНЬ ' + level.number, .09, 13, '#a3e7ff');
-    line(m.stars ? 'Победа!' : 'Поражение', .21, 26, '#fff');
-    line('★ '.repeat(m.stars) + '☆ '.repeat(3 - m.stars), .36, 30, '#ffda77');
-    line(missionLabel(m), .49, 16, '#fff');
-    line('Разрушено ' + m.percent + '%   ·   Рекорд ' + m.best + ' ★', .59, 14, '#a3e7ff');
-    line('★★ от ' + m.extra[0] + '%     ★★★ от ' + m.extra[1] + '%', .69, 13, '#ffda77');
+    line('УРОВЕНЬ ' + level.number, .075, 13, '#a3e7ff');
+    line(m.percent === 100 ? 'Полная зачистка!' : 'Разрушено', .17, 22, '#fff');
+    line(m.percent + '%', .29, 34, '#ffda77');
+    line('Рекорд ' + m.best + '%   ·   Осталось клеток ' + level.blocks.length, .39, 14, '#a3e7ff');
+    if (m.target !== 100) line((m.count >= m.target ? '✓ ' : '') + missionLabel(m), .47, 14, '#fff');
+    line(m.reward ? 'Очки навыков +' + m.reward : m.best === 100
+      ? 'Награда за зачистку уже получена' : '90% → +1   ·   99% → +5   ·   100% → +10',
+      .55, 14, '#70e6ff');
     ui.boxLevelButtons = [];
-    function button(action, left, width, label) {
-      const b = { action, x: left, y: y + h * .79, w: width, h: h * .16 };
+    function button(action, left, top, width, label) {
+      const b = { action, x: left, y: y + h * top, w: width, h: h * .12 };
       drawPanelButton(ctx, b.x, b.y, b.w, b.h, label);
       ui.boxLevelButtons.push(b);
     }
-    button('retry', x + 12, m.stars ? w / 2 - 16 : w - 24, 'Повторить');
-    if (m.stars) button('continue', mid + 4, w / 2 - 16, 'Дальше');
+    const half = w / 2 - 16;
+    if (m.panel === 'levels') {
+      ctx.fillStyle = '#17132e';
+      ctx.fillRect(x, y, w, h);
+      const start = m.page * 10 + 1;
+      const last = Jumper.missions.getUnlocked();
+      line('Уровни   ' + start + ' – ' + Math.min(start + 9, last), .08, 20, '#fff');
+      line('Личный рекорд   ·   100% → +10', .17, 14, '#ffda77');
+      const step = (w - 18) / 5;
+      for (let i = 0; i < 10 && start + i <= last; i++) {
+        const number = start + i;
+        const best = Jumper.missions.getBest(number);
+        const b = { action: 'select', number, x: x + 12 + i % 5 * step,
+          y: y + h * (i < 5 ? .23 : .45), w: step - 6, h: h * .20 };
+        ctx.fillStyle = best === 100 ? '#13685a' : '#332953';
+        ctx.fillRect(b.x, b.y, b.w, b.h);
+        ctx.fillStyle = '#fff';
+        ctx.font = 'bold 17px Arial';
+        ctx.fillText(String(number), b.x + b.w / 2, b.y + b.h * .33);
+        ctx.fillStyle = best === 100 ? '#ffda77' : '#a3e7ff';
+        ctx.font = 'bold 12px Arial';
+        ctx.fillText(best + '%', b.x + b.w / 2, b.y + b.h * .72);
+        ui.boxLevelButtons.push(b);
+      }
+      if (start > 1) button('prevPage', x + 12, .69, half, '←');
+      if (start + 10 <= last) button('nextPage', mid + 4, .69, half, '→');
+      button('result', x + 12, .85, w - 24, 'Назад');
+    } else {
+      button('skills', x + 12, .59, w - 24, 'Навыки  ·  очков ' + Jumper.upgrades.available());
+      const boxes = level.number > 5;
+      button('levels', x + 12, .72, boxes ? half : w - 24, 'Уровни');
+      if (boxes) button('boxes', mid + 4, .72, half, 'Ящики');
+      const last = level.number === Jumper.config.LEVEL_MAX;
+      button('retry', x + 12, .85, last ? w - 24 : half, 'Повторить');
+      if (!last) button('continue', mid + 4, .85, half, 'Дальше');
+    }
     ctx.restore();
   }
 
@@ -4515,7 +4532,7 @@ window.Jumper = window.Jumper || {};
     ctx.fillStyle = COLOR_OVERLAY;
     ctx.fillRect(0, 0, world.screenW, world.screenH);
 
-    if (level.mission) return drawMissionResult(level.mission);
+    if (level.mission.panel !== 'boxes') return drawMissionResult(level.mission);
     const cache = ensureLevelPanel();
     // Размер в CSS-пикселях: базовый трансформ переведёт его в device-пиксели.
     ctx.drawImage(cache.canvas, cache.offsetX, cache.offsetY, cache.cssWidth, cache.cssHeight);
@@ -4622,7 +4639,12 @@ window.Jumper = window.Jumper || {};
     g.textBaseline = 'middle';
     g.font = 'bold 19px Arial, sans-serif';
     g.fillStyle = COLOR_TEXT;
-    g.fillText('Улучшения', layout.x + layout.pad, layout.titleY);
+    g.fillText('Навыки', layout.x + layout.pad, layout.titleY);
+    const points = Jumper.upgrades.available();
+    g.textAlign = 'right';
+    g.fillStyle = '#ffda77';
+    g.font = 'bold 15px Arial';
+    g.fillText('Очков ' + points, layout.x + layout.w - layout.pad, layout.titleY);
 
     const buttons = [];
     for (let i = 0; i < items.length; i++) {
@@ -4637,16 +4659,17 @@ window.Jumper = window.Jumper || {};
       g.textBaseline = 'middle';
       g.font = 'bold 15px Arial, sans-serif';
       g.fillStyle = COLOR_TEXT;
-      g.fillText(item.label, layout.x + layout.pad, nameY);
+      g.fillText(item.label, layout.x + layout.pad, nameY, layout.decX - layout.x - layout.pad - 6);
 
       g.font = '12px Arial, sans-serif';
       g.fillStyle = COLOR_HINT;
       fillHintText(
         g,
-        item.hint,
+        item.isToggle || item.level >= UPGRADE_LEVEL_MAX ? item.hint
+          : 'Цена ' + Jumper.upgrades.cost(item.level + 1) + '  ·  ' + item.hint,
         layout.x + layout.pad,
         hintY,
-        (item.isToggle ? layout.incX : layout.decX) - layout.pad - 14,
+        (item.isToggle ? layout.incX + layout.btnSize - 62 : layout.decX) - layout.x - layout.pad - 6,
         hintY2
       );
 
@@ -4675,10 +4698,15 @@ window.Jumper = window.Jumper || {};
         g.fill();
         buttons.push({ id: item.id, action: 'toggle', x: toggleX, y: toggleY, w: toggleW, h: toggleH });
       } else {
-        drawPanelButton(g, layout.decX, btnY, layout.btnSize, layout.btnSize, '−');
-        drawPanelButton(g, layout.incX, btnY, layout.btnSize, layout.btnSize, '+');
-        buttons.push({ id: item.id, delta: -1, x: layout.decX, y: btnY, w: layout.btnSize, h: layout.btnSize });
-        buttons.push({ id: item.id, delta: 1, x: layout.incX, y: btnY, w: layout.btnSize, h: layout.btnSize });
+        function skillButton(x, delta, enabled) {
+          g.save();
+          if (!enabled) g.globalAlpha *= .35;
+          drawPanelButton(g, x, btnY, layout.btnSize, layout.btnSize, delta > 0 ? '+' : '−');
+          g.restore();
+          if (enabled) buttons.push({ id: item.id, delta, x, y: btnY, w: layout.btnSize, h: layout.btnSize });
+        }
+        skillButton(layout.decX, -1, item.level > Jumper.config.UPGRADE_LEVEL_MIN);
+        skillButton(layout.incX, 1, points >= Jumper.upgrades.cost(item.level + 1) && item.level < UPGRADE_LEVEL_MAX);
 
         g.textAlign = 'center';
         g.font = 'bold 15px Arial, sans-serif';
@@ -4736,7 +4764,7 @@ window.Jumper = window.Jumper || {};
     ctx.font = '12px Arial, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('апгрейды', x + w / 2, y + h / 2 + 1);
+    ctx.fillText('Навыки · ' + Jumper.upgrades.available(), x + w / 2, y + h / 2 + 1);
 
     ui.menuButton = { x, y, w, h };
   }

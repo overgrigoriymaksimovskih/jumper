@@ -65,38 +65,30 @@ window.Jumper = window.Jumper || {};
     }
 
     if (ui.gameState === 'levelComplete') {
-      if (level.mission) {
-        const action = findBoxLevelButton(x, y)?.action;
-        if (action === 'retry') Jumper.level.rebuildLevel();
-        if (action === 'continue' && level.mission.stars) Jumper.level.startNewLevel();
-        return;
-      }
-      // Кнопки «+»/«−» меняют уровень прокачки ящика.
+      const m = level.mission;
       const button = findBoxLevelButton(x, y);
-      if (button) {
-        if (button.action === 'continue') {
-          Jumper.level.startNewLevel();
-        } else {
-          Jumper.boxes.changeBoxLevel(button.type, button.delta);
-        }
-        return;
+      if (!button) return;
+      ui.boxLevelButtons = [];
+      switch (button.action) {
+        case 'retry': Jumper.level.rebuildLevel(); break;
+        case 'continue': Jumper.level.startNewLevel(); break;
+        case 'skills':
+          ui.gameStateBeforeMenu = 'levelComplete';
+          ui.gameState = 'menu';
+          break;
+        case 'levels': case 'boxes': case 'result':
+          m.panel = button.action;
+          break;
+        case 'prevPage': m.page--; break;
+        case 'nextPage': m.page++; break;
+        case 'select': Jumper.level.setLevel(button.number); break;
+        default: Jumper.boxes.changeBoxLevel(button.type, button.delta);
       }
-      // Вне панели — переход к следующему уровню.
-      const panel = ui.boxLevelPanel;
-      const insidePanel = !!panel
-        && x >= panel.x && x <= panel.x + panel.w
-        && y >= panel.y && y <= panel.y + panel.h;
-      if (!insidePanel) Jumper.level.startNewLevel();
       return;
     }
 
     // Во время дождя «Последнего удара» шарик уже улетел: управление не нужно.
     if (Jumper.boxes.last.isRaining()) return;
-
-    if (level.mission?.stars && pointInRect(level.mission.finishButton, x, y)) {
-      Jumper.level.showLevelComplete();
-      return;
-    }
 
     // Оглушённый шарик не взлетает и не прыгает: все прыжки отняты осколком.
     // Но он продолжает рулить в сторону касания.

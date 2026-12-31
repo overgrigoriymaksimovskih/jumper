@@ -31,7 +31,7 @@ window.Jumper = window.Jumper || {};
   // Текущий уровень задаётся адресной строкой: ?level=12
   let currentLevel = Number.isFinite(parsedLevel)
     ? Math.min(LEVEL_MAX, Math.max(LEVEL_MIN, Math.trunc(parsedLevel)))
-    : LEVEL_MIN;
+    : Jumper.missions.getUnlocked();
   level.number = currentLevel;
 
   // Создаёт повторяемый генератор только для геометрии уровня.
@@ -692,13 +692,10 @@ window.Jumper = window.Jumper || {};
 
   // Показывает итоговый процент разрушения уровня.
   function showLevelComplete() {
-    const percent = level.totalBlocks > 0
-      ? Math.round((level.destroyedThisLevel / level.totalBlocks) * 100)
-      : 0;
     ui.levelPercent = 0;
-    Jumper.missions.update();
+    Jumper.missions.finish();
     ui.boxLevelButtons = [];
-    ui.levelPercentTarget = percent;
+    ui.levelPercentTarget = level.mission.percent;
     ui.gameState = 'levelComplete';
   }
 
