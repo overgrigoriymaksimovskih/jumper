@@ -240,6 +240,8 @@ window.Jumper = window.Jumper || {};
         enemy.y += deltaY;
         enemy.targetY += deltaY;
         enemy.startY += deltaY;
+      } else if (enemy.followsShip) {
+        // Облако сот держится под кораблём: высоту ставит модуль полётов.
       } else {
         enemy.y += deltaY;
       }

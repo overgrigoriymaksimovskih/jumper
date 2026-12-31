@@ -5,7 +5,29 @@ window.Jumper = window.Jumper || {};
   const delay = Jumper.config.ENEMY_PLANT_GROW_MS || 1800;
   const recovery = Jumper.config.ENEMY_PLANT_RECOVERY_MS || 6000;
   const directions = [[0,-1],[-1,0],[1,0],[0,1]];
+  // Геометрия лозы: у каждой клетки своя точка стыка со случайным сдвигом,
+  // поэтому отрезки наклонены случайно, но всегда стыкуются. Настройки
+  // читаются с запасом — из старого кэша config.js их может не быть.
+  const HUB_JITTER = Jumper.config.ENEMY_VINE_HUB_JITTER || 0.34;
+  const CROSS_JITTER = Jumper.config.ENEMY_VINE_CROSS_JITTER || 0.4;
+  const GROW_MS = Jumper.config.ENEMY_VINE_GROW_MS || 280;
+  const VINE_DARK = Jumper.config.ENEMY_COLOR_VINE_DARK || '#07122d';
+  const VINE_COLOR = Jumper.config.ENEMY_COLOR_VINE || '#52ff90';
+  // Высота полёта инвадеров в клетках от верхней точки маршрута.
+  const BOMBER_FLY_CELLS = Jumper.config.ENEMY_BOMBER_FLY_CELLS ?? 3;
+  const DARKENER_FLY_CELLS = Jumper.config.ENEMY_DARKENER_FLY_CELLS ?? 12;
+  const DARKENER_WALL_CLEAR_CELLS = Jumper.config.ENEMY_DARKENER_WALL_CLEAR_CELLS ?? 2;
   let nextId = 1;
+  let nextVineId = 1;
+
+  // Детерминированный шум по числу: точка стыка лозы не меняется от кадра
+  // к кадру, но у каждой клетки своя.
+  function noise(seed) {
+    let x = Math.imul(seed ^ 0x9e3779b9, 0x85ebca6b) >>> 0;
+    x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35) >>> 0;
+    x ^= x >>> 16;
+    return (x >>> 0) / 4294967296;
+  }
 
   function create(col, row) {
     const cell = Jumper.utils.cellSize();
@@ -13,6 +35,11 @@ window.Jumper = window.Jumper || {};
       type: 'plant', id: nextId++, col, row, hp: 3, growTimer: delay,
       x: col * cell, y: world.groundTopY + row * cell,
       width: cell, height: cell, segments: [], vines: []
+    };
+    // Точка стыка в корневой клетке: от неё идут все побеги.
+    enemy.hub = {
+      ox: (noise(enemy.id * 4 + 1) - .5) * cell * HUB_JITTER,
+      oy: (noise(enemy.id * 4 + 2) - .5) * cell * HUB_JITTER,
     };
     enemy.segments.push({ ...enemy, enemy, kind: 'enemy', part: 'root' });
     return enemy;
@@ -80,7 +107,26 @@ window.Jumper = window.Jumper || {};
       occ.set(key, block);
       field.changed = true;
     }
-    const vine = { col, row, x, y, block, parent: from, live: true, born: ui.nowMs };
+    const vineId = nextVineId++;
+    const parentCol = from ? from.col : enemy.col;
+    const parentRow = from ? from.row : enemy.row;
+    const dirX = col - parentCol, dirY = row - parentRow;
+    // Точка перехода через границу клеток: середина общего края со
+    // случайным сдвигом вдоль него. Её берут обе клетки, поэтому отрезки
+    // всегда стыкуются.
+    const shift = (noise(vineId * 7 + 3) - .5) * cell * CROSS_JITTER;
+    const vine = {
+      id: vineId, col, row, x, y, block, parent: from, live: true, born: ui.nowMs,
+      // Точка стыка внутри клетки: отрезок идёт к ней и уходит вбок.
+      hub: {
+        ox: (noise(vineId * 7 + 1) - .5) * cell * HUB_JITTER,
+        oy: (noise(vineId * 7 + 2) - .5) * cell * HUB_JITTER,
+      },
+      cross: {
+        ox: -dirX * cell / 2 - dirY * shift,
+        oy: -dirY * cell / 2 + dirX * shift,
+      },
+    };
     block.vine = vine;
     vines.push(vine);
     return true;
@@ -115,26 +161,69 @@ window.Jumper = window.Jumper || {};
     else { ctx.fillStyle = '#44ff78'; ctx.fillRect(x,y,w,w); }
   }
 
+  // Точки одного отрезка лозы: от стыка родителя через границу клеток к
+  // середине своей клетки. Поворот идёт через середину блока, а сдвиг
+  // точки стыка даёт отрезку случайный наклон.
+  const segScratch = [{ x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }];
+  const ZERO_HUB = { ox: 0, oy: 0 };
+
+  function vineSegment(enemy, v, t) {
+    const cell = Jumper.utils.cellSize();
+    const cx = v.x + cell / 2, cy = v.y + cell / 2;
+    const hub = v.hub || ZERO_HUB;
+    const cross = v.cross || ZERO_HUB;
+    let sx, sy;
+    if (v.parent) {
+      const ph = v.parent.hub || ZERO_HUB;
+      sx = v.parent.x + cell / 2 + ph.ox;
+      sy = v.parent.y + cell / 2 + ph.oy;
+    } else {
+      const rh = enemy.hub || ZERO_HUB;
+      sx = enemy.x + enemy.width / 2 + rh.ox;
+      sy = enemy.y + enemy.height / 2 + rh.oy;
+    }
+    const p = segScratch;
+    p[0].x = sx; p[0].y = sy;
+    p[1].x = cx + cross.ox; p[1].y = cy + cross.oy;
+    p[2].x = cx + hub.ox; p[2].y = cy + hub.oy;
+    if (t >= 1) return 3;
+    const l1 = Math.hypot(p[1].x - p[0].x, p[1].y - p[0].y);
+    const l2 = Math.hypot(p[2].x - p[1].x, p[2].y - p[1].y);
+    let rest = (l1 + l2) * t;
+    if (rest <= l1) {
+      const k = l1 > 0 ? rest / l1 : 0;
+      p[1].x = p[0].x + (p[1].x - p[0].x) * k;
+      p[1].y = p[0].y + (p[1].y - p[0].y) * k;
+      return 2;
+    }
+    rest -= l1;
+    const k = l2 > 0 ? rest / l2 : 0;
+    p[2].x = p[1].x + (p[2].x - p[1].x) * k;
+    p[2].y = p[1].y + (p[2].y - p[1].y) * k;
+    return 3;
+  }
+
   function draw(enemy, cam) {
     prune(enemy);
     const cell = Jumper.utils.cellSize();
     const w = enemy.width, x = enemy.x, y = enemy.y + cam;
-    // Жилки соединяют соседние блоки. Два прохода на всю ветвь.
+    // Жилки соединяют соседние блоки: отрезок идёт от точки стыка
+    // родителя через границу клеток к середине своей. Два прохода на всю
+    // ветвь: тёмная подложка и яркая жила.
     ctx.save();
     ctx.beginPath();
     for (const v of enemy.vines) {
       if (v.x < world.cameraX-cell*2 || v.x > world.cameraX+world.canvasW+cell) continue;
-      const px = v.parent ? v.parent.x + cell/2 : x + w/2;
-      const py = v.parent ? v.parent.y + cell/2 : enemy.y + w/2;
-      const t = Math.min(1, (ui.nowMs - v.born) / 280);
-      ctx.moveTo(px,py+cam);
-      ctx.lineTo(px+(v.x+cell/2-px)*t,py+cam+(v.y+cell/2-py)*t);
+      const t = Math.min(1, (ui.nowMs - v.born) / GROW_MS);
+      const n = vineSegment(enemy, v, t);
+      ctx.moveTo(segScratch[0].x, segScratch[0].y+cam);
+      for (let i = 1; i < n; i++) ctx.lineTo(segScratch[i].x, segScratch[i].y+cam);
     }
     ctx.lineWidth = cell*.34;
-    ctx.strokeStyle = '#07122d';
+    ctx.strokeStyle = VINE_DARK;
     ctx.stroke();
     ctx.lineWidth = cell*.09;
-    ctx.strokeStyle = '#52ff90';
+    ctx.strokeStyle = VINE_COLOR;
     ctx.stroke();
     ctx.restore();
     drawSeed(x,y,w);
@@ -162,7 +251,20 @@ window.Jumper = window.Jumper || {};
     // Мировая высота общая для отрисовки, касания и сброса. Камеру добавляет только drawFlight.
     const top = Math.min(world.canvasH*.10, world.groundTopY-15*cell);
     const reachable = world.groundTopY - Jumper.config.POWER_REF_HEIGHT + cell;
-    return Math.max(top, reachable) + (shadow ? 0 : 3*cell);
+    const base = Math.max(top, reachable);
+    if (!shadow) return base + BOMBER_FLY_CELLS * cell;
+    // Затемнитель летит ниже бомбардировщика: под ним висит облако сот,
+    // и оно затеняет стену. Но в стену он не влезает — облако должно
+    // остаться над верхним рядом стены.
+    const limit = world.groundTopY - DARKENER_WALL_CLEAR_CELLS * cell;
+    return Math.min(base + DARKENER_FLY_CELLS * cell, limit);
+  }
+
+  // Облако сот висит под кораблём: верх облака — у самого низа корпуса.
+  // Клетка 0.8 — запас на полувысоту соты, она свисает над осью облака.
+  const CLOUD_DROP = 2.8;
+  function cloudY(shipY, cell) {
+    return shipY + CLOUD_DROP*cell;
   }
 
   function launch(route, cell, f) {
@@ -170,6 +272,7 @@ window.Jumper = window.Jumper || {};
     const right = Math.min(Jumper.utils.colsCount()-1, Math.floor((world.cameraX+world.canvasW)/cell)-1);
     const span = right-left;
     const start = route.dir > 0 ? left : right;
+    const shipY = flightY(f.shadow, cell);
     let cloud = null;
     if (f.shadow) {
       const reach = Jumper.config.DARKENER_SIDE_CELLS || 14;
@@ -184,14 +287,18 @@ window.Jumper = window.Jumper || {};
         const score = gap + f.random();
         if (score > best) { best = score; col = c; }
       }
-      const row = -7-Math.floor(f.random()*2);
-      cloud = Jumper.enemies.darkener.create(col, row, f.random);
+      // Облако — на высоте корабля, а не у верха стены: инвадер и его
+      // затемнение должны быть на одной высоте.
+      const cloudTop = cloudY(shipY, cell);
+      const row = Math.round((cloudTop-world.groundTopY)/cell);
+      cloud = Jumper.enemies.darkener.create(col, row, f.random, cloudTop);
+      cloud.followsShip = true;
       level.enemies.push(cloud);
     }
     return {
       dir: route.dir, start, span, col: start - stride*route.dir, step: -stride,
       cloud,
-      y: flightY(f.shadow, cell),
+      y: shipY,
       drop: Infinity, target: Math.round(span*route.fraction), loaded: !f.shadow,
       interval: stride * Math.max(110, Math.min(285, 11200 / Math.max(1,span))), elapsed: 0
     };
@@ -314,7 +421,8 @@ window.Jumper = window.Jumper || {};
         if (row === null || world.groundTopY+row*cell < s.y+2*cell) continue;
         f.seed = { col: s.col, y: s.y+2*cell, speed: cell*6, row };
         s.loaded = false;
-        s.interval /= 4;
+        // Сбросил растение — улетает вдвое медленнее обычного.
+        s.interval *= 2;
       }
     }
   }
@@ -345,7 +453,13 @@ window.Jumper = window.Jumper || {};
   function shiftY(dy) {
     const f = level.flights;
     const cell = Jumper.utils.cellSize();
-    if (level.shadowFlights?.ship) level.shadowFlights.ship.y = flightY(true, cell);
+    // Корабль и его облако сот держатся на одной высоте: при смене размера
+    // окна высоты пересчитываются вместе.
+    const shadowShip = level.shadowFlights?.ship;
+    if (shadowShip) {
+      shadowShip.y = flightY(true, cell);
+      if (shadowShip.cloud) shadowShip.cloud.y = cloudY(shadowShip.y, cell);
+    }
     if (f?.ship) f.ship.y = flightY(false, cell);
     if (f?.seed) f.seed.y += dy;
   }

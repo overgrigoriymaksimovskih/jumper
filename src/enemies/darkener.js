@@ -6,7 +6,7 @@ window.Jumper = window.Jumper || {};
   const hexHeight = Math.sqrt(3) / 2;
   let nextId = 1;
 
-  function create(col, row, random = Math.random) {
+  function create(col, row, random = Math.random, y = null) {
     const cell = Jumper.utils.cellSize();
     // Плоский верх: соседний столбец смещён на ¾ ширины и ½ высоты.
     const h = cell * hexHeight;
@@ -46,7 +46,7 @@ window.Jumper = window.Jumper || {};
     cells.sort((a, b) => a.x - b.x);
     const enemy = {
       type: 'darkener', id: nextId++, col, row,
-      x: col * cell, y: world.groundTopY + row * cell, width: cell, height: cell,
+      x: col * cell, y: y ?? (world.groundTopY + row * cell), width: cell, height: cell,
       cells, visible: [], count: 0, emitting: true,
       shape: { runs: [], revision: 0, cell, strength: 0 }
     };
@@ -130,6 +130,10 @@ window.Jumper = window.Jumper || {};
 
   function update(enemy, dt) {
     const s = enemy.shape;
+    // Облако сот висит под кораблём, высоко над стеной. Тень от него падает
+    // вниз до земли и сильнее, когда шар поднялся выше облака: под облаком
+    // облако ещё не достаёт до шарика, и тень не гасит стену.
+    // height > 0 — шар выше оси облака.
     const height = (enemy.y + enemy.height / 2 - ball.y) / s.cell;
     const t = Math.max(0, Math.min(1, (height + 6) / 11));
     const target = t * t * (3 - 2 * t);

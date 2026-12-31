@@ -69,6 +69,14 @@ window.Jumper = window.Jumper || {};
     ? Jumper.config.UNIT_HIT_ANIM_MS
     : 340;
 
+  // Блок, внутри которого растение, — зелёного оттенка. Читается с запасом:
+  // из старого кэша config.js этих настроек может не быть.
+  const COLOR_VINE_TINT = Jumper.config.COLOR_VINE_TINT || '#2fd36f';
+  const VINE_TINT_ALPHA = Jumper.config.VINE_TINT_ALPHA || 0.55;
+  // Тёмный тон составных блоков: глубокие клетки юнита уходят в него, а не
+  // в чёрный — иначе красно-оранжевый становится грязно-коричневым.
+  const UNIT_DEEP_COLOR = Jumper.config.UNIT_DEEP_COLOR || '#3a0c00';
+
   // Скруглённый прямоугольник в текущий путь. В старом браузере без
   // roundRect углы остаются прямыми, игра работает.
   function addBlockRect(ctx, x, y, w, h, r) {
@@ -1150,90 +1158,101 @@ window.Jumper = window.Jumper || {};
   // поверх земли, полос и тени, но под островами и стеной: сетка лежит
   // на земле, а не висит над блоками.
   // === Жёлтая волна идёт по тем же трапециям, что и сетка земли.
-  function drawWave(cam, camX) {
+  // Земляная часть волны — свет на земле: её рисуют под стеной, иначе
+  // жёлтая полоса перекрывает блоки. Подсветка самой секции стены —
+  // поверх стены.
+  function drawWaveGround(cam, camX) {
+    const w = level.wave;
+    if (!w || !Jumper.wave || w.spent) return;
+    const { travel } = Jumper.wave;
+    const h = world.canvasH;
+    const horizon = groundEdges[0], vp = camX + world.canvasW/2;
+    if (horizon >= h) return;
+    const far = Jumper.config.GRID_FAR_RATIO ?? .04;
+    const pulse = .5 + .5*Math.cos(w.elapsed*.013);
+    ctx.save();
+    const head = w.active ? groundSteps : Math.min(groundSteps-1, Math.floor(w.elapsed/travel*groundSteps));
+    const project = (x,y) => vp + (x-vp)*(far+(1-far)*(y-horizon)/(h-horizon));
+    const left = w.k*groundGridStep(), right = left+groundGridStep();
+    for (let i = Math.max(0,head-2); i <= head; i++) {
+      const a = groundEdges[i], b = groundEdges[i+1];
+      const x0 = project(left,a), x1 = project(right,a);
+      const x2 = project(right,b), x3 = project(left,b);
+      ctx.beginPath();
+      ctx.moveTo(x0,a);
+      ctx.lineTo(x1,a);
+      ctx.lineTo(x2,b);
+      ctx.lineTo(x3,b);
+      ctx.closePath();
+      ctx.fillStyle = '#ffda13';
+      ctx.globalAlpha = i === head ? .58 + .17*pulse : i === head-1 ? .23 : .09;
+      ctx.fill();
+      if (i === head) {
+        ctx.globalAlpha = 1;
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = '#fff47e';
+        ctx.stroke();
+        ctx.fillStyle = '#fffbd1';
+        ctx.fillRect(x3,b-3,x2-x3,3);
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawWaveWall(cam, camX) {
     const w = level.wave;
     if (!w || !Jumper.wave) return;
     const { travel, windowMs } = Jumper.wave;
     const age = w.elapsed - travel - windowMs;
-    if (age >= 620 || (age >= 0 && !w.spent)) return;
+    if (age >= 620) return;
+    if (!(w.active || w.spent)) return;
     const cell = world.cell, h = world.canvasH;
-    const horizon = groundEdges[0], vp = camX + world.canvasW/2;
-    const far = Jumper.config.GRID_FAR_RATIO ?? .04;
     const pulse = .5 + .5*Math.cos(w.elapsed*.013);
     ctx.save();
-    if (!w.spent && horizon < h) {
-      const head = w.active ? groundSteps : Math.min(groundSteps-1, Math.floor(w.elapsed/travel*groundSteps));
-      const project = (x,y) => vp + (x-vp)*(far+(1-far)*(y-horizon)/(h-horizon));
-      const left = w.k*groundGridStep(), right = left+groundGridStep();
-      for (let i = Math.max(0,head-2); i <= head; i++) {
-        const a = groundEdges[i], b = groundEdges[i+1];
-        const x0 = project(left,a), x1 = project(right,a);
-        const x2 = project(right,b), x3 = project(left,b);
-        ctx.beginPath();
-        ctx.moveTo(x0,a);
-        ctx.lineTo(x1,a);
-        ctx.lineTo(x2,b);
-        ctx.lineTo(x3,b);
-        ctx.closePath();
-        ctx.fillStyle = '#ffda13';
-        ctx.globalAlpha = i === head ? .58 + .17*pulse : i === head-1 ? .23 : .09;
-        ctx.fill();
-        if (i === head) {
-          ctx.globalAlpha = 1;
-          ctx.lineWidth = 1.5;
-          ctx.strokeStyle = '#fff47e';
-          ctx.stroke();
-          ctx.fillStyle = '#fffbd1';
-          ctx.fillRect(x3,b-3,x2-x3,3);
-        }
-      }
-    }
-    if (w.active || w.spent) {
-      if (w.active) Jumper.wave.indexRuns?.(w);
-      const top = world.blockTopY, progress = (w.elapsed-travel)/windowMs;
-      for (const run of w.runs) {
-        const x = run.c*cell, y = top+run.start*cell+cam;
-        const height = (run.end-run.start)*cell;
-        const alpha = visibilityAt(x+cell/2, y-cam+cell/2);
-        if (!alpha || y > h || y+height < 0) continue;
-        if (w.active) {
-          const cap = Math.min(3*cell,height);
-          ctx.globalAlpha = alpha*(.54+.16*pulse);
-          ctx.fillStyle = '#ffe100';
-          ctx.fillRect(x,y,cell,cap);
-          if (height > cap) {
-            ctx.globalAlpha = alpha*(.19+.10*pulse);
-            ctx.fillRect(x,y+cap,cell,height-cap);
-          }
-          if (run.c === w.left || run.c === w.right-1) {
-            ctx.globalAlpha = alpha*.8;
-            ctx.fillRect(run.c === w.left ? x : x+cell-2,y,2,height);
-          }
-          ctx.globalAlpha = alpha;
-          ctx.fillStyle = '#fff998';
-          ctx.fillRect(x,y,cell,3);
-          continue;
-        }
-        // Бело-золотой фронт расходится от удара, за ним гаснут осколки.
-        const distance = (x+cell/2-w.hitX)/cell;
-        const t = Math.max(0, (age-Math.abs(distance)*9)/420);
-        if (t >= 1) continue;
-        const dy = height*t;
-        ctx.globalAlpha = alpha*(1-t);
-        ctx.fillStyle = t < .14 ? '#fffbd6' : '#ffbc00';
-        ctx.fillRect(x,y+dy,cell,height-dy);
-        ctx.fillStyle = '#fff997';
-        ctx.fillRect(x,y+dy,cell,5);
-        const drift = distance*t*3;
-        const lift = t*(1-t)*(160+run.c%5*35);
-        ctx.fillRect(x+drift,y-lift,5,9);
-        ctx.fillRect(x+cell/2+drift,y+dy-lift*.6,3,6);
-      }
+    if (w.active) Jumper.wave.indexRuns?.(w);
+    const top = world.blockTopY, progress = (w.elapsed-travel)/windowMs;
+    for (const run of w.runs) {
+      const x = run.c*cell, y = top+run.start*cell+cam;
+      const height = (run.end-run.start)*cell;
+      const alpha = visibilityAt(x+cell/2, y-cam+cell/2);
+      if (!alpha || y > h || y+height < 0) continue;
       if (w.active) {
-        ctx.globalAlpha = 1;
-        ctx.fillStyle = '#fffceb';
-        ctx.fillRect(w.left*cell,h-6,(w.right-w.left)*cell*(1-progress),4);
+        const cap = Math.min(3*cell,height);
+        ctx.globalAlpha = alpha*(.54+.16*pulse);
+        ctx.fillStyle = '#ffe100';
+        ctx.fillRect(x,y,cell,cap);
+        if (height > cap) {
+          ctx.globalAlpha = alpha*(.19+.10*pulse);
+          ctx.fillRect(x,y+cap,cell,height-cap);
+        }
+        if (run.c === w.left || run.c === w.right-1) {
+          ctx.globalAlpha = alpha*.8;
+          ctx.fillRect(run.c === w.left ? x : x+cell-2,y,2,height);
+        }
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = '#fff998';
+        ctx.fillRect(x,y,cell,3);
+        continue;
       }
+      // Бело-золотой фронт расходится от удара, за ним гаснут осколки.
+      const distance = (x+cell/2-w.hitX)/cell;
+      const t = Math.max(0, (age-Math.abs(distance)*9)/420);
+      if (t >= 1) continue;
+      const dy = height*t;
+      ctx.globalAlpha = alpha*(1-t);
+      ctx.fillStyle = t < .14 ? '#fffbd6' : '#ffbc00';
+      ctx.fillRect(x,y+dy,cell,height-dy);
+      ctx.fillStyle = '#fff997';
+      ctx.fillRect(x,y+dy,cell,5);
+      const drift = distance*t*3;
+      const lift = t*(1-t)*(160+run.c%5*35);
+      ctx.fillRect(x+drift,y-lift,5,9);
+      ctx.fillRect(x+cell/2+drift,y+dy-lift*.6,3,6);
+    }
+    if (w.active) {
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = '#fffceb';
+      ctx.fillRect(w.left*cell,h-6,(w.right-w.left)*cell*(1-progress),4);
     }
     ctx.restore();
   }
@@ -1852,7 +1871,7 @@ window.Jumper = window.Jumper || {};
         let color = tier.fill;
         if (top || cls === 1) color = mixColor(tier.fill, tier.edge, top ? .95 : .76);
         else if (cls !== WALL_CLASS_FLAT) {
-          color = mixColor(tier.fill, '#000000', .84 * (cls-1) / Math.max(1,palette.maxDepth-1));
+          color = mixColor(tier.fill, UNIT_DEEP_COLOR, .84 * (cls-1) / Math.max(1,palette.maxDepth-1));
         }
         styles[(size << 4) + cls] = {
           color, alpha: styles[cls].alpha, highlight: top ? light : null
@@ -2243,6 +2262,10 @@ window.Jumper = window.Jumper || {};
   let gridCell = 0, gridTop = 0;
   let previousTone, previousLonely, shifts, screenX, screenY, columnAlpha, nextEdge;
   const infectedSetScratch = new Set();
+  // Область стены, видимая на кадре. Нужна подсветкам, которые рисуются
+  // после стены: клетки с растением и прочие.
+  let wallTones = null, wallCols = 0, wallCell = 0, wallTop = 0;
+  let wallLeft = 0, wallRight = 0, wallRow0 = 0, wallRow1 = 0;
 
   function indexWall(cols, rows, cell, top, tones, lonely) {
     const reset = cols !== gridCols || rows !== gridRows || cell !== gridCell || top !== gridTop;
@@ -2460,6 +2483,56 @@ window.Jumper = window.Jumper || {};
     }
   }
 
+  // Подсветка одной клетки стены поверх её тона: кайма, заражение,
+  // вспышка, растение. Рисуется в пикселях буфера, поэтому вызывается
+  // внутри save/setTransform(1,0,0,1,0,0).
+  function overlay(i, color, strength, pad) {
+    const cols = wallCols, cell = wallCell, top = wallTop;
+    const c = i % cols, r = Math.floor(i / cols);
+    if (c < wallLeft || c >= wallRight || r < wallRow0 || r >= wallRow1) return;
+    const alpha = strength * visibilityAt((c + .5) * cell, top + (r + .5) * cell);
+    if (!alpha) return;
+    const dy = sections[Math.floor(c / SECTION_COLS)].moving ? shifts[i] : 0;
+    ctx.globalAlpha = alpha;
+    const x = screenX[c] - pad, y = screenY[r] + dy - pad;
+    const w = screenX[c + 1] - screenX[c] + 2 * pad;
+    const h = screenY[r + 1] - screenY[r] + 2 * pad;
+    if (isWallFace(wallTones[i])) {
+      let face = overlayFaces.get(color);
+      if (!face) {
+        face = makeFaceStrip(color, 1, false);
+        overlayFaces.set(color, face);
+      }
+      ctx.drawImage(face, x, y, w, h);
+    } else {
+      ctx.fillStyle = color;
+      ctx.fillRect(x, y, w, h);
+    }
+  }
+
+  // Клетки, внутри которых растение, — зелёного оттенка. Подсветка идёт
+  // поверх стены и поверх составных блоков, поэтому рисуется после них.
+  function drawVineTints() {
+    if (!wallTones) return;
+    let hasPlant = false;
+    for (const e of level.enemies || []) {
+      if (e.type === 'plant') { hasPlant = true; break; }
+    }
+    if (!hasPlant) return;
+    const cols = wallCols;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    for (let r = wallRow0; r < wallRow1; r++) {
+      for (let c = wallLeft; c < wallRight; c++) {
+        const i = r * cols + c, b = wallGrid[i];
+        if (!b || !b.vine) continue;
+        if (b.appearAt > ui.nowMs) continue;
+        overlay(i, COLOR_VINE_TINT, VINE_TINT_ALPHA, 0);
+      }
+    }
+    ctx.restore();
+  }
+
   function drawBlocks(cam) {
     const cell = world.cell, cols = Jumper.utils.colsCount();
     const rows = world.blockRows ?? world.fieldRows;
@@ -2469,6 +2542,9 @@ window.Jumper = window.Jumper || {};
     const right = Math.min(cols, Math.ceil((camX + world.canvasW) / cell) + 1);
     const row0 = Math.max(0, Math.floor((-cam - top) / cell) - 1);
     const row1 = Math.min(rows, Math.ceil((world.canvasH - cam - top) / cell) + 1);
+    // Видимая область стены — для подсветок поверх неё.
+    wallTones = null; wallCols = cols; wallCell = cell; wallTop = top;
+    wallLeft = left; wallRight = right; wallRow0 = row0; wallRow1 = row1;
     if (right <= left || row1 <= row0) return;
     const tones = wallClassMap(Jumper.utils.wallDepth?.(), cols, rows, cell, top);
     const styles = wallClassStyles();
@@ -2482,31 +2558,10 @@ window.Jumper = window.Jumper || {};
     const infected = infectedSetScratch;
     infected.clear();
     if (fx.infection) for (const e of fx.infection.infected) infected.add(e.block);
+    wallTones = tones;
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     const edge = Math.max(1, Math.round(LONELY_EDGE_WIDTH * scale));
-    function overlay(i, color, strength, pad) {
-      const c = i % cols, r = Math.floor(i / cols);
-      if (c < left || c >= right || r < row0 || r >= row1) return;
-      const alpha = strength * visibilityAt((c + .5) * cell, top + (r + .5) * cell);
-      if (!alpha) return;
-      const dy = sections[Math.floor(c / SECTION_COLS)].moving ? shifts[i] : 0;
-      ctx.globalAlpha = alpha;
-      const x = screenX[c] - pad, y = screenY[r] + dy - pad;
-      const w = screenX[c + 1] - screenX[c] + 2 * pad;
-      const h = screenY[r + 1] - screenY[r] + 2 * pad;
-      if (isWallFace(tones[i])) {
-        let face = overlayFaces.get(color);
-        if (!face) {
-          face = makeFaceStrip(color, 1, false);
-          overlayFaces.set(color, face);
-        }
-        ctx.drawImage(face, x, y, w, h);
-      } else {
-        ctx.fillStyle = color;
-        ctx.fillRect(x, y, w, h);
-      }
-    }
     for (let k = first; k <= last; k++) {
       const part = sections[k];
       if (part.dirty || ui.nowMs >= part.appear) buildSection(part, ui.nowMs);
@@ -4666,12 +4721,19 @@ window.Jumper = window.Jumper || {};
     // островами и стеной.
     drawGroundGrid(camX);
     drawMapEdges(camX);
+    // Жёлтая волна по земле — под стеной: блоки перекрывают её, иначе
+    // полоса лежит поверх блоков.
+    drawWaveGround(cam, camX);
     prepareShadows(cam);
     prepareHitAnim();
     drawBlocks(cam);
     drawUnits(cam);
     drawUnitGhosts(cam);
-    drawWave(cam, camX);
+    // Клетки с растением — зелёные: подсветка идёт поверх составных
+    // блоков, иначе её не было бы видно на юнитах.
+    drawVineTints();
+    // Подсветка секции стены — поверх стены.
+    drawWaveWall(cam, camX);
     drawIslands(cam, camX, dpr * world.viewScale);
     drawBoxes(cam, camX, dpr * world.viewScale);
     ctx.save();
