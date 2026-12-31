@@ -60,6 +60,7 @@ window.Jumper = window.Jumper || {};
     // Составные юниты стены: у каждого общий счётчик жизней.
     units: [],
     number: 1,
+    mission: null,
     blockCountsByCol: [],
     totalBlocks: 0,
     destroyedThisLevel: 0,

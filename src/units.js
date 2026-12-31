@@ -519,6 +519,13 @@ window.Jumper = window.Jumper || {};
       );
     }
 
+    // Добираем цели задания в свободных местах по правилам ареалов.
+    while (units.length < opts.minUnits) {
+      const spot = findAreaSpot(taken, cols, rows, 2, [], 0, cols, random, start);
+      if (!spot) break;
+      placeArea(taken, cols, rows, 2, [], spot.coreCol, topY, cell, gap, units);
+    }
+
     // Остальные клетки — одиночные блоки: минимальный юнит.
     const blocks = [];
     for (const unit of units) {

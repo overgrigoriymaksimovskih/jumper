@@ -346,6 +346,7 @@ window.Jumper = window.Jumper || {};
     const rows = world.fieldRows;
     const bodyRows = rows - 1;
 
+    const stage = Jumper.missions.stages[currentLevel];
     const spawnPool = Jumper.boxes.spawnPool;
     const levelRandom = FIXED_SEED === null ? Math.random : createLevelRandom(FIXED_SEED);
 
@@ -366,7 +367,7 @@ window.Jumper = window.Jumper || {};
       ? 0
       : FIXED_BOX_COUNT !== null
         ? FIXED_BOX_COUNT
-        : scaledBoxCount;
+        : stage?.boxes ?? scaledBoxCount;
     const minDistPx = Math.max(
       BOX_MIN_DIST_MIN_CELLS,
       Math.round(cols * BOX_MIN_DIST_FRACTION)
@@ -508,7 +509,8 @@ window.Jumper = window.Jumper || {};
       gap: UNIT_GAP_PX,
       blockSize: block,
       random: levelRandom,
-      levelNumber: currentLevel,
+      levelNumber: stage?.wallLevel ?? currentLevel,
+      minUnits: stage?.units ?? 0,
       occupied,
       // Колонка старта шарика: рядом с ней ареалов нет.
       startCol: Math.floor((world.mapW / 2) / cell),
@@ -535,7 +537,7 @@ window.Jumper = window.Jumper || {};
 
     // Противники ставятся после стены: их клетки выталкивают блоки, а не
     // вырезаются из генерации заранее.
-    if (Jumper.enemies && Jumper.enemies.spawnLevel) {
+    if ((!stage || stage.enemies) && Jumper.enemies && Jumper.enemies.spawnLevel) {
       Jumper.enemies.spawnLevel({
         cols,
         rows,
@@ -565,6 +567,7 @@ window.Jumper = window.Jumper || {};
     level.destroyedThisLevel = 0;
     level.damagedThisLevel = 0;
     level.score = 0;
+    Jumper.missions.begin();
   }
 
   // Записывает текущий уровень в адресную строку.
@@ -693,6 +696,8 @@ window.Jumper = window.Jumper || {};
       ? Math.round((level.destroyedThisLevel / level.totalBlocks) * 100)
       : 0;
     ui.levelPercent = 0;
+    Jumper.missions.update();
+    ui.boxLevelButtons = [];
     ui.levelPercentTarget = percent;
     ui.gameState = 'levelComplete';
   }

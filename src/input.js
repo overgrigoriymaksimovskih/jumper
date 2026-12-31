@@ -65,6 +65,12 @@ window.Jumper = window.Jumper || {};
     }
 
     if (ui.gameState === 'levelComplete') {
+      if (level.mission) {
+        const action = findBoxLevelButton(x, y)?.action;
+        if (action === 'retry') Jumper.level.rebuildLevel();
+        if (action === 'continue' && level.mission.stars) Jumper.level.startNewLevel();
+        return;
+      }
       // Кнопки «+»/«−» меняют уровень прокачки ящика.
       const button = findBoxLevelButton(x, y);
       if (button) {
@@ -86,6 +92,11 @@ window.Jumper = window.Jumper || {};
 
     // Во время дождя «Последнего удара» шарик уже улетел: управление не нужно.
     if (Jumper.boxes.last.isRaining()) return;
+
+    if (level.mission?.stars && pointInRect(level.mission.finishButton, x, y)) {
+      Jumper.level.showLevelComplete();
+      return;
+    }
 
     // Оглушённый шарик не взлетает и не прыгает: все прыжки отняты осколком.
     // Но он продолжает рулить в сторону касания.

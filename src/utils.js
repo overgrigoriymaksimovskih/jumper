@@ -347,6 +347,7 @@ window.Jumper = window.Jumper || {};
     }
 
     // Клетки мёртвых юнитов убираются, на их место встают дети.
+    Jumper.missions.record('units', split.length + vapor.size);
     const dead = new Set(split);
     const blocks = level.blocks;
     let write = 0;

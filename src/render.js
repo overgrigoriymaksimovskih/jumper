@@ -4444,10 +4444,78 @@ window.Jumper = window.Jumper || {};
   }
 
   // Рисует экран завершения уровня: процент и панель прокачки ящиков.
+  // === Задания кампании
+  function missionLabel(m) {
+    return m.title + '   ' + m.count + ' / ' + m.target + (m.kind === 'wall' ? '%' : '');
+  }
+
+  function drawMission(m) {
+    const w = Math.min(292, world.screenW - 24);
+    const x = (world.screenW - w) / 2;
+    const y = world.screenW >= 760 ? 10 : 82;
+    ctx.save();
+    ctx.fillStyle = 'rgba(13, 10, 36, .9)';
+    ctx.fillRect(x, y, w, 44);
+    ctx.fillStyle = '#fff';
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 14px Arial';
+    ctx.fillText(missionLabel(m), x + w / 2, y + 13, w - 12);
+    ctx.fillStyle = '#ffda77';
+    ctx.font = 'bold 12px Arial';
+    const next = m.stars === 3 ? 'Все звёзды' : m.stars
+      ? 'Стена ' + m.percent + '% → ' + m.extra[m.stars - 1] + '%'
+      : 'Цель уровня';
+    ctx.fillText('★'.repeat(m.stars) + '☆'.repeat(3 - m.stars) + '   ' + next, x + w / 2, y + 31, w - 10);
+    ctx.fillStyle = '#70e6ff';
+    ctx.fillRect(x, y + 42, w * Math.min(1, m.count / m.target), 2);
+    m.finishButton = null;
+    if (m.stars && !Jumper.boxes.last.isRaining()) {
+      const b = { x: x + w / 2 - 76, y: y + 49, w: 152, h: 40 };
+      m.finishButton = b;
+      drawPanelButton(ctx, b.x, b.y, b.w, b.h, 'Завершить');
+    }
+    ctx.restore();
+  }
+
+  function drawMissionResult(m) {
+    const w = Math.min(340, world.screenW - 24);
+    const h = Math.min(264, world.screenH - 16);
+    const x = (world.screenW - w) / 2;
+    const y = (world.screenH - h) / 2;
+    const mid = world.screenW / 2;
+    ctx.save();
+    ctx.fillStyle = '#17132e';
+    ctx.fillRect(x, y, w, h);
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'center';
+    function line(text, pos, size, color) {
+      ctx.font = 'bold ' + Math.min(size, h / 9) + 'px Arial';
+      ctx.fillStyle = color;
+      ctx.fillText(text, mid, y + h * pos, w - 20);
+    }
+    line('УРОВЕНЬ ' + level.number, .09, 13, '#a3e7ff');
+    line(m.stars ? 'Победа!' : 'Поражение', .21, 26, '#fff');
+    line('★ '.repeat(m.stars) + '☆ '.repeat(3 - m.stars), .36, 30, '#ffda77');
+    line(missionLabel(m), .49, 16, '#fff');
+    line('Разрушено ' + m.percent + '%   ·   Рекорд ' + m.best + ' ★', .59, 14, '#a3e7ff');
+    line('★★ от ' + m.extra[0] + '%     ★★★ от ' + m.extra[1] + '%', .69, 13, '#ffda77');
+    ui.boxLevelButtons = [];
+    function button(action, left, width, label) {
+      const b = { action, x: left, y: y + h * .79, w: width, h: h * .16 };
+      drawPanelButton(ctx, b.x, b.y, b.w, b.h, label);
+      ui.boxLevelButtons.push(b);
+    }
+    button('retry', x + 12, m.stars ? w / 2 - 16 : w - 24, 'Повторить');
+    if (m.stars) button('continue', mid + 4, w / 2 - 16, 'Дальше');
+    ctx.restore();
+  }
+
   function drawLevelComplete() {
     ctx.fillStyle = COLOR_OVERLAY;
     ctx.fillRect(0, 0, world.screenW, world.screenH);
 
+    if (level.mission) return drawMissionResult(level.mission);
     const cache = ensureLevelPanel();
     // Размер в CSS-пикселях: базовый трансформ переведёт его в device-пиксели.
     ctx.drawImage(cache.canvas, cache.offsetX, cache.offsetY, cache.cssWidth, cache.cssHeight);
@@ -4789,6 +4857,7 @@ window.Jumper = window.Jumper || {};
     // HUD рисуется поверх мира: иначе заливка края карты затирала бы
     // счётчик в левом верхнем углу.
     drawHud();
+    if (level.mission && ui.gameState === 'playing') drawMission(level.mission);
 
     // Вспышка и экран завершения рисуются поверх кадра, без сдвига мира.
     Jumper.boxes.bomb.drawFlash();
@@ -4806,7 +4875,8 @@ window.Jumper = window.Jumper || {};
       ui.upgradeButtons = [];
       ui.upgradePanel = null;
     }
-    drawMenuButton();
+    if (level.mission && ui.gameState === 'levelComplete') ui.menuButton = null;
+    else drawMenuButton();
   }
 
   Jumper.render = { draw, drawBoxTile };

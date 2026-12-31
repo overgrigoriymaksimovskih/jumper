@@ -474,6 +474,7 @@ window.Jumper = window.Jumper || {};
     Jumper.wave?.update(stepMs ?? FIXED_STEP_MS);
     if (ball.airborne) {
       updateBall();
+      if (level.mission && ui.gameState === 'levelComplete') return;
     }
 
     Jumper.boxes.miniballs.updateMiniBalls();
@@ -496,10 +497,11 @@ window.Jumper = window.Jumper || {};
     Jumper.boxes.last.updateLastStrike(dt);
     // Ящики, которые вовремя не взяли, меняют цвет и тип.
     Jumper.boxes.updateBoxes(dt);
-    updateBonusSpawning(dt);
+    if (Jumper.missions.stages[level.number]?.bonuses !== false) updateBonusSpawning(dt);
     // Абилка «молния»: шарики молнии, метки и разряд.
     Jumper.ability.updateAbility(dt);
 
+    Jumper.missions.update();
     updateIndicator();
     // Во время дождя «Последнего удара» камера стоит на месте.
     if (!Jumper.boxes.last.isRaining()) updateCamera();
