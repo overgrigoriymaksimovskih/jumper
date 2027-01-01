@@ -12,11 +12,6 @@ window.Jumper = window.Jumper || {};
     5: { enemies: true },
   };
 
-  // === Баллы за попытку
-  function basePoints(percent) {
-    return Math.round(percent / 2);
-  }
-
   // === Прогресс кампании
   const { LEVEL_MAX } = Jumper.config;
   const saveKey = 'jumper.v3.campaign';
@@ -64,7 +59,7 @@ window.Jumper = window.Jumper || {};
     if (m.finished) return;
     update();
     m.finished = true;
-    m.base = basePoints(m.percent);
+    m.base = m.percent;
     m.reward = m.base * (m.percent === 100 ? 2 : 1);
     Jumper.state.upgrades.earned += m.reward;
     m.best = best[level.number] = Math.max(m.best, m.percent);
