@@ -34,7 +34,18 @@ window.Jumper = window.Jumper || {};
 
   // Обрабатывает тап: прыжок, полёт или следующий уровень.
   function handlePointerDown(pointerId, x, y) {
-    // Кнопка меню улучшений: открывает меню из любого состояния.
+    if (ui.gameState === 'achievements') {
+      if (pointInRect(ui.achievementClose, x, y)) {
+        ui.gameState = ui.gameStateBeforeMenu;
+        ui.achievementClose = null;
+      }
+      return;
+    }
+    if (ui.gameState === 'playing' && pointInRect(ui.achievementButton, x, y)) {
+      Jumper.achievements.open();
+      return;
+    }
+    // Кнопка меню улучшений.
     if (ui.gameState !== 'menu' && pointInRect(ui.menuButton, x, y)) {
       ui.gameStateBeforeMenu = ui.gameState;
       ui.gameState = 'menu';
@@ -72,6 +83,7 @@ window.Jumper = window.Jumper || {};
       switch (button.action) {
         case 'retry': Jumper.level.rebuildLevel(); break;
         case 'continue': Jumper.level.startNewLevel(); break;
+        case 'achievements': Jumper.achievements.open(); break;
         case 'skills':
           ui.gameStateBeforeMenu = 'levelComplete';
           ui.gameState = 'menu';

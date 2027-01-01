@@ -61,6 +61,7 @@ window.Jumper = window.Jumper || {};
     units: [],
     number: 1,
     mission: null,
+    achievements: null,
     blockCountsByCol: [],
     totalBlocks: 0,
     destroyedThisLevel: 0,
@@ -178,6 +179,8 @@ window.Jumper = window.Jumper || {};
     boxGlowFillStyleHits: -1,
     // Прямоугольники кнопок «+»/«−» на экране завершения уровня.
     boxLevelButtons: [],
+    achievementButton: null,
+    achievementClose: null,
     // Прямоугольник панели прокачки на экране завершения уровня.
     boxLevelPanel: null,
     // Кнопка открытия меню улучшений в углу экрана.

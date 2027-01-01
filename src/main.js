@@ -314,14 +314,15 @@ window.Jumper = window.Jumper || {};
 
   // Выполняет игровой цикл и планирует следующий кадр.
   function loop() {
-    ui.nowMs = performance.now();
-
+    const now = performance.now();
+    const rawDelta = now - ui.lastFrameMs;
+    ui.lastFrameMs = now;
+    // Во время просмотра достижений игровые таймеры тоже стоят.
+    if (ui.gameState !== 'achievements') ui.nowMs += rawDelta;
     Jumper.utils.trimTrail(ui.nowMs, ui.trailLife);
 
-    // Физика идёт фиксированными шагами: скорость игры не зависит от FPS.
-    const rawDelta = ui.nowMs - ui.lastFrameMs;
+    // Физика идёт фиксированными шагами.
     let delta = rawDelta;
-    ui.lastFrameMs = ui.nowMs;
     if (delta > 250) delta = 250;
     ui.accumulator += delta;
 
@@ -434,7 +435,7 @@ window.Jumper = window.Jumper || {};
   });
 
   // Время нужно до сборки уровня: от него считается старение ящиков.
-  ui.nowMs = performance.now();
+  ui.nowMs = ui.lastFrameMs = performance.now();
   if (Jumper.level) {
     Jumper.level.resize();
     window.addEventListener('resize', Jumper.level.resize);

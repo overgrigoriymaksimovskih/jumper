@@ -220,6 +220,11 @@ window.Jumper = window.Jumper || {};
 
     if (destroyed > 0) level.blocksVersion += 1;
     level.destroyedThisLevel += destroyed;
+    if (level.achievements) {
+      const stats = level.achievements.stats;
+      stats.burst = Math.max(stats.burst, destroyed);
+      stats.lonely += lonelyKills;
+    }
     level.totalDestroyed += destroyed;
     level.damagedThisLevel += damaged;
 
@@ -347,6 +352,7 @@ window.Jumper = window.Jumper || {};
     }
 
     // Клетки мёртвых юнитов убираются, на их место встают дети.
+    if (level.achievements) level.achievements.stats.units += split.length + vapor.size;
     const dead = new Set(split);
     const blocks = level.blocks;
     let write = 0;

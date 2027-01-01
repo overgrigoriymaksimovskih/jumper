@@ -26,11 +26,11 @@ window.Jumper = window.Jumper || {};
     return UPGRADE_LEVEL_MIN;
   }
 
-  // === Цена растёт на 10 очков каждые две ступени.
+  // === Цена растёт на 100 баллов каждые две ступени.
   const saveKey = 'jumper.v2.skills';
 
   function cost(level) {
-    return 10 * Math.ceil((level - UPGRADE_LEVEL_MIN) / 2);
+    return 100 * Math.ceil((level - UPGRADE_LEVEL_MIN) / 2);
   }
 
   function spent(level) {

@@ -284,6 +284,7 @@ window.Jumper = window.Jumper || {};
 
   // Подбирает бонус касанием шарика.
   function pickBonus(b) {
+    if (Jumper.state.level.achievements) Jumper.state.level.achievements.stats.bonuses++;
     const idx = bonuses.active.indexOf(b);
     if (idx !== -1) bonuses.active.splice(idx, 1);
     bonuses.on = { type: b.type, mult: b.mult, multIndex: b.multIndex };

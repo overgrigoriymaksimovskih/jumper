@@ -362,6 +362,7 @@ window.Jumper = window.Jumper || {};
     if (box.armed) return;
 
     openedBoxStats.total += 1;
+    if (level.achievements) level.achievements.stats.boxes++;
     openedBoxStats.byType[box.type] = (openedBoxStats.byType[box.type] || 0) + 1;
 
     const cx = box.x + box.width / 2;

@@ -464,12 +464,13 @@ window.Jumper = window.Jumper || {};
   // Обновляет все активные подсистемы игры.
   function update(stepMs) {
     if (ui.gameState === 'levelComplete') {
+      level.mission.elapsed += stepMs ?? FIXED_STEP_MS;
       updateLevelComplete();
       return;
     }
 
     // Меню улучшений: игра стоит на месте, пока открыто меню.
-    if (ui.gameState === 'menu') return;
+    if (ui.gameState === 'menu' || ui.gameState === 'achievements') return;
 
     Jumper.wave?.update(stepMs ?? FIXED_STEP_MS);
     if (ball.airborne) {
@@ -495,6 +496,7 @@ window.Jumper = window.Jumper || {};
     Jumper.boxes.purple.updatePurpleMode(dt);
     Jumper.boxes.bomb.updateBomb(dt);
     Jumper.boxes.last.updateLastStrike(dt);
+    if (ui.gameState === 'levelComplete') return;
     // Ящики, которые вовремя не взяли, меняют цвет и тип.
     Jumper.boxes.updateBoxes(dt);
     if (Jumper.missions.stages[level.number]?.bonuses !== false) updateBonusSpawning(dt);

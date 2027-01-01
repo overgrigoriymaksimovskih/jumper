@@ -4443,89 +4443,45 @@ window.Jumper = window.Jumper || {};
     scaleRect(x, y, w * value / 100, h, value === 100 ? '#ffda77' : '#60e1ff');
   }
 
-  // Конец шкалы растянут, чтобы соседние награды читались даже на телефоне.
-  function drawProgress(m, x, y, w) {
-    const steps = Jumper.missions.milestones;
-    const exact = 100 * level.destroyedThisLevel / Math.max(1, level.totalBlocks);
-    const value = m.percent === 100 ? 100 : Math.min(99.99, exact);
-    const locked = m.best === 100 && !m.reward;
-    if (locked) {
-      drawWallScale(x, y + 12, w, 7, value);
-      return;
-    }
-    const last = steps.length - 1;
-    const gap = Math.min(46, w * .15);
-    const end = x + w - 14;
-    const first = end - gap * last;
-    const next = steps.findIndex(step => step.threshold > m.percent);
-    let cursor = end;
-    if (next >= 0) {
-      const start = next ? steps[next - 1].threshold : 0;
-      const left = next ? first + (next - 1) * gap : x;
-      const ratio = (value - start) / (steps[next].threshold - start);
-      cursor = left + (first + next * gap - left) * ratio;
-    }
-    const track = y + 24;
-    scaleRect(x, track, end - x, 6, '#51486e');
-    scaleRect(x, track, cursor - x, 6, '#60e1ff');
+  // === Итог попытки. Множитель появляется только после замыкания круга.
+  function drawResultRing(m, x, y, r) {
+    const t = Math.min(1, m.elapsed / 820);
+    const fill = 1 - (1 - t) ** 3;
+    const doubled = m.percent === 100 && t === 1;
+    const burst = doubled ? Math.min(1, (m.elapsed - 820) / 650) : 0;
+    const pulse = Math.sin(Math.PI * burst);
+    const color = doubled ? '#ffda77' : '#70e6ff';
     ctx.save();
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    for (let i = 0; i <= last; i++) {
-      const pos = first + gap * i;
-      const reached = m.percent >= steps[i].threshold;
-      const final = i === last;
-      ctx.fillStyle = final ? '#ffda77' : reached ? '#70e6ff' : '#d5cfea';
-      ctx.font = final ? 'bold 16px Arial' : 'bold 12px Arial';
-      ctx.fillText('+' + steps[i].points, pos, y + 8);
-      if (final) {
-        ctx.save();
-        ctx.shadowColor = '#ffaf25';
-        ctx.shadowBlur = 7;
-        ctx.font = 'bold 21px Arial';
-        ctx.fillText('★', pos, track + 3);
-        ctx.restore();
-      } else {
-        scaleRect(pos - 5, track - 2, 10, 10, reached ? '#70e6ff' : '#aaa0c7');
+    ctx.translate(x, y);
+    ctx.scale(1 + pulse * .075, 1 + pulse * .075);
+    ctx.shadowColor = color;
+    ctx.shadowBlur = doubled ? 8 + 12 * pulse : 0;
+    Jumper.achievements.ring(0, 0, r, fill * m.percent / 100, color, r * .14);
+    if (doubled && burst < 1) {
+      ctx.fillStyle = color;
+      ctx.globalAlpha = 1 - burst;
+      for (let i = 0; i < 16; i++) {
+        const angle = i * Math.PI / 8;
+        const radius = r * (1.13 + burst * (i % 2 ? .24 : .44));
+        ctx.beginPath();
+        ctx.arc(Math.cos(angle) * radius, Math.sin(angle) * radius, 2, 0, Math.PI * 2);
+        ctx.fill();
       }
+      ctx.globalAlpha = 1;
     }
-    if (next >= 0) {
-      scaleRect(cursor - 3, track - 5, 6, 16, '#fff');
-    }
-    ctx.restore();
-  }
-
-  function drawMission(m) {
-    const w = Math.min(308, world.screenW - 24);
-    const x = (world.screenW - w) / 2;
-    const y = world.screenW >= 820 ? 10 : 82;
-    ctx.save();
-    scaleRect(x, y, w, 84, 'rgba(13, 10, 36, .92)');
-    ctx.textBaseline = 'middle';
-    ctx.textAlign = 'center';
-    ctx.font = 'bold 14px Arial';
+    ctx.shadowBlur = 0;
     ctx.fillStyle = '#fff';
-    ctx.fillText(m.percent === 100 ? 'Стена разрушена!' : 'Разрушь всю стену', x + w / 2, y + 13);
-    drawProgress(m, x + 12, y + 25, w - 24);
-    const reward = Jumper.missions.rewardFor(m.percent);
-    const next = Jumper.missions.milestones.find(step => step.threshold > m.percent);
-    let hint = 'За полную зачистку +10 очков навыков';
-    if (m.best === 100) hint = 'Награда уже получена';
-    else if (!next) hint = 'Максимальная награда  +10';
-    else if (reward) {
-      const left = next.threshold === 100 ? level.blocks.length
-        : Math.ceil(level.totalBlocks * next.threshold / 100) - level.destroyedThisLevel;
-      hint = 'Сейчас +' + reward + '   ·   До +' + next.points + ' осталось клеток: ' + left;
-    }
-    ctx.fillStyle = '#ffda77';
-    ctx.font = 'bold 13px Arial';
-    ctx.fillText(hint, x + w / 2, y + 71, w - 14);
+    ctx.font = 'bold ' + Math.round(r * .68) + 'px Arial';
+    ctx.fillText('+' + (doubled ? m.reward : Math.round(m.base * fill)), 0, -r * .13, r * 1.62);
+    ctx.fillStyle = color;
+    ctx.font = 'bold ' + Math.round(r * .26) + 'px Arial';
+    ctx.fillText('БАЛЛЫ', 0, r * .38);
     ctx.restore();
   }
 
   function drawMissionResult(m) {
-    const w = Math.min(340, world.screenW - 24);
-    const h = Math.min(320, world.screenH - 16);
+    const w = Math.min(390, world.screenW - 20);
+    const h = Math.min(414, world.screenH - 16);
     const x = (world.screenW - w) / 2;
     const y = (world.screenH - h) / 2;
     const mid = world.screenW / 2;
@@ -4539,15 +4495,6 @@ window.Jumper = window.Jumper || {};
       ctx.fillStyle = color;
       ctx.fillText(text, mid, y + h * pos, w - 20);
     }
-    line('Уровень ' + level.number, .075, 13, '#a3e7ff');
-    line(m.percent === 100 ? 'Полная зачистка!' : 'Осталось клеток  ·  ' + level.blocks.length,
-      .17, 20, '#fff');
-    drawProgress(m, x + 16, y + h * .235, w - 32);
-    line('Рекорд', .41, 12, '#a3e7ff');
-    drawWallScale(x + 16, y + h * .44, w - 32, 5, m.best);
-    line(m.reward ? 'Очки навыков +' + m.reward : m.best === 100
-      ? 'Награда за зачистку уже получена' : 'Дойди до +1, чтобы получить очко навыков',
-      .53, 14, '#70e6ff');
     ui.boxLevelButtons = [];
     function button(action, left, top, width, label) {
       const b = { action, x: left, y: y + h * top, w: width, h: h * .12 };
@@ -4561,7 +4508,7 @@ window.Jumper = window.Jumper || {};
       const start = m.page * 10 + 1;
       const last = Jumper.missions.getUnlocked();
       line('Уровни   ' + start + ' – ' + Math.min(start + 9, last), .08, 20, '#fff');
-      line('Личные рекорды', .17, 14, '#ffda77');
+      line('Рекорды и достижения', .17, 14, '#ffda77');
       const step = (w - 18) / 5;
       for (let i = 0; i < 10 && start + i <= last; i++) {
         const number = start + i;
@@ -4572,15 +4519,45 @@ window.Jumper = window.Jumper || {};
         ctx.fillRect(b.x, b.y, b.w, b.h);
         ctx.fillStyle = '#fff';
         ctx.font = 'bold 17px Arial';
-        ctx.fillText(String(number), b.x + b.w / 2, b.y + b.h * .33);
-        drawWallScale(b.x + 6, b.y + b.h * .68, b.w - 12, 5, best);
+        ctx.fillText(String(number), b.x + b.w / 2, b.y + b.h * .24);
+        const stars = Jumper.achievements.count(number);
+        ctx.fillStyle = '#ffda77';
+        ctx.font = 'bold 13px Arial';
+        ctx.fillText('★'.repeat(stars) + '☆'.repeat(3 - stars), b.x + b.w / 2, b.y + b.h * .55, b.w - 6);
+        drawWallScale(b.x + 6, b.y + b.h * .8, b.w - 12, 5, best);
         ui.boxLevelButtons.push(b);
       }
       if (start > 1) button('prevPage', x + 12, .69, half, '←');
       if (start + 10 <= last) button('nextPage', mid + 4, .69, half, '→');
       button('result', x + 12, .85, w - 24, 'Назад');
     } else {
-      button('skills', x + 12, .59, w - 24, 'Навыки  ·  очков ' + Jumper.upgrades.available());
+      line('УРОВЕНЬ ' + level.number, .055, 13, '#a3e7ff');
+      const full = m.percent === 100;
+      const r = Math.min(w * .158, h * .15);
+      drawResultRing(m, x + w * .245, y + h * .265, r);
+      ctx.save();
+      ctx.translate(x + w * .69, y);
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 18px Arial';
+      ctx.fillText(full ? 'Полная зачистка!' : 'Попытка завершена', 0, h * .165, w * .53);
+      ctx.fillStyle = '#bcb6dc';
+      ctx.font = '14px Arial';
+      ctx.fillText('Игровой счёт  ' + level.score, 0, h * .245, w * .5);
+      if (full && m.elapsed >= 820) {
+        const pulse = Math.sin(Math.PI * Math.min(1, (m.elapsed - 820) / 500));
+        ctx.fillStyle = '#ffda77';
+        ctx.font = 'bold ' + Math.round(22 + 4 * pulse) + 'px Arial';
+        ctx.fillText(m.base + ' ×2', 0, h * .34);
+      } else if (!full) {
+        ctx.font = 'bold 13px Arial';
+        ctx.fillStyle = '#ffda77';
+        ctx.fillText('Вся стена даёт ×2', 0, h * .34, w * .51);
+      }
+      ctx.restore();
+      const a = level.achievements;
+      const gained = a.newly ? '   (+' + a.newly + ')' : '';
+      button('achievements', x + 12, .455, w - 24, '★  Достижения  ' + Jumper.achievements.count(level.number) + '/3' + gained);
+      button('skills', x + 12, .59, w - 24, 'Навыки  ·  баллы ' + Jumper.upgrades.available());
       const boxes = level.number > 5;
       button('levels', x + 12, .72, boxes ? half : w - 24, 'Уровни');
       if (boxes) button('boxes', mid + 4, .72, half, 'Ящики');
@@ -4707,7 +4684,7 @@ window.Jumper = window.Jumper || {};
     g.textAlign = 'right';
     g.fillStyle = '#ffda77';
     g.font = 'bold 15px Arial';
-    g.fillText('Очков ' + points, layout.x + layout.w - layout.pad, layout.titleY);
+    g.fillText('Баллы  ' + points, layout.x + layout.w - layout.pad, layout.titleY);
 
     const buttons = [];
     for (let i = 0; i < items.length; i++) {
@@ -4827,7 +4804,7 @@ window.Jumper = window.Jumper || {};
     ctx.font = '12px Arial, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('Навыки · ' + Jumper.upgrades.available(), x + w / 2, y + h / 2 + 1);
+    ctx.fillText('Навыки · ' + Jumper.upgrades.available(), x + w / 2, y + h / 2 + 1, w - 6);
 
     ui.menuButton = { x, y, w, h };
   }
@@ -4948,7 +4925,7 @@ window.Jumper = window.Jumper || {};
     // HUD рисуется поверх мира: иначе заливка края карты затирала бы
     // счётчик в левом верхнем углу.
     drawHud();
-    if (level.mission && ui.gameState === 'playing') drawMission(level.mission);
+    if (ui.gameState === 'playing') Jumper.achievements.drawIndicator();
 
     // Вспышка и экран завершения рисуются поверх кадра, без сдвига мира.
     Jumper.boxes.bomb.drawFlash();
@@ -4966,7 +4943,8 @@ window.Jumper = window.Jumper || {};
       ui.upgradeButtons = [];
       ui.upgradePanel = null;
     }
-    if (level.mission && ui.gameState === 'levelComplete') ui.menuButton = null;
+    if (ui.gameState === 'achievements') Jumper.achievements.drawPanel();
+    if (ui.gameState === 'levelComplete' || ui.gameState === 'achievements') ui.menuButton = null;
     else drawMenuButton();
   }
 

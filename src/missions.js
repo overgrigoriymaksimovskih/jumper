@@ -12,31 +12,30 @@ window.Jumper = window.Jumper || {};
     5: { enemies: true },
   };
 
-  // === Очки навыков за попытку, начиная с 90%.
-  const rewards = [1, 1, 1, 1, 2, 2, 2, 3, 3, 5, 10];
-  const milestones = rewards.flatMap((points, i) =>
-    points === rewards[i - 1] ? [] : [{ threshold: 90 + i, points }]
-  );
-  function rewardFor(percent) {
-    return rewards[percent - 90] ?? 0;
+  // === Баллы за попытку
+  function basePoints(percent) {
+    return Math.round(percent / 2);
   }
 
   // === Прогресс кампании
   const { LEVEL_MAX } = Jumper.config;
-  const saveKey = 'jumper.v2.campaign';
+  const saveKey = 'jumper.v3.campaign';
   const best = Array(LEVEL_MAX + 1).fill(0);
   let unlocked = 1;
   let earned = 0;
   try {
-    const saved = JSON.parse(localStorage.getItem(saveKey));
+    const current = localStorage.getItem(saveKey);
+    const saved = JSON.parse(current || localStorage.getItem('jumper.v2.campaign'));
     for (let n = 1; n <= LEVEL_MAX; n++) {
       const value = saved?.best?.[n];
       if (Number.isInteger(value) && value > 0 && value <= 100) best[n] = value;
     }
-    // В старом сохранении есть только лучший результат каждой карты.
-    earned = Number.isSafeInteger(saved?.earned) && saved.earned >= 0
+    // При переходе со старой шкалы стоимость навыков тоже выросла в 10 раз.
+    const oldRewards = [1, 1, 1, 1, 2, 2, 2, 3, 3, 5, 10];
+    const balance = Number.isSafeInteger(saved?.earned) && saved.earned >= 0
       ? saved.earned
-      : best.reduce((sum, percent) => sum + rewardFor(percent), 0);
+      : best.reduce((sum, p) => sum + (oldRewards[p - 90] || 0), 0);
+    earned = current ? balance : balance * 10;
     if (Number.isInteger(saved?.unlocked)) unlocked = Math.max(1, Math.min(LEVEL_MAX, saved.unlocked));
   } catch {}
   Jumper.upgrades.restore(earned);
@@ -44,17 +43,19 @@ window.Jumper = window.Jumper || {};
   function begin() {
     level.mission = {
       best: best[level.number], percent: 0, reward: 0, finished: false,
-      panel: 'result', page: Math.floor((level.number - 1) / 10),
+      elapsed: 0, base: 0, panel: 'result', page: Math.floor((level.number - 1) / 10),
     };
+    Jumper.achievements.begin();
   }
 
   function update() {
     const m = level.mission;
-    if (!m) return;
+    if (!m || m.finished) return;
     // Пока на поле есть хотя бы одна клетка, нельзя показать 100%.
     m.percent = level.blocks.length === 0 && level.destroyedThisLevel > 0
       ? 100
       : Math.min(99, Math.floor(100 * level.destroyedThisLevel / Math.max(1, level.totalBlocks)));
+    Jumper.achievements.update();
   }
 
   // Результат фиксируется после падения и всех эффектов «Последнего удара».
@@ -63,7 +64,8 @@ window.Jumper = window.Jumper || {};
     if (m.finished) return;
     update();
     m.finished = true;
-    m.reward = m.best === 100 ? 0 : rewardFor(m.percent);
+    m.base = basePoints(m.percent);
+    m.reward = m.base * (m.percent === 100 ? 2 : 1);
     Jumper.state.upgrades.earned += m.reward;
     m.best = best[level.number] = Math.max(m.best, m.percent);
     unlocked = Math.max(unlocked, Math.min(LEVEL_MAX, level.number + 1));
@@ -71,7 +73,7 @@ window.Jumper = window.Jumper || {};
   }
 
   Jumper.missions = {
-    stages, begin, update, finish, rewardFor, milestones,
+    stages, begin, update, finish,
     getBest: n => best[n],
     getUnlocked: () => unlocked,
   };
